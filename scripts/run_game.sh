@@ -25,7 +25,11 @@ if [ ! -x build/sitl/betaflight_SITL ]; then
 fi
 
 cmake -S . -B build -DFPV_BUILD_GDEXT=ON -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
+# Bounded parallelism: a bare "-j" means unlimited jobs with Makefiles, and godot-cpp has
+# about a thousand generated sources, which exhausts memory and can hang the machine.
+NCPU="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
+JOBS=$(( NCPU > 3 ? NCPU - 2 : 1 ))
+cmake --build build -j "$JOBS"
 
 # First run: register script classes and import resources.
 if [ ! -d game/.godot ]; then

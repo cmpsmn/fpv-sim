@@ -6,7 +6,7 @@ An indoor FPV simulator that flies real Betaflight firmware (SITL, in lockstep) 
 
 ```sh
 cmake -S . -B build
-cmake --build build -j
+cmake --build build -j 4
 ctest --test-dir build --output-on-failure
 ```
 

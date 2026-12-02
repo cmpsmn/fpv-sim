@@ -15,7 +15,7 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFPV_WARNINGS_AS_ERRORS=ON
       - name: Build
-        run: cmake --build build -j
+        run: cmake --build build -j 4
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
@@ -32,7 +32,7 @@ jobs:
       - name: Build sim and Godot extension
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFPV_BUILD_TESTS=OFF -DFPV_BUILD_GDEXT=ON
-          cmake --build build -j
+          cmake --build build -j 4
       - name: Lockstep hover with Betaflight in the loop (20 s sim)
         run: build/apps/fpv-headless build/sitl/betaflight_SITL 20 "$RUNNER_TEMP/fpv-headless"
       - name: Install Godot
