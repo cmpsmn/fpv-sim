@@ -1,0 +1,9 @@
+build/
+.cache/
+*.user
+.DS_Store
+compile_commands.json
+
+# Godot
+.godot/
+*.import
