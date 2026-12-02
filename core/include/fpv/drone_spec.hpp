@@ -1,0 +1,125 @@
+#pragma once
+
+// Drone file (drone.json) and the model builder (requirements F1 to F4).
+//
+// A DroneSpec holds what a pilot knows about a quad: frame size, motor stator and KV,
+// prop size, battery, weights. buildDrone() derives every physics value from it (prop
+// coefficients by blade element, motor resistance from the stator, inertia and centre of
+// mass from the component layout). Anything under "advanced" in the file overrides the
+// derived value, and the fit to blackbox logs (M1.6) writes its results there too.
+
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "fpv/drone.hpp"
+
+namespace fpv {
+
+struct DroneSpec {
+    int schema = 1;
+    std::string name;
+
+    struct Frame {
+        double size_mm = 90.0;        ///< motor-to-motor diagonal
+        std::string layout = "quad_x";
+        std::string ducts = "none";   ///< "none" or a duct type, e.g. "whoop_pa12"
+    } frame;
+
+    struct Weight {
+        double dry_g = 0.0;           ///< everything except the battery
+        double avionics_g = 20.0;     ///< FC, ESC, receiver, VTX and camera
+    } weight;
+
+    struct Motor {
+        std::string stator = "1104";  ///< diameter and height in mm, as printed on the motor
+        double kv = 5500.0;
+        double mass_g = 5.0;
+    } motor;
+
+    struct Prop {
+        double diameter_mm = 50.8;
+        double pitch_in = 1.5;
+        int blades = 2;
+        double mass_g = 1.0;
+        /// Blade width relative to a typical small prop (1 = chord 22 % of the radius at
+        /// the root, 12 % at the tip). Whoop props run about 1.3.
+        double chord_scale = 1.0;
+    } prop;
+
+    struct Battery {
+        int cells = 1;
+        std::string chemistry = "lipo";  ///< lipo, lihv or liion
+        double capacity_mah = 450.0;
+        double mass_g = 12.0;
+        std::string connector = "xt30";
+        double length_mm = 0.0;  ///< pack size; 0 = estimated from capacity and cells
+        double width_mm = 0.0;
+        double height_mm = 0.0;
+    } battery;
+
+    struct Camera {
+        double uptilt_deg = 20.0;
+        double fov_deg = 150.0;
+    } camera;
+
+    double avionics_current_a = 0.35;
+
+    /// Betaflight CLI lines for this drone (drone folder's betaflight.txt), applied to
+    /// SITL before flight. Comments and blank lines are already stripped.
+    std::vector<std::string> betaflight_cli;
+
+    /// Overrides by name, e.g. "motor_resistance_ohm". See kAdvancedKeys.
+    std::map<std::string, std::vector<double>> advanced;
+};
+
+/// Names accepted under "advanced" (scalars unless noted).
+inline const std::vector<std::string> kAdvancedKeys = {
+    "motor_resistance_ohm", "motor_no_load_current_a", "motor_rotor_inertia",
+    "prop_ct_scale", "prop_cp_scale", "prop_inertia",
+    "battery_r_cell_ohm", "battery_r_wiring_ohm", "battery_rc_r_ohm_per_cell", "battery_rc_tau_s",
+    "inertia_kgm2",           // [x, y, z] about FRD axes
+    "rotor_height_mm",        // props above the centre of mass
+    "drag_linear", "drag_quadratic",  // [x, y, z]
+    "rotor_drag_coeff",
+    "duct_gain",              // static thrust added by each duct, fraction of prop thrust
+};
+
+/// Parses drone.json text. On error returns nullopt and sets `error`.
+std::optional<DroneSpec> parseDroneSpec(const std::string& json_text, std::string& error);
+/// Writes a spec back to JSON (pretty, stable key order).
+std::string droneSpecToJson(const DroneSpec& spec);
+
+/// Keeps the command lines of a Betaflight CLI file (drops comments and blank lines).
+std::vector<std::string> parseCliLines(const std::string& text);
+
+/// Betaflight's throttle path from stick to motor output (rateprofile thr_mid/thr_expo,
+/// then motor_idle). Defaults are Betaflight's.
+struct ThrottleMap {
+    double idle = 0.055;  ///< motor_idle / 10000
+    double mid = 0.5;     ///< thr_mid / 100
+    double expo = 0.0;    ///< thr_expo / 100
+
+    /// Motor output (0..1) for a throttle stick position (0..1), as rc.c computes it.
+    [[nodiscard]] double motorOutput(double stick) const;
+    /// Inverse of motorOutput.
+    [[nodiscard]] double stickFor(double motor_output) const;
+};
+/// Reads motor_idle, thr_mid and thr_expo from CLI lines (last one wins).
+ThrottleMap throttleMapFromCli(const std::vector<std::string>& lines);
+
+/// Mass properties derived from the component layout.
+struct MassProperties {
+    double total_kg = 0.0;
+    Vec3 com_from_plate;   ///< m, FRD, centre of mass relative to the frame plate centre
+    Vec3 inertia_diag;     ///< kg m^2 about the centre of mass
+    double rotor_height_m = 0.0;  ///< prop plane above the centre of mass
+};
+MassProperties estimateMassProperties(const DroneSpec& spec);
+
+/// Derives the full physics parameter set. `notes` (optional) receives one line per
+/// derived or overridden value, for the builder UI and for review.
+DroneParams buildDrone(const DroneSpec& spec, std::vector<std::string>* notes = nullptr);
+
+}  // namespace fpv

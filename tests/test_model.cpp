@@ -1,0 +1,128 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+
+#include "fpv/analysis.hpp"
+#include "fpv/drone_spec.hpp"
+#include "fpv/presets.hpp"
+#include "fpv/prop_bem.hpp"
+
+using Catch::Approx;
+using namespace fpv;
+
+TEST_CASE("blade element prop gives plausible small-prop coefficients", "[prop]") {
+    BladeGeometry g;  // 2.2 x 1.5 in, 3 blades
+    const PropTable t = buildPropTable(g);
+    REQUIRE(t.valid);
+    // Small props: static C_T about 0.1 to 0.2, C_P about 0.05 to 0.12.
+    CHECK(t.ctStatic() > 0.10);
+    CHECK(t.ctStatic() < 0.20);
+    CHECK(t.cpStatic() > 0.05);
+    CHECK(t.cpStatic() < 0.12);
+    // Figure of merit of a tiny prop: well below the ideal 1, above 0.35.
+    const double fm = std::pow(t.ctStatic(), 1.5) / t.cpStatic() * std::sqrt(2.0 / kPi);
+    CHECK(fm > 0.35);
+    CHECK(fm < 0.75);
+    // Thrust falls with advance ratio and reaches zero near pitch / diameter.
+    double ct_a = 0.0;
+    double ct_b = 0.0;
+    double cp = 0.0;
+    t.lookup(0.2, ct_a, cp);
+    t.lookup(0.5, ct_b, cp);
+    CHECK(ct_b < ct_a);
+    CHECK(ct_a < t.ctStatic() + 1e-9);
+    CHECK(t.jZeroThrust() == Approx(g.pitch_m / g.diameter_m).epsilon(0.2));
+}
+
+TEST_CASE("more pitch and wider blades give more static thrust", "[prop]") {
+    BladeGeometry base;
+    BladeGeometry pitchy = base;
+    pitchy.pitch_m *= 1.3;
+    BladeGeometry wide = base;
+    wide.chord_root *= 1.3;
+    wide.chord_tip *= 1.3;
+    const double ct0 = buildPropTable(base).ctStatic();
+    CHECK(buildPropTable(pitchy).ctStatic() > ct0);
+    CHECK(buildPropTable(wide).ctStatic() > ct0);
+    CHECK(buildPropTable(pitchy).jZeroThrust() > buildPropTable(base).jZeroThrust());
+}
+
+TEST_CASE("drone file parses, round-trips and rejects unknown keys", "[spec]") {
+    const DroneSpec a = pavo20ProII4SSpec();
+    CHECK(a.name == "BetaFPV Pavo20 Pro II 4S");
+    CHECK(a.battery.cells == 4);
+    CHECK(a.motor.stator == "1104");
+    std::string error;
+    const auto b = parseDroneSpec(droneSpecToJson(a), error);
+    REQUIRE(b.has_value());
+    CHECK(b->prop.chord_scale == a.prop.chord_scale);
+    CHECK(b->battery.capacity_mah == a.battery.capacity_mah);
+
+    std::string bad = droneSpecToJson(a);
+    bad.replace(bad.find("\"advanced\": {}"), 14, "\"advanced\": {\"warp_drive\": 1}");
+    CHECK_FALSE(parseDroneSpec(bad, error).has_value());
+    CHECK(error.find("warp_drive") != std::string::npos);
+}
+
+TEST_CASE("advanced values override derived ones", "[spec]") {
+    DroneSpec s = pavo20ProII4SSpec();
+    s.advanced["motor_resistance_ohm"] = {0.61};
+    s.advanced["inertia_kgm2"] = {1e-4, 2e-4, 3e-4};
+    s.advanced["prop_ct_scale"] = {1.1};
+    const DroneParams p = buildDrone(s);
+    CHECK(p.motor.resistance_ohm == 0.61);
+    CHECK(p.inertia_diag.y == 2e-4);
+    CHECK(p.prop.ct_scale == 1.1);
+}
+
+TEST_CASE("mass properties add up and look like a quad", "[spec]") {
+    const DroneSpec s = pavo20ProII4SSpec();
+    const MassProperties mp = estimateMassProperties(s);
+    CHECK(mp.total_kg == Approx((s.weight.dry_g + s.battery.mass_g) / 1000.0).epsilon(1e-9));
+    // Symmetric layout: centre of mass on the vertical axis, raised by the top battery.
+    CHECK(std::fabs(mp.com_from_plate.x) < 1e-9);
+    CHECK(std::fabs(mp.com_from_plate.y) < 1e-9);
+    CHECK(mp.com_from_plate.z < 0.0);
+    // Yaw inertia is the largest; roll and pitch are close (battery is longer than wide).
+    CHECK(mp.inertia_diag.z > mp.inertia_diag.x);
+    CHECK(mp.inertia_diag.z > mp.inertia_diag.y);
+    CHECK(mp.inertia_diag.x == Approx(mp.inertia_diag.y).epsilon(0.25));
+    // Order of magnitude for a 90 mm whoop.
+    CHECK(mp.inertia_diag.x > 5e-5);
+    CHECK(mp.inertia_diag.x < 5e-4);
+}
+
+TEST_CASE("bigger stator means lower resistance at the same KV", "[spec]") {
+    DroneSpec s = pavo20ProII4SSpec();
+    const double r1104 = buildDrone(s).motor.resistance_ohm;
+    s.motor.stator = "1303";
+    const double r1303 = buildDrone(s).motor.resistance_ohm;
+    CHECK(r1303 < r1104);
+    s.motor.stator = "1104";
+    s.motor.kv = 7000.0;
+    CHECK(buildDrone(s).motor.resistance_ohm < r1104);  // fewer turns
+}
+
+TEST_CASE("throttle map follows Betaflight's curve", "[spec]") {
+    ThrottleMap lin;  // defaults: idle 5.5 %, mid 50 %, no expo
+    CHECK(lin.motorOutput(0.0) == Approx(0.055));
+    CHECK(lin.motorOutput(1.0) == Approx(1.0));
+    CHECK(lin.motorOutput(0.5) == Approx(0.055 + 0.945 * 0.5));
+    const ThrottleMap pavo = throttleMapFromCli(pavo20ProII4SSpec().betaflight_cli);
+    CHECK(pavo.idle == Approx(0.095));
+    CHECK(pavo.mid == Approx(0.34));
+    CHECK(pavo.expo == Approx(0.40));
+    // Expo flattens the curve around mid: at the mid point the output is the same...
+    CHECK(pavo.motorOutput(0.34) == Approx(0.095 + 0.905 * 0.34));
+    // ...and just below it the stick moves the motors less than a linear curve would.
+    CHECK(pavo.motorOutput(0.30) > 0.095 + 0.905 * 0.30);
+    CHECK(pavo.stickFor(pavo.motorOutput(0.27)) == Approx(0.27).margin(1e-6));
+}
+
+TEST_CASE("CLI file parsing keeps commands only", "[spec]") {
+    const auto lines = parseCliLines("# comment\n\nset a = 1\r\n  profile 0  \n#x\n");
+    REQUIRE(lines.size() == 2);
+    CHECK(lines[0] == "set a = 1");
+    CHECK(lines[1] == "profile 0");
+}

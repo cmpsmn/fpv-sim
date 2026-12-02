@@ -59,6 +59,8 @@ public:
     [[nodiscard]] const Drone& drone() const { return drone_; }
     [[nodiscard]] const MotorOutputs& motors() const { return motors_; }
     [[nodiscard]] const std::filesystem::path& workdir() const { return workdir_; }
+    /// CLI output of the last configuration run (empty if it was skipped).
+    [[nodiscard]] const std::string& cliTranscript() const { return cli_transcript_; }
 
     /// The drone resting on its contact points at the origin.
     [[nodiscard]] static RigidState restingAtOrigin();
@@ -75,6 +77,7 @@ private:
     double t_ = 0.0;
     long steps_ = 0;
     long slips_ = 0;
+    std::string cli_transcript_;
 };
 
 }  // namespace fpv::sitl

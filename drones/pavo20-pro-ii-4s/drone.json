@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "BetaFPV Pavo20 Pro II 4S",
+  "frame":   { "size_mm": 93.9, "layout": "quad_x", "ducts": "whoop_pa12" },
+  "weight":  { "dry_g": 116.2, "avionics_g": 30.0 },
+  "motor":   { "stator": "1104", "kv": 5500, "mass_g": 5.3 },
+  "prop":    { "diameter_mm": 55.88, "pitch_in": 1.5, "blades": 3, "mass_g": 0.95, "chord_scale": 1.0 },
+  "battery": { "cells": 4, "chemistry": "lihv", "capacity_mah": 650, "mass_g": 70,
+               "connector": "xt30", "length_mm": 57, "width_mm": 31, "height_mm": 26 },
+  "camera":  { "uptilt_deg": 25, "fov_deg": 155 },
+  "avionics_current_a": 0.40,
+  "advanced": {
+    "_comment": "Empty means derived from physics. M1.6 writes fitted values here."
+  }
+}

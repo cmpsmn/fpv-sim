@@ -32,7 +32,10 @@ struct SimSnapshot {
 
 class SimRunner {
 public:
-    SimRunner(const DroneParams& params, std::string sitl_bin, std::filesystem::path workdir);
+    /// `drone_cli` is the drone's Betaflight setup (betaflight.txt), applied after the
+    /// fpv-sim switch setup.
+    SimRunner(const DroneParams& params, std::vector<std::string> drone_cli, std::string sitl_bin,
+              std::filesystem::path workdir);
     ~SimRunner();
     SimRunner(const SimRunner&) = delete;
     SimRunner& operator=(const SimRunner&) = delete;
@@ -56,6 +59,7 @@ private:
     void publish(RunnerPhase phase, const std::string& message = {});
 
     LockstepSession session_;
+    std::vector<std::string> drone_cli_;
     std::thread thread_;
     std::atomic<bool> stop_{false};
     std::atomic<bool> reset_{false};

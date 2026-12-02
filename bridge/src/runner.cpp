@@ -12,8 +12,9 @@ constexpr double kMaxLag = 0.1;  // s behind the wall clock before sim time is d
 
 }  // namespace
 
-SimRunner::SimRunner(const DroneParams& params, std::string sitl_bin, std::filesystem::path workdir)
-    : session_(params, std::move(sitl_bin), std::move(workdir)) {}
+SimRunner::SimRunner(const DroneParams& params, std::vector<std::string> drone_cli, std::string sitl_bin,
+                     std::filesystem::path workdir)
+    : session_(params, std::move(sitl_bin), std::move(workdir)), drone_cli_(std::move(drone_cli)) {}
 
 SimRunner::~SimRunner() { stop(); }
 
@@ -67,7 +68,9 @@ void SimRunner::run() {
         return;
     }
     publish(RunnerPhase::Configuring);
-    if (!session_.ensureConfigured(defaultSetupCommands(), error)) {
+    std::vector<std::string> setup = defaultSetupCommands();
+    setup.insert(setup.end(), drone_cli_.begin(), drone_cli_.end());
+    if (!session_.ensureConfigured(setup, error)) {
         publish(RunnerPhase::Failed, error);
         return;
     }
