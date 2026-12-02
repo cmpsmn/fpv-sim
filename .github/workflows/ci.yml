@@ -32,3 +32,9 @@ jobs:
         run: scripts/build_sitl.sh
       - name: Check binary exists
         run: test -x build/sitl/betaflight_SITL
+      - name: Build sim
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFPV_BUILD_TESTS=OFF
+          cmake --build build -j --target fpv-headless
+      - name: Lockstep hover with Betaflight in the loop (20 s sim)
+        run: build/apps/fpv-headless build/sitl/betaflight_SITL 20 "$RUNNER_TEMP/fpv-headless"

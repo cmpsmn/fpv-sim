@@ -1,0 +1,344 @@
+diff --git a/src/main/main.c b/src/main/main.c
+index 6ea0587..0b19b9d 100644
+--- a/src/main/main.c
++++ b/src/main/main.c
+@@ -103,7 +103,15 @@ int main(int argc, char * argv[])
+ void FAST_CODE run(void)
+ {
+     while (true) {
++#if defined(SIMULATOR_LOCKSTEP)
++        const uint32_t generation = simulatorLockstepGeneration();
++        const uint32_t execCount = schedulerGetExecCount();
+         scheduler();
++        simulatorLockstepPass(generation, schedulerGetExecCount() == execCount);
++        continue;
++#else
++        scheduler();
++#endif
+ #if defined(RUN_LOOP_DELAY_US) && RUN_LOOP_DELAY_US > 0
+         delayMicroseconds_real(RUN_LOOP_DELAY_US);
+ #endif
+diff --git a/src/main/scheduler/scheduler.c b/src/main/scheduler/scheduler.c
+index 892e38c..3860c4e 100644
+--- a/src/main/scheduler/scheduler.c
++++ b/src/main/scheduler/scheduler.c
+@@ -112,6 +112,17 @@ static FAST_DATA_ZERO_INIT bool gyroEnabled;
+ static int32_t desiredPeriodCycles;
+ static uint32_t lastTargetCycles;
+ 
++#if defined(SIMULATOR_LOCKSTEP)
++// Count of executed tasks; a scheduler pass that leaves it unchanged was idle,
++// meaning all work due at the current (frozen) simulation time is done.
++static volatile uint32_t schedulerExecCount = 0;
++
++uint32_t schedulerGetExecCount(void)
++{
++    return schedulerExecCount;
++}
++#endif
++
+ static uint8_t skippedRxAttempts = 0;
+ #ifdef USE_OSD
+ static uint8_t skippedOSDAttempts = 0;
+@@ -408,6 +419,9 @@ FAST_CODE timeUs_t schedulerExecuteTask(task_t *selectedTask, timeUs_t currentTi
+     timeUs_t taskExecutionTimeUs = 0;
+ 
+     if (selectedTask) {
++#if defined(SIMULATOR_LOCKSTEP)
++        schedulerExecCount++;
++#endif
+         currentTask = selectedTask;
+         ignoreCurrentTaskExecRate = false;
+         ignoreCurrentTaskExecTime = false;
+@@ -523,7 +537,11 @@ FAST_CODE void scheduler(void)
+         nextTargetCycles = lastTargetCycles + desiredPeriodCycles;
+         schedLoopRemainingCycles = cmpTimeCycles(nextTargetCycles, nowCycles);
+ 
++#if defined(SIMULATOR_LOCKSTEP)
++        if (false) {
++#else
+         if (schedLoopRemainingCycles < -desiredPeriodCycles) {
++#endif
+             /* A task has so grossly overrun that at entire gyro cycle has been skipped
+              * This is most likely to occur when connected to the configurator via USB as the serial
+              * task is non-deterministic
+@@ -540,7 +558,13 @@ FAST_CODE void scheduler(void)
+         }
+ 
+         // Once close to the timing boundary, poll for it's arrival
++#if defined(SIMULATOR_LOCKSTEP)
++        // Time only moves when the simulator sends a packet, so never spin waiting
++        // for the gyro boundary: run the gyro task once its time has been reached.
++        if (schedLoopRemainingCycles <= 0) {
++#else
+         if (schedLoopRemainingCycles < schedLoopStartCycles) {
++#endif
+             if (schedLoopStartCycles > schedLoopStartMinCycles) {
+                 schedLoopStartCycles -= schedLoopStartDeltaDownCycles;
+             }
+@@ -616,7 +640,12 @@ FAST_CODE void scheduler(void)
+                 taskCount = 0;
+             }
+ #endif
++#if defined(SIMULATOR_LOCKSTEP)
++            // Re-anchor on the packet time so one gyro sample runs per simulator step.
++            lastTargetCycles = nowCycles;
++#else
+             lastTargetCycles = nextTargetCycles;
++#endif
+ 
+             gyroDev_t *gyro = gyroActiveDev();
+ 
+diff --git a/src/main/scheduler/scheduler.h b/src/main/scheduler/scheduler.h
+index e9e55c9..8c2d8ec 100644
+--- a/src/main/scheduler/scheduler.h
++++ b/src/main/scheduler/scheduler.h
+@@ -253,6 +253,9 @@ void schedulerSetNextStateTime(timeDelta_t nextStateTime);
+ timeDelta_t schedulerGetNextStateTime(void);
+ void schedulerInit(void);
+ void scheduler(void);
++#if defined(SIMULATOR_LOCKSTEP)
++uint32_t schedulerGetExecCount(void);
++#endif
+ timeUs_t schedulerExecuteTask(task_t *selectedTask, timeUs_t currentTimeUs);
+ void taskSystemLoad(timeUs_t currentTimeUs);
+ uint32_t getCpuPercentageLate(void);
+diff --git a/src/platform/SIMULATOR/sitl.c b/src/platform/SIMULATOR/sitl.c
+index 595c90a..132be14 100644
+--- a/src/platform/SIMULATOR/sitl.c
++++ b/src/platform/SIMULATOR/sitl.c
+@@ -84,6 +84,22 @@ static bool fdm_received = false;
+ 
+ static struct timespec start_time;
+ static double simRate = 1.0;
++
++#if defined(SIMULATOR_LOCKSTEP)
++// Lockstep: the simulator's FDM timestamps are the only clock once the first
++// FDM packet arrives. Before that (boot, sensor init) real time is used.
++static volatile bool lockstepActive = false;
++static volatile uint64_t lockstepNowNs = 0;
++static uint64_t lockstepBaseNs = 0;
++static double lockstepTs0 = 0;
++// Incremented by the UDP thread for every FDM packet applied.
++static volatile uint32_t lockstepGeneration = 0;
++// Last generation whose motor reply was sent.
++static uint32_t lockstepAckedGeneration = 0;
++// Set once the scheduler loop runs. FDM packets that arrive during boot are ignored,
++// so boot-time delays run on real time instead of waiting for packets.
++static volatile bool lockstepMainLoopRunning = false;
++#endif
+ static pthread_t tcpWorker, udpWorker, udpWorkerRC;
+ static bool workerRunning = true;
+ static udpLink_t stateLink, pwmLink, pwmRawLink, rcLink;
+@@ -134,7 +150,21 @@ static void updateState(const fdm_packet* pkt)
+     clock_gettime(CLOCK_MONOTONIC, &now_ts);
+ 
+     const uint64_t realtime_now = micros64_real();
++#if defined(SIMULATOR_LOCKSTEP)
++    if (!lockstepMainLoopRunning) {
++        return;
++    }
++    if (!lockstepActive) {
++        lockstepBaseNs = micros64() * 1000ULL;
++        lockstepTs0 = pkt->timestamp;
++        last_timestamp = pkt->timestamp;
++    } else if (pkt->timestamp < last_timestamp) {
++        return;
++    }
++    if (false) {
++#else
+     if (realtime_now > last_realtime + 500*1e3) { // 500ms timeout
++#endif
+         last_timestamp = pkt->timestamp;
+         last_realtime = realtime_now;
+         sendMotorUpdate();
+@@ -210,7 +240,19 @@ static void updateState(const fdm_packet* pkt)
+     imuUpdateAttitude(micros());
+ #endif
+ 
++#if defined(SIMULATOR_LOCKSTEP)
++    // Advance the firmware clock to this packet's sim time. Sensors are set above,
++    // so the gyro task that becomes due now reads this packet's data.
++    lockstepNowNs = lockstepBaseNs + (uint64_t)((pkt->timestamp - lockstepTs0) * 1e9 + 0.5);
++    lockstepActive = true;
++    __atomic_add_fetch(&lockstepGeneration, 1, __ATOMIC_SEQ_CST);
++    UNUSED(last_realtime);
++    UNUSED(now_ts);
++    UNUSED(last_ts);
++    if (false) {
++#else
+     if (deltaSim < 0.02 && deltaSim > 0) { // simulator should run faster than 50Hz
++#endif
+ //        simRate = simRate * 0.5 + (1e6 * deltaSim / (realtime_now - last_realtime)) * 0.5;
+         struct timespec out_ts;
+         timeval_sub(&out_ts, &now_ts, &last_ts);
+@@ -224,7 +266,9 @@ static void updateState(const fdm_packet* pkt)
+     last_ts.tv_sec = now_ts.tv_sec;
+     last_ts.tv_nsec = now_ts.tv_nsec;
+ 
++#if !defined(SIMULATOR_LOCKSTEP)
+     pthread_mutex_unlock(&updateLock); // can send PWM output now
++#endif
+ 
+ #if defined(SIMULATOR_GYROPID_SYNC)
+     pthread_mutex_unlock(&mainLoopLock); // can run main loop
+@@ -257,10 +301,19 @@ static float readRCSITL(const rxRuntimeState_t *rxRuntimeState, uint8_t channel)
+     return rcPkt.channels[channel];
+ }
+ 
++static volatile bool rcNewFrame = false;
++
+ static uint8_t rxRCFrameStatus(rxRuntimeState_t *rxRuntimeState)
+ {
+     UNUSED(rxRuntimeState);
+-    return RX_FRAME_COMPLETE;
++    // Report a frame only when a new RC packet arrived, like a real receiver. Reporting
++    // one on every call makes Betaflight see a frame every PID loop, which is outside its
++    // valid RX rate range and breaks RC smoothing and feedforward.
++    if (rcNewFrame) {
++        rcNewFrame = false;
++        return RX_FRAME_COMPLETE;
++    }
++    return RX_FRAME_PENDING;
+ }
+ 
+ static void *udpRCThread(void *data)
+@@ -271,6 +324,15 @@ static void *udpRCThread(void *data)
+     while (workerRunning) {
+         n = udpRecv(&rcLink, &rcPkt, sizeof(rc_packet), 100);
+         if (n == sizeof(rc_packet)) {
++            rcNewFrame = true;
++            // rxInit() can run after the first RC packet arrived and replace the read
++            // functions, which leaves RX in failsafe forever. Re-install them if so.
++            if (rc_received && rxRuntimeState.rcReadRawFn != readRCSITL) {
++                rxRuntimeState.channelCount = SIMULATOR_MAX_RC_CHANNELS;
++                rxRuntimeState.rcReadRawFn = readRCSITL;
++                rxRuntimeState.rcFrameStatusFn = rxRCFrameStatus;
++                rxRuntimeState.rxProvider = RX_PROVIDER_UDP;
++            }
+             if (!rc_received) {
+                 printf("[SITL] new rc %d: t:%f AETR: %d %d %d %d AUX1-4: %d %d %d %d\n", n, rcPkt.timestamp,
+                     rcPkt.channels[0], rcPkt.channels[1],rcPkt.channels[2],rcPkt.channels[3],
+@@ -419,6 +481,11 @@ uint64_t millis64_real(void)
+ 
+ uint64_t micros64(void)
+ {
++#if defined(SIMULATOR_LOCKSTEP)
++    if (lockstepActive) {
++        return lockstepNowNs / 1000;
++    }
++#endif
+     static uint64_t last = 0;
+     static uint64_t out = 0;
+     uint64_t now = nanos64_real();
+@@ -431,6 +498,11 @@ uint64_t micros64(void)
+ 
+ uint64_t millis64(void)
+ {
++#if defined(SIMULATOR_LOCKSTEP)
++    if (lockstepActive) {
++        return lockstepNowNs / (1000 * 1000);
++    }
++#endif
+     static uint64_t last = 0;
+     static uint64_t out = 0;
+     uint64_t now = nanos64_real();
+@@ -486,6 +558,15 @@ static void microsleep(uint32_t usec)
+ 
+ void delayMicroseconds(uint32_t us)
+ {
++#if defined(SIMULATOR_LOCKSTEP)
++    if (lockstepActive) {
++        const uint64_t end = micros64() + us;
++        while (micros64() < end) {
++            microsleep(20);
++        }
++        return;
++    }
++#endif
+     microsleep(us / simRate);
+ }
+ 
+@@ -565,6 +646,15 @@ static void pwmDisableMotors(void)
+ 
+ static void pwmWriteMotor(uint8_t index, float value)
+ {
++#if defined(SIMULATOR_LOCKSTEP)
++    if (index < MAX_SUPPORTED_MOTORS) {
++        motorsPwm[index] = value - idlePulse;
++    }
++    if (index < pwmRawPkt.motorCount) {
++        pwmRawPkt.pwm_output_raw[index] = value;
++    }
++    return;
++#endif
+     if (pthread_mutex_trylock(&updateLock) != 0) return;
+ 
+     if (index < MAX_SUPPORTED_MOTORS) {
+@@ -603,6 +693,11 @@ static void pwmCompleteMotorUpdate(void)
+     pwmPkt.motor_speed[1] = motorsPwm[2] / outScale;
+     pwmPkt.motor_speed[2] = motorsPwm[3] / outScale;
+ 
++#if defined(SIMULATOR_LOCKSTEP)
++    // Sent from simulatorLockstepPass() once the firmware is idle at this time step.
++    return;
++#endif
++
+     // get one "fdm_packet" can only send one "servo_packet"!!
+     if (pthread_mutex_trylock(&updateLock) != 0) return;
+     udpSend(&pwmLink, &pwmPkt, sizeof(servo_packet));
+@@ -789,3 +884,28 @@ const mcuTypeInfo_t *getMcuTypeInfo(void)
+     static const mcuTypeInfo_t info = { .id = MCU_TYPE_SIMULATOR, .name = "SIMULATOR" };
+     return &info;
+ }
++
++#if defined(SIMULATOR_LOCKSTEP)
++uint32_t simulatorLockstepGeneration(void)
++{
++    return __atomic_load_n(&lockstepGeneration, __ATOMIC_SEQ_CST);
++}
++
++// Called by the main loop after every scheduler pass. Once a full pass that
++// started after the latest FDM packet ran no task, everything due at this sim
++// time has executed, so reply with the current motor outputs. The simulator
++// waits for this reply before it steps physics, which makes the loop lockstep.
++void simulatorLockstepPass(uint32_t generation, bool idle)
++{
++    lockstepMainLoopRunning = true;
++    if (!lockstepActive) {
++        delayMicroseconds_real(50);
++        return;
++    }
++    if (idle && generation != lockstepAckedGeneration && generation == simulatorLockstepGeneration()) {
++        lockstepAckedGeneration = generation;
++        udpSend(&pwmLink, &pwmPkt, sizeof(servo_packet));
++        udpSend(&pwmRawLink, &pwmRawPkt, sizeof(servo_packet_raw));
++    }
++}
++#endif
+diff --git a/src/platform/SIMULATOR/target/SITL/target.h b/src/platform/SIMULATOR/target/SITL/target.h
+index d25d018..166455b 100644
+--- a/src/platform/SIMULATOR/target/SITL/target.h
++++ b/src/platform/SIMULATOR/target/SITL/target.h
+@@ -53,6 +53,9 @@
+ //#define SIMULATOR_IMU_SYNC
+ //#define SIMULATOR_GYROPID_SYNC
+ 
++// Lockstep with an external physics simulator: firmware time follows the
++// timestamps in FDM packets (fpv-sim). Enable with EXTRA_FLAGS=-DSIMULATOR_LOCKSTEP.
++
+ // file name to save config
+ #define EEPROM_FILENAME "eeprom.bin"
+ #define CONFIG_IN_FILE
+@@ -275,6 +278,11 @@ void delayMicroseconds_real(uint32_t us);
+ uint64_t micros64(void);
+ uint64_t millis64(void);
+ 
++#if defined(SIMULATOR_LOCKSTEP)
++uint32_t simulatorLockstepGeneration(void);
++void simulatorLockstepPass(uint32_t generation, bool idle);
++#endif
++
+ int lockMainPID(void);
+ 
+ int targetParseArgs(int argc, char * argv[]);
