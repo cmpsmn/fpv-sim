@@ -36,6 +36,12 @@ if [ ! -d game/.godot ]; then
     "$GODOT_BIN" --headless --path game --import >/dev/null 2>&1 || true
 fi
 
+# macOS: SDL (inside Godot) hands some radios, like the DJI RC3 ("DJI Virtual Joystick"),
+# to Apple's GameController framework, which never reports them. Read them through IOKit.
+if [ "$(uname -s)" = "Darwin" ]; then
+    export SDL_JOYSTICK_MFI=0
+fi
+
 if [ "${1:-}" = "--smoke" ]; then
     exec "$GODOT_BIN" --headless --path game -s res://tests/smoke_test.gd
 fi

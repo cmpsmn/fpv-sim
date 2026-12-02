@@ -32,7 +32,8 @@ ends with PASS or FAIL.
 ## Fly it in Godot (Phase 0, M0.4)
 
 Needs Godot 4.5 or newer and a USB radio in joystick mode (tested target: DJI FPV Remote
-Controller 3, which shows up as "DJI Virtual Joystick").
+Controller 3, which shows up as "DJI Virtual Joystick"). On macOS start it through
+`scripts/run_game.sh`, or set `SDL_JOYSTICK_MFI=0` yourself: otherwise Godot sees no RC3.
 
 ```sh
 scripts/build_sitl.sh
