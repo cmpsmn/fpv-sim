@@ -37,7 +37,9 @@ the wall clock. For each packet SITL runs every task due at that time, then repl
 the motor outputs once its scheduler is idle. The sim waits for that reply before it steps
 physics, so the firmware and the physics never drift apart, whatever the host speed. The
 patch also fixes two SITL RC issues (RC handlers lost if a packet arrives before `rxInit`,
-and a frame reported on every loop instead of per packet). We intend to offer it upstream.
+and a frame reported on every loop instead of per packet), and a thread race in SITL's TCP
+UARTs: the main thread and the TCP thread both used the non-thread-safe dyad library, which
+crashed SITL at boot in about 1 run in 3 on macOS. We intend to offer it upstream.
 
 ## Layout
 

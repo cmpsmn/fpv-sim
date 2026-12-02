@@ -1,3 +1,46 @@
+diff --git a/src/main/drivers/serial_tcp.c b/src/main/drivers/serial_tcp.c
+index a922cc7..31cafdb 100644
+--- a/src/main/drivers/serial_tcp.c
++++ b/src/main/drivers/serial_tcp.c
+@@ -112,11 +112,16 @@ static tcpPort_t* tcpReconfigure(tcpPort_t *s, int id)
+     s->clientCount = 0;
+     s->id = id;
+     s->conn = NULL;
++    // Create and start listening under the lock: a new stream starts CLOSED, and the
++    // TCP thread's dyad_update() frees closed streams.
++    simulatorDyadLock();
+     s->serv = dyad_newStream();
+     dyad_setNoDelay(s->serv, 1);
+     dyad_addListener(s->serv, DYAD_EVENT_ACCEPT, onAccept, s);
++    const int listenResult = dyad_listenEx(s->serv, NULL, BASE_PORT + id + 1, 10);
++    simulatorDyadUnlock();
+ 
+-    if (dyad_listenEx(s->serv, NULL, BASE_PORT + id + 1, 10) == 0) {
++    if (listenResult == 0) {
+         fprintf(stderr, "bind port %u for UART%u\n", (unsigned)BASE_PORT + id + 1, (unsigned)id + 1);
+     } else {
+         fprintf(stderr, "bind port %u for UART%u failed!!\n", (unsigned)BASE_PORT + id + 1, (unsigned)id + 1);
+@@ -235,7 +240,11 @@ static void tcpWrite(serialPort_t *instance, uint8_t ch)
+ void tcpDataOut(tcpPort_t *instance)
+ {
+     tcpPort_t *s = (tcpPort_t *)instance;
+-    if (s->conn == NULL) return;
++    simulatorDyadLock();
++    if (s->conn == NULL) {
++        simulatorDyadUnlock();
++        return;
++    }
+     pthread_mutex_lock(&s->txLock);
+ 
+     if (s->port.txBufferHead < s->port.txBufferTail) {
+@@ -250,6 +259,7 @@ void tcpDataOut(tcpPort_t *instance)
+     s->port.txBufferTail = s->port.txBufferHead;
+ 
+     pthread_mutex_unlock(&s->txLock);
++    simulatorDyadUnlock();
+ }
+ 
+ void tcpDataIn(tcpPort_t *instance, uint8_t* ch, int size)
 diff --git a/src/main/main.c b/src/main/main.c
 index 6ea0587..0b19b9d 100644
 --- a/src/main/main.c
@@ -104,10 +147,18 @@ index e9e55c9..8c2d8ec 100644
  void taskSystemLoad(timeUs_t currentTimeUs);
  uint32_t getCpuPercentageLate(void);
 diff --git a/src/platform/SIMULATOR/sitl.c b/src/platform/SIMULATOR/sitl.c
-index 595c90a..132be14 100644
+index 595c90a..d71eee7 100644
 --- a/src/platform/SIMULATOR/sitl.c
 +++ b/src/platform/SIMULATOR/sitl.c
-@@ -84,6 +84,22 @@ static bool fdm_received = false;
+@@ -27,6 +27,7 @@
+ 
+ #include <errno.h>
+ #include <time.h>
++#include <unistd.h>
+ 
+ #include "common/maths.h"
+ 
+@@ -84,6 +85,22 @@ static bool fdm_received = false;
  
  static struct timespec start_time;
  static double simRate = 1.0;
@@ -130,7 +181,7 @@ index 595c90a..132be14 100644
  static pthread_t tcpWorker, udpWorker, udpWorkerRC;
  static bool workerRunning = true;
  static udpLink_t stateLink, pwmLink, pwmRawLink, rcLink;
-@@ -134,7 +150,21 @@ static void updateState(const fdm_packet* pkt)
+@@ -134,7 +151,21 @@ static void updateState(const fdm_packet* pkt)
      clock_gettime(CLOCK_MONOTONIC, &now_ts);
  
      const uint64_t realtime_now = micros64_real();
@@ -152,7 +203,7 @@ index 595c90a..132be14 100644
          last_timestamp = pkt->timestamp;
          last_realtime = realtime_now;
          sendMotorUpdate();
-@@ -210,7 +240,19 @@ static void updateState(const fdm_packet* pkt)
+@@ -210,7 +241,19 @@ static void updateState(const fdm_packet* pkt)
      imuUpdateAttitude(micros());
  #endif
  
@@ -172,7 +223,7 @@ index 595c90a..132be14 100644
  //        simRate = simRate * 0.5 + (1e6 * deltaSim / (realtime_now - last_realtime)) * 0.5;
          struct timespec out_ts;
          timeval_sub(&out_ts, &now_ts, &last_ts);
-@@ -224,7 +266,9 @@ static void updateState(const fdm_packet* pkt)
+@@ -224,7 +267,9 @@ static void updateState(const fdm_packet* pkt)
      last_ts.tv_sec = now_ts.tv_sec;
      last_ts.tv_nsec = now_ts.tv_nsec;
  
@@ -182,7 +233,7 @@ index 595c90a..132be14 100644
  
  #if defined(SIMULATOR_GYROPID_SYNC)
      pthread_mutex_unlock(&mainLoopLock); // can run main loop
-@@ -257,10 +301,19 @@ static float readRCSITL(const rxRuntimeState_t *rxRuntimeState, uint8_t channel)
+@@ -257,10 +302,19 @@ static float readRCSITL(const rxRuntimeState_t *rxRuntimeState, uint8_t channel)
      return rcPkt.channels[channel];
  }
  
@@ -203,7 +254,7 @@ index 595c90a..132be14 100644
  }
  
  static void *udpRCThread(void *data)
-@@ -271,6 +324,15 @@ static void *udpRCThread(void *data)
+@@ -271,6 +325,15 @@ static void *udpRCThread(void *data)
      while (workerRunning) {
          n = udpRecv(&rcLink, &rcPkt, sizeof(rc_packet), 100);
          if (n == sizeof(rc_packet)) {
@@ -219,7 +270,60 @@ index 595c90a..132be14 100644
              if (!rc_received) {
                  printf("[SITL] new rc %d: t:%f AETR: %d %d %d %d AUX1-4: %d %d %d %d\n", n, rcPkt.timestamp,
                      rcPkt.channels[0], rcPkt.channels[1],rcPkt.channels[2],rcPkt.channels[3],
-@@ -419,6 +481,11 @@ uint64_t millis64_real(void)
+@@ -290,16 +353,34 @@ static void *udpRCThread(void *data)
+     return NULL;
+ }
+ 
++static pthread_mutex_t dyadLock;
++
++void simulatorDyadLock(void)
++{
++    pthread_mutex_lock(&dyadLock);
++}
++
++void simulatorDyadUnlock(void)
++{
++    pthread_mutex_unlock(&dyadLock);
++}
++
+ static void* tcpThread(void* data)
+ {
+     UNUSED(data);
+ 
++    simulatorDyadLock();
+     dyad_init();
+     dyad_setTickInterval(0.2f);
+-    dyad_setUpdateTimeout(0.01f);
++    // Poll without blocking so the lock is never held while waiting in select().
++    dyad_setUpdateTimeout(0.0f);
++    simulatorDyadUnlock();
+ 
+     while (workerRunning) {
++        simulatorDyadLock();
+         dyad_update();
++        simulatorDyadUnlock();
++        usleep(500);
+     }
+ 
+     dyad_shutdown();
+@@ -327,6 +408,16 @@ void systemInit(void)
+         exit(1);
+     }
+ 
++    // Recursive: dyad callbacks run inside dyad_update() and may write to the stream.
++    pthread_mutexattr_t dyadLockAttr;
++    pthread_mutexattr_init(&dyadLockAttr);
++    pthread_mutexattr_settype(&dyadLockAttr, PTHREAD_MUTEX_RECURSIVE);
++    if (pthread_mutex_init(&dyadLock, &dyadLockAttr) != 0) {
++        printf("Create dyadLock error!\n");
++        exit(1);
++    }
++    pthread_mutexattr_destroy(&dyadLockAttr);
++
+     ret = pthread_create(&tcpWorker, NULL, tcpThread, NULL);
+     if (ret != 0) {
+         printf("Create tcpWorker error!\n");
+@@ -419,6 +510,11 @@ uint64_t millis64_real(void)
  
  uint64_t micros64(void)
  {
@@ -231,7 +335,7 @@ index 595c90a..132be14 100644
      static uint64_t last = 0;
      static uint64_t out = 0;
      uint64_t now = nanos64_real();
-@@ -431,6 +498,11 @@ uint64_t micros64(void)
+@@ -431,6 +527,11 @@ uint64_t micros64(void)
  
  uint64_t millis64(void)
  {
@@ -243,7 +347,7 @@ index 595c90a..132be14 100644
      static uint64_t last = 0;
      static uint64_t out = 0;
      uint64_t now = nanos64_real();
-@@ -486,6 +558,15 @@ static void microsleep(uint32_t usec)
+@@ -486,6 +587,15 @@ static void microsleep(uint32_t usec)
  
  void delayMicroseconds(uint32_t us)
  {
@@ -259,7 +363,7 @@ index 595c90a..132be14 100644
      microsleep(us / simRate);
  }
  
-@@ -565,6 +646,15 @@ static void pwmDisableMotors(void)
+@@ -565,6 +675,15 @@ static void pwmDisableMotors(void)
  
  static void pwmWriteMotor(uint8_t index, float value)
  {
@@ -275,7 +379,7 @@ index 595c90a..132be14 100644
      if (pthread_mutex_trylock(&updateLock) != 0) return;
  
      if (index < MAX_SUPPORTED_MOTORS) {
-@@ -603,6 +693,11 @@ static void pwmCompleteMotorUpdate(void)
+@@ -603,6 +722,11 @@ static void pwmCompleteMotorUpdate(void)
      pwmPkt.motor_speed[1] = motorsPwm[2] / outScale;
      pwmPkt.motor_speed[2] = motorsPwm[3] / outScale;
  
@@ -287,7 +391,7 @@ index 595c90a..132be14 100644
      // get one "fdm_packet" can only send one "servo_packet"!!
      if (pthread_mutex_trylock(&updateLock) != 0) return;
      udpSend(&pwmLink, &pwmPkt, sizeof(servo_packet));
-@@ -789,3 +884,28 @@ const mcuTypeInfo_t *getMcuTypeInfo(void)
+@@ -789,3 +913,28 @@ const mcuTypeInfo_t *getMcuTypeInfo(void)
      static const mcuTypeInfo_t info = { .id = MCU_TYPE_SIMULATOR, .name = "SIMULATOR" };
      return &info;
  }
@@ -317,7 +421,7 @@ index 595c90a..132be14 100644
 +}
 +#endif
 diff --git a/src/platform/SIMULATOR/target/SITL/target.h b/src/platform/SIMULATOR/target/SITL/target.h
-index d25d018..166455b 100644
+index d25d018..6e50e7c 100644
 --- a/src/platform/SIMULATOR/target/SITL/target.h
 +++ b/src/platform/SIMULATOR/target/SITL/target.h
 @@ -53,6 +53,9 @@
@@ -330,10 +434,15 @@ index d25d018..166455b 100644
  // file name to save config
  #define EEPROM_FILENAME "eeprom.bin"
  #define CONFIG_IN_FILE
-@@ -275,6 +278,11 @@ void delayMicroseconds_real(uint32_t us);
+@@ -275,6 +278,16 @@ void delayMicroseconds_real(uint32_t us);
  uint64_t micros64(void);
  uint64_t millis64(void);
  
++// dyad is not thread safe: the TCP thread and the main thread (serial_tcp.c) both use it.
++// Every dyad call outside the TCP thread holds this lock (fpv-sim).
++void simulatorDyadLock(void);
++void simulatorDyadUnlock(void);
++
 +#if defined(SIMULATOR_LOCKSTEP)
 +uint32_t simulatorLockstepGeneration(void);
 +void simulatorLockstepPass(uint32_t generation, bool idle);
