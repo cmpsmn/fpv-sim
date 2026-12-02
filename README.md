@@ -29,6 +29,27 @@ build/apps/fpv-headless build/sitl/betaflight_SITL 300
 It prints lockstep slips, altitude and tilt error, hover throttle and battery state, and
 ends with PASS or FAIL.
 
+## Fly it in Godot (Phase 0, M0.4)
+
+Needs Godot 4.5 or newer and a USB radio in joystick mode (tested target: DJI FPV Remote
+Controller 3, which shows up as "DJI Virtual Joystick").
+
+```sh
+scripts/build_sitl.sh
+scripts/run_game.sh            # builds the extension (first time fetches godot-cpp) and starts
+scripts/run_game.sh --smoke    # headless check: arm, climb, PASS/FAIL
+```
+
+On first start a short wizard maps your sticks and switches (F1 runs it again). The mapping
+is saved in Godot's user folder (`rc_input.cfg`), Betaflight's EEPROM in `sitl/` next to it.
+AUX1 arms and AUX2 switches to angle mode; without AUX2 you fly acro. Connect Betaflight
+Configurator to TCP port 5761 to change rates or PIDs while the game runs.
+
+Keys: R reset the drone, C FPV or chase camera, F1 radio setup, Esc quit.
+
+Phase 0 limits: the drone collides with the floor only (walls, gates and the ceiling are
+visual until Jolt arrives in Phase 1), and there is no prop wash, noise or video latency yet.
+
 ## How lockstep works
 
 `third_party/betaflight-patches/0001-sitl-lockstep.patch` (build flag `SIMULATOR_LOCKSTEP`)
@@ -47,8 +68,8 @@ crashed SITL at boot in about 1 run in 3 on macOS. We intend to offer it upstrea
 - `bridge/` - Betaflight SITL bridge: lockstep UDP link, process control, CLI over TCP
 - `apps/headless/` - headless lockstep test (`fpv-headless`)
 - `input/` - controller input (later)
-- `gdext/` - Godot GDExtension (later)
-- `game/` - Godot 4 front end (later)
+- `gdext/` - Godot GDExtension: the `FpvSim` node (sim thread paced to real time)
+- `game/` - Godot 4 front end: test hall, box drone, FPV and chase cameras, radio wizard
 - `tools/` - utilities (later)
 - `tests/` - unit tests (Catch2)
 - `scripts/` - build and helper scripts

@@ -1,0 +1,123 @@
+#include "fpv/sitl/runner.hpp"
+
+#include <chrono>
+
+namespace fpv::sitl {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+constexpr double kMaxLag = 0.1;  // s behind the wall clock before sim time is dropped
+
+}  // namespace
+
+SimRunner::SimRunner(const DroneParams& params, std::string sitl_bin, std::filesystem::path workdir)
+    : session_(params, std::move(sitl_bin), std::move(workdir)) {}
+
+SimRunner::~SimRunner() { stop(); }
+
+void SimRunner::start() {
+    stop();
+    stop_ = false;
+    thread_ = std::thread([this] { run(); });
+}
+
+void SimRunner::stop() {
+    stop_ = true;
+    if (thread_.joinable()) {
+        thread_.join();
+    }
+}
+
+void SimRunner::setRc(const RcChannels& rc) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    rc_ = rc;
+}
+
+void SimRunner::requestReset() { reset_ = true; }
+
+SimSnapshot SimRunner::snapshot() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return snap_;
+}
+
+void SimRunner::publish(RunnerPhase phase, const std::string& message) {
+    const Drone& d = session_.drone();
+    std::lock_guard<std::mutex> lock(mutex_);
+    snap_.phase = phase;
+    snap_.message = message;
+    snap_.sim_time = session_.time();
+    snap_.state = d.state();
+    snap_.motors = session_.motors().cmd;
+    snap_.battery_v = d.sensors().battery_v;
+    snap_.battery_a = d.sensors().battery_a;
+    snap_.used_mah = d.battery().consumedMah();
+    // Disarmed, Betaflight outputs exactly the minimum (1000); armed it idles above it.
+    snap_.armed = session_.motors().raw[0] > 1000.5F;
+    snap_.on_ground = d.onGround();
+    snap_.slips = session_.slips();
+    snap_.lag_events = lag_events_;
+}
+
+void SimRunner::run() {
+    std::string error;
+    if (!session_.linkOk()) {
+        publish(RunnerPhase::Failed, "cannot bind UDP ports 9001/9002 (another sim running?)");
+        return;
+    }
+    publish(RunnerPhase::Configuring);
+    if (!session_.ensureConfigured(defaultSetupCommands(), error)) {
+        publish(RunnerPhase::Failed, error);
+        return;
+    }
+    publish(RunnerPhase::Booting);
+    if (!session_.start(error)) {
+        publish(RunnerPhase::Failed, error);
+        return;
+    }
+
+    // Fast-forward Betaflight's boot with the drone on the floor and sticks neutral.
+    const RcChannels neutral = neutralRc();
+    while (!stop_ && session_.time() < kBootFastForward) {
+        session_.step(neutral);
+        if (session_.steps() % 4000 == 0) {
+            publish(RunnerPhase::Booting);
+        }
+    }
+
+    auto wall0 = Clock::now();
+    double sim0 = session_.time();
+    while (!stop_) {
+        if (!session_.running()) {
+            publish(RunnerPhase::Failed, "SITL exited unexpectedly (see sitl.log)");
+            return;
+        }
+        if (reset_.exchange(false)) {
+            session_.resetDrone(LockstepSession::restingAtOrigin());
+        }
+        RcChannels rc;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            rc = rc_;
+        }
+        const double wall = std::chrono::duration<double>(Clock::now() - wall0).count();
+        double target = sim0 + wall;
+        if (target - session_.time() > kMaxLag) {
+            // The host could not keep up (debugger, sleep, overload): drop the backlog
+            // instead of fast-forwarding a burst of flight.
+            ++lag_events_;
+            sim0 = session_.time() - wall;
+            target = session_.time();
+        }
+        while (session_.time() + LockstepSession::kDt <= target && !stop_) {
+            session_.step(rc);
+        }
+        publish(RunnerPhase::Running);
+        std::this_thread::sleep_for(std::chrono::microseconds(500));
+    }
+    session_.stop();
+    publish(RunnerPhase::Stopped);
+}
+
+}  // namespace fpv::sitl

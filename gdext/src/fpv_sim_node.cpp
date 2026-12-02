@@ -1,0 +1,130 @@
+#include "fpv_sim_node.hpp"
+
+#include <algorithm>
+#include <filesystem>
+
+#include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/variant/packed_float32_array.hpp>
+#include <godot_cpp/variant/quaternion.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
+#include <godot_cpp/variant/vector3.hpp>
+
+#include "fpv/presets.hpp"
+
+using namespace godot;
+
+namespace fpv::gd {
+
+namespace {
+
+Vector3 toGodot(const fpv::Vec3& v) {
+    return {static_cast<real_t>(v.y), static_cast<real_t>(-v.z), static_cast<real_t>(-v.x)};
+}
+
+// The axis mapping is a proper rotation, so a quaternion maps by its vector part.
+Quaternion toGodot(const fpv::Quat& q) {
+    const Vector3 v = toGodot(fpv::Vec3{q.x, q.y, q.z});
+    return {v.x, v.y, v.z, static_cast<real_t>(q.w)};
+}
+
+String phaseName(fpv::sitl::RunnerPhase p) {
+    switch (p) {
+        case fpv::sitl::RunnerPhase::Stopped:
+            return "stopped";
+        case fpv::sitl::RunnerPhase::Configuring:
+            return "configuring";
+        case fpv::sitl::RunnerPhase::Booting:
+            return "booting";
+        case fpv::sitl::RunnerPhase::Running:
+            return "running";
+        case fpv::sitl::RunnerPhase::Failed:
+            return "failed";
+    }
+    return "unknown";
+}
+
+}  // namespace
+
+FpvSim::~FpvSim() { stop(); }
+
+bool FpvSim::start(const String& sitl_path, const String& workdir) {
+    stop();
+    const std::filesystem::path bin(sitl_path.utf8().get_data());
+    if (!std::filesystem::exists(bin)) {
+        UtilityFunctions::push_error("FpvSim: SITL binary not found: ", sitl_path);
+        return false;
+    }
+    runner_ = std::make_unique<fpv::sitl::SimRunner>(fpv::pavo20ProII4S(), bin.string(),
+                                                     std::filesystem::path(workdir.utf8().get_data()));
+    runner_->start();
+    return true;
+}
+
+void FpvSim::stop() {
+    if (runner_) {
+        runner_->stop();
+        runner_.reset();
+    }
+}
+
+void FpvSim::set_channels(const PackedInt32Array& channels) {
+    if (!runner_) {
+        return;
+    }
+    fpv::sitl::RcChannels rc = fpv::sitl::neutralRc();
+    const int64_t n = std::min<int64_t>(channels.size(), static_cast<int64_t>(rc.size()));
+    for (int64_t i = 0; i < n; ++i) {
+        rc[static_cast<std::size_t>(i)] = static_cast<uint16_t>(std::clamp<int32_t>(channels[i], 1000, 2000));
+    }
+    runner_->setRc(rc);
+}
+
+void FpvSim::reset_drone() {
+    if (runner_) {
+        runner_->requestReset();
+    }
+}
+
+Dictionary FpvSim::get_snapshot() const {
+    Dictionary d;
+    if (!runner_) {
+        d["phase"] = "stopped";
+        return d;
+    }
+    const fpv::sitl::SimSnapshot s = runner_->snapshot();
+    d["phase"] = phaseName(s.phase);
+    d["message"] = String(s.message.c_str());
+    d["time"] = s.sim_time;
+    d["position"] = toGodot(s.state.position);
+    d["quaternion"] = toGodot(s.state.attitude);
+    d["velocity"] = toGodot(s.state.velocity);
+    d["armed"] = s.armed;
+    d["on_ground"] = s.on_ground;
+    d["battery_v"] = s.battery_v;
+    d["battery_a"] = s.battery_a;
+    d["used_mah"] = s.used_mah;
+    PackedFloat32Array motors;
+    for (double m : s.motors) {
+        motors.push_back(static_cast<float>(m));
+    }
+    d["motors"] = motors;
+    d["slips"] = static_cast<int64_t>(s.slips);
+    d["lag_events"] = static_cast<int64_t>(s.lag_events);
+    return d;
+}
+
+void FpvSim::_notification(int what) {
+    if (what == NOTIFICATION_PREDELETE || what == NOTIFICATION_EXIT_TREE) {
+        stop();
+    }
+}
+
+void FpvSim::_bind_methods() {
+    ClassDB::bind_method(D_METHOD("start", "sitl_path", "workdir"), &FpvSim::start);
+    ClassDB::bind_method(D_METHOD("stop"), &FpvSim::stop);
+    ClassDB::bind_method(D_METHOD("set_channels", "channels"), &FpvSim::set_channels);
+    ClassDB::bind_method(D_METHOD("reset_drone"), &FpvSim::reset_drone);
+    ClassDB::bind_method(D_METHOD("get_snapshot"), &FpvSim::get_snapshot);
+}
+
+}  // namespace fpv::gd

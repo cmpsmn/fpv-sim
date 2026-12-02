@@ -1,0 +1,47 @@
+#pragma once
+
+// FpvSim: the Godot face of the simulator. It owns a SimRunner (physics + Betaflight SITL
+// on their own thread) and hands Godot snapshots already converted to Godot's axes.
+//
+// Axes: the core is NED world / FRD body. Godot is Y up and -Z forward, so
+// Godot (x, y, z) = (east, up, south) = (y_ned, -z_ned, -x_ned), and the same mapping takes
+// the drone's FRD body axes to Godot's local axes (right = +X, up = +Y, forward = -Z).
+
+#include <memory>
+
+#include <godot_cpp/classes/node.hpp>
+#include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
+#include <godot_cpp/variant/string.hpp>
+
+#include "fpv/sitl/runner.hpp"
+
+namespace fpv::gd {
+
+class FpvSim : public godot::Node {
+    GDCLASS(FpvSim, godot::Node)
+
+public:
+    FpvSim() = default;
+    ~FpvSim() override;
+
+    /// Starts Betaflight SITL from `sitl_path`, keeping its EEPROM in `workdir`.
+    bool start(const godot::String& sitl_path, const godot::String& workdir);
+    void stop();
+    /// 16 RC channels in microseconds, Betaflight AETR order.
+    void set_channels(const godot::PackedInt32Array& channels);
+    void reset_drone();
+    /// phase, message, time, position, quaternion, velocity, armed, on_ground, battery_v,
+    /// battery_a, used_mah, motors, slips, lag_events.
+    godot::Dictionary get_snapshot() const;
+
+    void _notification(int what);
+
+protected:
+    static void _bind_methods();
+
+private:
+    std::unique_ptr<fpv::sitl::SimRunner> runner_;
+};
+
+}  // namespace fpv::gd

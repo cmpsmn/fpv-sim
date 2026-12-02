@@ -18,23 +18,12 @@
 #include "fpv/analysis.hpp"
 #include "fpv/drone.hpp"
 #include "fpv/presets.hpp"
-#include "fpv/sitl/link.hpp"
+#include "fpv/sitl/session.hpp"
 
 using namespace fpv;
 namespace fs = std::filesystem;
 
 namespace {
-
-constexpr double kDt = 1.0 / 8000.0;  // physics and Betaflight gyro/PID rate
-constexpr int kRcDivider = 16;        // RC packets at 500 Hz
-
-struct Stick {
-    std::array<uint16_t, 16> ch{};
-    Stick() {
-        ch.fill(1000);
-        ch[0] = ch[1] = ch[3] = 1500;  // AETR: roll, pitch centred, yaw centred
-    }
-};
 
 uint16_t us(double v) { return static_cast<uint16_t>(std::lround(clamp(v, 1000.0, 2000.0))); }
 
@@ -54,14 +43,6 @@ int main(int argc, char** argv) {
     const double sim_seconds = argc > 2 ? std::atof(argv[2]) : 300.0;
     const fs::path workdir = argc > 3 ? fs::path(argv[3]) : fs::path("/tmp/fpv-headless");
     fs::remove_all(workdir);
-    fs::create_directories(workdir);
-    const std::string log = (workdir / "sitl.log").string();
-
-    sitl::SitlLink link;
-    if (!link.ok()) {
-        std::fprintf(stderr, "cannot bind UDP ports 9001/9002 (another sim running?)\n");
-        return 1;
-    }
 
     const DroneParams params = pavo20ProII4S();
     const DerivedStats stats = deriveStats(params);
@@ -69,88 +50,28 @@ int main(int argc, char** argv) {
     std::printf("Drone: %s, %.1f g, T/W %.2f, model hover duty %.3f\n", params.name.c_str(),
                 stats.all_up_mass_kg * 1000.0, stats.thrust_to_weight, stats.hover_throttle);
 
-    Drone drone(params, 1.0);
-    RigidState rest;
-    rest.position = {0.0, 0.0, -0.015};
-    drone.reset(rest, 1.0);
-
-    double t = 0.0;
-    long steps = 0;
-    long slips = 0;
-    sitl::MotorOutputs motors;
-    Stick stick;
-
-    // Until SITL's main loop runs it ignores FDM packets. Keep offering the first packet
-    // without advancing time until it answers, so boot does not count as slips.
-    auto waitForSitl = [&](sitl::SitlProcess& p) {
-        for (int i = 0; i < 2000 && p.running(); ++i) {  // up to about 10 s
-            link.sendRc(t + kDt, stick.ch);
-            if (link.exchange(sitl::makeFdmPacket(drone, t + kDt), motors, 5)) {
-                t += kDt;
-                drone.step(motors.cmd, kDt);
-                ++steps;
-                return true;
-            }
-        }
-        return false;
-    };
-
-    auto stepOnce = [&](int timeout_ms) {
-        t += kDt;
-        if (steps % kRcDivider == 0) {
-            link.sendRc(t, stick.ch);
-        }
-        if (!link.exchange(sitl::makeFdmPacket(drone, t), motors, timeout_ms)) {
-            ++slips;
-        }
-        drone.step(motors.cmd, kDt);
-        ++steps;
-    };
-
-    // ---- Pass 1: configure Betaflight through the CLI, then "save" (SITL exits) ----
-    {
-        sitl::SitlProcess proc;
-        if (!proc.start(sitl_bin, workdir.string(), log)) {
-            std::fprintf(stderr, "failed to start SITL\n");
-            return 1;
-        }
-        if (!waitForSitl(proc)) {
-            std::fprintf(stderr, "SITL did not answer\n");
-            return 1;
-        }
-        sitl::CliSession cli;
-        cli.begin(sitl::kPortUart1, {
-                                        "aux 0 0 0 1700 2100 0 0",  // ARM on AUX1
-                                        "aux 1 1 1 1700 2100 0 0",  // ANGLE on AUX2
-                                        "save",
-                                    });
-        const long limit = static_cast<long>(30.0 / kDt);
-        long n = 0;
-        // While it saves, the firmware stops answering; a short timeout keeps this quick.
-        while (!cli.done() && proc.running() && n++ < limit) {
-            stepOnce(2);
-            cli.poll();
-        }
-        if (!cli.done()) {
-            std::fprintf(stderr, "CLI configuration did not finish\n%s\n", cli.transcript().c_str());
-            return 1;
-        }
-        proc.waitExit(2000);
-        if (std::getenv("FPV_DEBUG_CLI")) std::printf("%s\n", cli.transcript().c_str());
-        std::printf("Configured SITL in %.2f s sim time\n", t);
-    }
-
-    // ---- Pass 2: arm and hover ----
-    drone.reset(rest, 1.0);
-    t = 0.0;
-    steps = 0;
-    slips = 0;
-    sitl::SitlProcess proc;
-    proc.start(sitl_bin, workdir.string(), log);
-    if (!waitForSitl(proc)) {
-        std::fprintf(stderr, "SITL did not answer after reboot\n");
+    sitl::LockstepSession session(params, sitl_bin, workdir);
+    if (!session.linkOk()) {
+        std::fprintf(stderr, "cannot bind UDP ports 9001/9002 (another sim running?)\n");
         return 1;
     }
+    std::string error;
+
+    // ---- Pass 1: configure Betaflight through the CLI, then "save" (SITL exits) ----
+    if (!session.ensureConfigured(sitl::defaultSetupCommands(), error)) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return 1;
+    }
+    std::printf("Configured SITL in %.2f s sim time\n", session.time());
+
+    // ---- Pass 2: arm and hover ----
+    if (!session.start(error)) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return 1;
+    }
+    const Drone& drone = session.drone();
+    const sitl::MotorOutputs& motors = session.motors();
+    sitl::RcChannels stick = sitl::neutralRc();
 
     const double arm_at = 6.0;       // after Betaflight's boot grace time
     const double target_alt = 1.0;   // m
@@ -165,28 +86,30 @@ int main(int argc, char** argv) {
     float disarmed_raw = 0.0f;
 
     const auto wall0 = std::chrono::steady_clock::now();
-    const long total = static_cast<long>((arm_at + sim_seconds) / kDt);
+    const long total = static_cast<long>((arm_at + sim_seconds) / sitl::LockstepSession::kDt);
     for (long i = 0; i < total; ++i) {
         // Pilot: angle mode on, arm after the grace time, altitude hold on the throttle.
-        stick.ch[5] = 2000;  // AUX2: angle
-        if (t >= arm_at && t < arm_at + 0.5) {
-            stick.ch[4] = 2000;  // AUX1: arm, throttle still low (Betaflight refuses otherwise)
-            stick.ch[2] = 1000;
-        } else if (t >= arm_at) {
-            stick.ch[4] = 2000;
+        stick[5] = 2000;  // AUX2: angle
+        const double t_now = session.time();
+        if (t_now >= arm_at && t_now < arm_at + 0.5) {
+            stick[4] = 2000;  // AUX1: arm, throttle still low (Betaflight refuses otherwise)
+            stick[2] = 1000;
+        } else if (t_now >= arm_at) {
+            stick[4] = 2000;
             const double alt = -drone.state().position.z;
             const double climb = -drone.state().velocity.z;
             const double err = target_alt - alt;
-            integ = clamp(integ + err * kDt * 0.15, -0.3, 0.3);
+            integ = clamp(integ + err * sitl::LockstepSession::kDt * 0.15, -0.3, 0.3);
             const double thr = 0.35 + integ + 0.25 * err - 0.15 * climb;
-            stick.ch[2] = us(1000.0 + 1000.0 * thr);
+            stick[2] = us(1000.0 + 1000.0 * thr);
         } else {
-            stick.ch[2] = 1000;
-            stick.ch[4] = 1000;
+            stick[2] = 1000;
+            stick[4] = 1000;
         }
 
-        stepOnce(50);
-        if (!proc.running()) {
+        session.step(stick);
+        const double t = session.time();
+        if (!session.running()) {
             std::fprintf(stderr, "SITL exited unexpectedly at t=%.3f\n", t);
             return 1;
         }
@@ -206,18 +129,21 @@ int main(int argc, char** argv) {
             duty_n += kMotorCount;
             min_v = std::min(min_v, drone.sensors().battery_v);
         }
-        if (steps % static_cast<long>(30.0 / kDt) == 0) {
+        if (session.steps() % static_cast<long>(30.0 / sitl::LockstepSession::kDt) == 0) {
             const RigidState& s = drone.state();
             std::printf("t=%6.1f s  alt=%.3f m  pos=(%.2f, %.2f)  tilt=%.1f deg  motors=%.3f %.3f %.3f %.3f  "
                         "vbat=%.2f V  I=%.1f A  slips=%ld\n",
                         t, -s.position.z, s.position.x, s.position.y, tiltDeg(s.attitude), motors.cmd[0],
                         motors.cmd[1], motors.cmd[2], motors.cmd[3], drone.sensors().battery_v,
-                        drone.sensors().battery_a, slips);
+                        drone.sensors().battery_a, session.slips());
             std::fflush(stdout);
         }
     }
     const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count();
-    proc.stop();
+    session.stop();
+    const double t = session.time();
+    const long steps = session.steps();
+    const long slips = session.slips();
 
     const double hover_duty = duty_n ? duty_sum / static_cast<double>(duty_n) : 0.0;
     std::printf("\n--- M0.3 result ---\n");

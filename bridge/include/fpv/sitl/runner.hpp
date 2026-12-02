@@ -1,0 +1,69 @@
+#pragma once
+
+// Interactive sim: runs a LockstepSession on its own thread and paces sim time to the
+// wall clock. The physics thread owns the clock; the renderer only reads snapshots, so a
+// slow frame never changes the flight.
+
+#include <atomic>
+#include <mutex>
+#include <string>
+#include <thread>
+
+#include "fpv/sitl/session.hpp"
+
+namespace fpv::sitl {
+
+enum class RunnerPhase { Stopped, Configuring, Booting, Running, Failed };
+
+struct SimSnapshot {
+    RunnerPhase phase = RunnerPhase::Stopped;
+    std::string message;  ///< error text when Failed
+    double sim_time = 0.0;
+    RigidState state;
+    std::array<double, kMotorCount> motors{};
+    double battery_v = 0.0;
+    double battery_a = 0.0;
+    double used_mah = 0.0;
+    bool armed = false;
+    bool on_ground = true;
+    long slips = 0;
+    long lag_events = 0;  ///< times the host fell behind real time and sim time was dropped
+};
+
+class SimRunner {
+public:
+    SimRunner(const DroneParams& params, std::string sitl_bin, std::filesystem::path workdir);
+    ~SimRunner();
+    SimRunner(const SimRunner&) = delete;
+    SimRunner& operator=(const SimRunner&) = delete;
+
+    /// Configures SITL if needed, boots it and starts flying, all on the sim thread.
+    void start();
+    void stop();
+
+    void setRc(const RcChannels& rc);
+    /// Puts the drone back on the floor at the origin with a full battery.
+    void requestReset();
+
+    [[nodiscard]] SimSnapshot snapshot() const;
+
+    /// Sim time fast-forwarded after boot so Betaflight's arming grace time has passed
+    /// before the pilot gets control.
+    static constexpr double kBootFastForward = 5.0;
+
+private:
+    void run();
+    void publish(RunnerPhase phase, const std::string& message = {});
+
+    LockstepSession session_;
+    std::thread thread_;
+    std::atomic<bool> stop_{false};
+    std::atomic<bool> reset_{false};
+
+    mutable std::mutex mutex_;
+    RcChannels rc_ = neutralRc();
+    SimSnapshot snap_;
+    long lag_events_ = 0;
+};
+
+}  // namespace fpv::sitl
