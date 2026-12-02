@@ -160,8 +160,24 @@ func wizard_start() -> void:
 func wizard_text() -> String:
 	if not wizard_active():
 		return ""
-	var head := "Radio setup (%d/%d)  -  %s\n\n" % [wizard_step + 1, WIZARD_STEPS.size(), device_name]
-	return head + WIZARD_STEPS[wizard_step][1]
+	var head := "Radio setup (%d/%d)  -  %s\n\n" % [wizard_step + 1, WIZARD_STEPS.size(),
+		device_name if device >= 0 else "NO CONTROLLER SEEN"]
+	return head + WIZARD_STEPS[wizard_step][1] + "\n\n" + live_inputs()
+
+
+## Raw axes and pressed buttons, so a mapping problem is visible on screen.
+func live_inputs() -> String:
+	if device < 0:
+		var pads := Input.get_connected_joypads()
+		return "Godot sees %d controller(s)." % pads.size()
+	var axes := []
+	for i in AXES:
+		axes.append("%+.2f" % Input.get_joy_axis(device, i))
+	var pressed := []
+	for i in BUTTONS:
+		if Input.is_joy_button_pressed(device, i):
+			pressed.append(str(i))
+	return "axes  " + "  ".join(axes) + "\nbuttons  " + (", ".join(pressed) if pressed else "-")
 
 
 ## Call every frame while the wizard runs.
