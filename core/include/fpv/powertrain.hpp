@@ -1,0 +1,92 @@
+#pragma once
+
+// ESC, brushless motor and propeller models (requirements P4, P5, P7, P8).
+//
+// Motor (DC equivalent of a BLDC with sinusoidal-average behaviour):
+//   I      = (d * V_bus - w / Kv) / R          current in the winding
+//   tau_m  = (I - I0 * sgn(w)) / Kv            shaft torque, Kv in rad/s per volt
+//   J dw/dt = tau_m - Q_prop(w, inflow)
+// The ESC uses complementary PWM ("damped light", the default on Bluejay and BLHeli_S),
+// so when d * V_bus is below the back-EMF the current goes negative and the motor
+// brakes actively. That is what makes small quads stop crisply. The bus current is
+// d * I, which can also be negative (regeneration).
+//
+// Prop:
+//   T = C_T(J) * rho * n^2 * D^4,  Q = C_P(J) / (2 pi) * rho * n^2 * D^5,  J = V_axial / (n D)
+// C_T and C_P fall with advance ratio, so thrust drops in a fast climb and rises when
+// descending into clean air. Vortex ring state is handled in the aero model.
+
+#include "fpv/math.hpp"
+
+namespace fpv {
+
+struct MotorParams {
+    double kv_rpm_per_v = 5500.0;
+    double resistance_ohm = 0.45;      ///< phase-to-phase winding resistance
+    double no_load_current_a = 0.35;   ///< at about 10 V, models iron and bearing losses
+    double rotor_inertia = 5.0e-8;     ///< bell + magnets, kg m^2
+    double mass_kg = 0.0053;
+};
+
+struct EscParams {
+    double max_duty = 1.0;
+    bool active_braking = true;  ///< complementary PWM ("damped light")
+};
+
+struct PropParams {
+    double diameter_m = 0.05588;
+    double pitch_m = 0.0381;
+    int blades = 3;
+    double mass_kg = 0.00095;
+    double inertia = 2.5e-7;  ///< kg m^2
+    double ct0 = 0.15;        ///< static thrust coefficient (n in rev/s)
+    double cp0 = 0.08;        ///< static power coefficient
+    /// Advance ratio at which thrust reaches zero. Roughly pitch/diameter for small props.
+    double j_zero_thrust = 0.75;
+};
+
+struct PropForces {
+    double thrust_n = 0.0;  ///< along the rotor axis, positive = lifting
+    double torque_nm = 0.0; ///< aerodynamic drag torque, opposes rotation
+};
+
+/// Thrust and drag torque of a prop spinning at `w` rad/s with axial inflow `v_axial`
+/// (m/s, positive = air arriving from the front of the prop, as in a climb).
+PropForces propForces(const PropParams& p, double w, double v_axial, double air_density);
+
+class MotorEsc {
+public:
+    MotorEsc(const MotorParams& m, const EscParams& e, const PropParams& prop);
+
+    /// Advance the motor by `dt` with throttle command `cmd` (0..1, already mapped by the
+    /// firmware) on a bus at `v_bus` volts, with the prop absorbing `load_torque`.
+    void step(double cmd, double v_bus, double load_torque, double dt);
+
+    [[nodiscard]] double omega() const { return w_; }           ///< rad/s, >= 0
+    [[nodiscard]] double phaseCurrent() const { return i_; }    ///< A in the winding
+    [[nodiscard]] double busCurrent() const { return duty_ * i_; }  ///< A drawn from battery
+    [[nodiscard]] double shaftTorque() const { return tau_; }  ///< Nm applied to the rotor
+    [[nodiscard]] double totalInertia() const { return j_; }
+    [[nodiscard]] const MotorParams& params() const { return m_; }
+
+    void reset() {
+        w_ = 0.0;
+        i_ = 0.0;
+        tau_ = 0.0;
+        duty_ = 0.0;
+    }
+
+    /// Kv in rad/s per volt.
+    [[nodiscard]] double kvRad() const { return rpmToRadS(m_.kv_rpm_per_v); }
+
+private:
+    MotorParams m_;
+    EscParams e_;
+    double j_;
+    double w_ = 0.0;
+    double i_ = 0.0;
+    double tau_ = 0.0;
+    double duty_ = 0.0;
+};
+
+}  // namespace fpv

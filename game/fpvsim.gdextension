@@ -1,0 +1,10 @@
+[configuration]
+
+entry_symbol = "fpvsim_library_init"
+compatibility_minimum = "4.5"
+
+[libraries]
+
+macos = "res://bin/libfpvsim.dylib"
+linux.x86_64 = "res://bin/libfpvsim.so"
+linux.arm64 = "res://bin/libfpvsim.so"

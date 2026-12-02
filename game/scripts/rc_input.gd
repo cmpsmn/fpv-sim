@@ -1,0 +1,267 @@
+class_name RcInput
+extends RefCounted
+## Reads a USB radio (RC3, any HID joystick) and turns it into Betaflight RC channels.
+##
+## Each function (roll, pitch, ...) maps to one joystick axis or button, with the value at
+## rest and the value at full deflection captured by the setup wizard. Nothing assumes a
+## particular axis layout, so any radio that shows up as a joystick works.
+
+const MAP_PATH := "user://rc_input.cfg"
+const AXES := 10      # JOY_AXIS_MAX
+const BUTTONS := 40
+const STICKS := ["roll", "pitch", "yaw"]   # centred sticks
+const SWITCHES := ["arm", "angle"]
+
+var device := -1
+var device_name := ""
+## function -> {kind: "axis"|"button", index: int, rest: float, full: float, toggle: bool}
+var map := {}
+
+var _toggle_state := {}
+var _last_on := {}
+
+
+func pick_device() -> bool:
+	var pads := Input.get_connected_joypads()
+	if pads.is_empty():
+		device = -1
+		device_name = ""
+		return false
+	device = pads[0]
+	device_name = Input.get_joy_name(device)
+	return true
+
+
+func is_complete() -> bool:
+	for f in ["roll", "pitch", "throttle", "yaw", "arm"]:
+		if not map.has(f):
+			return false
+	return true
+
+
+func load_map() -> bool:
+	var cfg := ConfigFile.new()
+	if cfg.load(MAP_PATH) != OK:
+		return false
+	map.clear()
+	for f in cfg.get_sections():
+		map[f] = {
+			"kind": cfg.get_value(f, "kind", "axis"),
+			"index": int(cfg.get_value(f, "index", 0)),
+			"rest": float(cfg.get_value(f, "rest", 0.0)),
+			"full": float(cfg.get_value(f, "full", 1.0)),
+			"toggle": bool(cfg.get_value(f, "toggle", false)),
+		}
+	return is_complete()
+
+
+func save_map() -> void:
+	var cfg := ConfigFile.new()
+	for f in map:
+		for k in map[f]:
+			cfg.set_value(f, k, map[f][k])
+	cfg.save(MAP_PATH)
+
+
+## All raw inputs of the device: "a0".."a9" for axes, "b0".. for buttons.
+func sample_all() -> Dictionary:
+	var s := {}
+	if device < 0:
+		return s
+	for i in AXES:
+		s["a%d" % i] = Input.get_joy_axis(device, i)
+	for i in BUTTONS:
+		s["b%d" % i] = 1.0 if Input.is_joy_button_pressed(device, i) else 0.0
+	return s
+
+
+func _raw(m: Dictionary) -> float:
+	if m.kind == "axis":
+		return Input.get_joy_axis(device, m.index)
+	return 1.0 if Input.is_joy_button_pressed(device, m.index) else 0.0
+
+
+## 0 at rest, 1 at full deflection (can go negative for centred sticks).
+func _norm(m: Dictionary) -> float:
+	var span: float = m.full - m.rest
+	if absf(span) < 1e-3:
+		return 0.0
+	return (_raw(m) - m.rest) / span
+
+
+func _switch_on(f: String) -> bool:
+	if not map.has(f):
+		return false
+	var m: Dictionary = map[f]
+	var on := _norm(m) > 0.5
+	if not m.toggle:
+		return on
+	# Momentary button: each press flips the state.
+	var was: bool = _last_on.get(f, false)
+	_last_on[f] = on
+	if on and not was:
+		_toggle_state[f] = not _toggle_state.get(f, false)
+	return _toggle_state.get(f, false)
+
+
+## Betaflight channels (AETR, AUX1 arm, AUX2 angle) in microseconds.
+func channels() -> PackedInt32Array:
+	var ch := PackedInt32Array()
+	ch.resize(16)
+	ch.fill(1000)
+	ch[0] = 1500
+	ch[1] = 1500
+	ch[3] = 1500
+	if device < 0 or not is_complete():
+		return ch
+	var idx := {"roll": 0, "pitch": 1, "yaw": 3}
+	for f in STICKS:
+		ch[idx[f]] = int(round(1500.0 + 500.0 * clampf(_norm(map[f]), -1.0, 1.0)))
+	ch[2] = int(round(1000.0 + 1000.0 * clampf(_norm(map["throttle"]), 0.0, 1.0)))
+	ch[4] = 2000 if _switch_on("arm") else 1000
+	ch[5] = 2000 if _switch_on("angle") else 1000
+	return ch
+
+
+## Releases a momentary arm toggle (used on reset and after the wizard).
+func clear_toggles() -> void:
+	_toggle_state.clear()
+	_last_on.clear()
+
+
+# ---------------------------------------------------------------- setup wizard
+
+const WIZARD_STEPS := [
+	["rest", "Centre roll, pitch and yaw, throttle fully DOWN, every switch OFF.\nThen press Enter."],
+	["throttle", "Hold the THROTTLE stick fully UP, then press Enter."],
+	["roll", "Hold ROLL fully RIGHT, then press Enter."],
+	["pitch", "Hold PITCH fully UP (forward), then press Enter."],
+	["yaw", "Hold YAW fully RIGHT, then press Enter."],
+	["arm", "Flip your ARM switch on (or press the arm button once), then press Enter."],
+	["angle", "Flip the switch you want for ANGLE (self-level) mode on, then press Enter.\nPress Esc to skip and fly acro only."],
+]
+
+var wizard_step := -1
+var _baseline := {}
+var _peak := {}
+var _new_map := {}
+
+
+func wizard_active() -> bool:
+	return wizard_step >= 0
+
+
+func wizard_start() -> void:
+	wizard_step = 0
+	_new_map.clear()
+	_peak.clear()
+
+
+func wizard_text() -> String:
+	if not wizard_active():
+		return ""
+	var head := "Radio setup (%d/%d)  -  %s\n\n" % [wizard_step + 1, WIZARD_STEPS.size(),
+		device_name if device >= 0 else "NO CONTROLLER SEEN"]
+	return head + WIZARD_STEPS[wizard_step][1] + "\n\n" + live_inputs()
+
+
+## Raw axes and pressed buttons, so a mapping problem is visible on screen.
+func live_inputs() -> String:
+	if device < 0:
+		var pads := Input.get_connected_joypads()
+		return "Godot sees %d controller(s)." % pads.size()
+	var axes := []
+	for i in AXES:
+		axes.append("%+.2f" % Input.get_joy_axis(device, i))
+	var pressed := []
+	for i in BUTTONS:
+		if Input.is_joy_button_pressed(device, i):
+			pressed.append(str(i))
+	return "axes  " + "  ".join(axes) + "\nbuttons  " + (", ".join(pressed) if pressed else "-")
+
+
+## Call every frame while the wizard runs.
+func wizard_update() -> void:
+	if not wizard_active() or wizard_step == 0:
+		return
+	var s := sample_all()
+	for k in s:
+		var dev := absf(s[k] - _baseline.get(k, 0.0))
+		if dev > _peak.get(k, 0.0):
+			_peak[k] = dev
+
+
+## Returns an error to show, or "" when the step was accepted.
+func wizard_confirm() -> String:
+	var key: String = WIZARD_STEPS[wizard_step][0]
+	var s := sample_all()
+	if key == "rest":
+		_baseline = s
+		_advance()
+		return ""
+	var used := {}
+	for f in _new_map:
+		used["%s%d" % ["a" if _new_map[f].kind == "axis" else "b", _new_map[f].index]] = true
+	var best := ""
+	var best_dev := 0.0
+	for k in s:
+		if used.has(k):
+			continue
+		var dev := absf(s[k] - _baseline[k])
+		if dev > best_dev:
+			best_dev = dev
+			best = k
+	var toggle := false
+	if best_dev < 0.3:
+		if key in SWITCHES:
+			# Nothing held now: a button that was pressed and released is a momentary toggle.
+			best = ""
+			best_dev = 0.0
+			for k in _peak:
+				if k.begins_with("b") and not used.has(k) and _peak[k] > best_dev:
+					best_dev = _peak[k]
+					best = k
+			if best_dev < 0.5:
+				return "No movement found. Try again, then press Enter."
+			toggle = true
+		else:
+			return "No stick movement found. Hold the stick at full deflection while you press Enter."
+	var kind := "axis" if best.begins_with("a") else "button"
+	# A toggle button's "pressed" value is the opposite of what it read at rest.
+	var full: float = s[best] if not toggle else 1.0 - float(_baseline[best])
+	_new_map[key] = {
+		"kind": kind,
+		"index": int(best.substr(1)),
+		"rest": _baseline[best],
+		"full": full,
+		"toggle": toggle,
+	}
+	_advance()
+	return ""
+
+
+func wizard_skip() -> bool:
+	if wizard_active() and WIZARD_STEPS[wizard_step][0] == "angle":
+		_advance()
+		return true
+	return false
+
+
+func _advance() -> void:
+	_peak.clear()
+	wizard_step += 1
+	if wizard_step >= WIZARD_STEPS.size():
+		wizard_step = -1
+		map = _new_map.duplicate(true)
+		clear_toggles()
+		save_map()
+
+
+## One line per function, for the HUD.
+func describe() -> String:
+	var lines := []
+	for f in ["roll", "pitch", "throttle", "yaw", "arm", "angle"]:
+		if map.has(f):
+			var m: Dictionary = map[f]
+			lines.append("%s: %s %d%s" % [f, m.kind, m.index, " (toggle)" if m.toggle else ""])
+	return "\n".join(lines)

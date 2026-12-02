@@ -5,12 +5,15 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# The static libraries also go into the Godot extension (a shared library).
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
 option(FPV_BUILD_TESTS "Build the unit tests" ON)
+option(FPV_BUILD_GDEXT "Build the Godot extension (fetches godot-cpp)" OFF)
 option(FPV_WARNINGS_AS_ERRORS "Treat warnings as errors" OFF)
 
 # Determinism: never add -ffast-math / -Ofast anywhere in this project.
@@ -30,6 +33,9 @@ endif()
 add_subdirectory(core)
 add_subdirectory(bridge)
 add_subdirectory(apps)
+if(FPV_BUILD_GDEXT)
+    add_subdirectory(gdext)
+endif()
 
 if(FPV_BUILD_TESTS)
     enable_testing()
