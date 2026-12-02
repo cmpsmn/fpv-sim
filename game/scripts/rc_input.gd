@@ -227,7 +227,8 @@ func wizard_confirm() -> String:
 		else:
 			return "No stick movement found. Hold the stick at full deflection while you press Enter."
 	var kind := "axis" if best.begins_with("a") else "button"
-	var full: float = s[best] if not toggle else 1.0
+	# A toggle button's "pressed" value is the opposite of what it read at rest.
+	var full: float = s[best] if not toggle else 1.0 - float(_baseline[best])
 	_new_map[key] = {
 		"kind": kind,
 		"index": int(best.substr(1)),
