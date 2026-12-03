@@ -3,7 +3,8 @@ extends Node3D
 ## OSD over the FPV view.
 ##
 ## Keys: R reset (fresh battery), C FPV or chase camera, M next map, H debug overlay,
-## [ ] camera uptilt, - = camera FOV, L video latency, F1 radio setup, Esc quit.
+## Up/Down camera uptilt, Left/Right camera FOV, L video latency, F1 radio setup, Esc quit.
+## Only letters, arrows and function keys, so it works the same on German and US layouts.
 
 const SETTINGS_PATH := "user://settings.cfg"
 const LATENCIES_MS := [0, 20, 28, 40, 60]
@@ -155,7 +156,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed):
 		return
 	var key: int = event.keycode
-	if event.echo and not key in [KEY_BRACKETLEFT, KEY_BRACKETRIGHT, KEY_MINUS, KEY_EQUAL]:
+	if event.echo and not key in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]:
 		return
 	match key:
 		KEY_ENTER, KEY_KP_ENTER:
@@ -182,12 +183,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			show_debug = not show_debug
 			settings.set_value("game", "debug_overlay", show_debug)
 			settings.save(SETTINGS_PATH)
-		KEY_BRACKETLEFT, KEY_BRACKETRIGHT:
-			uptilt_deg = clampf(uptilt_deg + (5.0 if key == KEY_BRACKETRIGHT else -5.0), 0.0, 60.0)
+		KEY_UP, KEY_DOWN:
+			uptilt_deg = clampf(uptilt_deg + (5.0 if key == KEY_UP else -5.0), 0.0, 60.0)
 			_apply_camera()
 			_toast("Camera uptilt %d°" % int(uptilt_deg))
-		KEY_MINUS, KEY_EQUAL:
-			fov_deg = clampf(fov_deg + (5.0 if key == KEY_EQUAL else -5.0), 70.0, 150.0)
+		KEY_LEFT, KEY_RIGHT:
+			fov_deg = clampf(fov_deg + (5.0 if key == KEY_RIGHT else -5.0), 70.0, 150.0)
 			_apply_camera()
 			_toast("Camera FOV %d° (horizontal)" % int(fov_deg))
 		KEY_L:
@@ -262,7 +263,7 @@ func _update_hud(s: Dictionary) -> void:
 	var ch := rc.channels()
 	var pos: Vector3 = s.position
 	var vel: Vector3 = s.velocity
-	hud.text = "%s  %s  %s  %s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  H hide  [ ] tilt  - = FOV  L latency  F1 radio  Esc quit" % [
+	hud.text = "%s  %s  %s  %s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  H hide  Up/Down tilt  Left/Right FOV  L latency  F1 radio  Esc quit" % [
 		"ARMED" if s.armed else "disarmed",
 		"ANGLE" if ch[5] > 1500 else "ACRO",
 		World.title(map_name),

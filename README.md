@@ -48,8 +48,8 @@ AUX1 arms and AUX2 switches to angle mode; without AUX2 you fly acro. Connect Be
 Configurator to TCP port 5761 to change rates or PIDs while the game runs.
 
 Keys: R reset the drone (with a fresh pack), C FPV or chase camera, M next map (sports
-hall, living room, warehouse), H debug overlay, [ ] camera uptilt, - = camera FOV, L video
-latency (0 to 60 ms), F1 radio setup, Esc quit. Camera settings and the map are saved.
+hall, living room, warehouse), H debug overlay, Up/Down camera uptilt, Left/Right camera FOV, L
+video latency (0 to 60 ms), F1 radio setup, Esc quit. Camera settings and the map are saved.
 
 The FPV view shows Betaflight's own OSD, as HD goggles would: SITL runs the real OSD and
 CMS code and sends them over MSP DisplayPort, so warnings (LOW BATTERY and friends),

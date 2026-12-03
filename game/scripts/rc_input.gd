@@ -52,6 +52,12 @@ func load_map() -> bool:
 			"full": float(cfg.get_value(f, "full", 1.0)),
 			"toggle": bool(cfg.get_value(f, "toggle", false)),
 		}
+	# A mapping whose "on" value equals its rest value can never switch (saved by an
+	# older wizard for buttons that read pressed at rest). Ask for the wizard again.
+	for f in map.keys():
+		if absf(float(map[f].full) - float(map[f].rest)) < 0.3:
+			push_warning("radio mapping for %s cannot switch; run the radio setup again" % f)
+			return false
 	return is_complete()
 
 
