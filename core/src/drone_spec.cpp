@@ -250,8 +250,10 @@ double ThrottleMap::motorOutput(double stick) const {
     const double d = s - mid;
     const double y = d < 0.0 ? mid : 1.0 - mid;
     const double r = y > 1e-9 ? d / y : 0.0;
-    const double curve = mid + d * (1.0 - expo + expo * r * r);
-    return idle + (1.0 - idle) * clamp(curve, 0.0, 1.0);
+    double curve = clamp(mid + d * (1.0 - expo + expo * r * r), 0.0, 1.0);
+    // mixer.c applyThrottleLimit: SCALE multiplies the throttle, CLIP cuts it off.
+    curve = limit_clip ? std::min(curve, limit) : curve * limit;
+    return idle + (1.0 - idle) * curve;
 }
 
 double ThrottleMap::stickFor(double motor_output) const {
@@ -266,16 +268,29 @@ double ThrottleMap::stickFor(double motor_output) const {
 
 ThrottleMap throttleMapFromCli(const std::vector<std::string>& lines) {
     ThrottleMap t;
+    std::string limit_type = "OFF";
+    double limit_percent = 100.0;
     for (const std::string& l : lines) {
         char name[64] = {};
+        char word[64] = {};
+        if (std::sscanf(l.c_str(), "set %63s = %63s", name, word) == 2 &&
+            std::string(name) == "throttle_limit_type") {
+            limit_type = word;
+            continue;
+        }
         double value = 0.0;
         if (std::sscanf(l.c_str(), "set %63s = %lf", name, &value) != 2) {
             continue;
         }
+        if (std::string(name) == "throttle_limit_percent") limit_percent = value;
         const std::string n = name;
         if (n == "motor_idle") t.idle = value / 10000.0;
         if (n == "thr_mid") t.mid = value / 100.0;
         if (n == "thr_expo") t.expo = value / 100.0;
+    }
+    if (limit_type == "SCALE" || limit_type == "CLIP") {
+        t.limit = clamp(limit_percent / 100.0, 0.25, 1.0);
+        t.limit_clip = limit_type == "CLIP";
     }
     return t;
 }

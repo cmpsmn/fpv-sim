@@ -102,18 +102,21 @@ std::string droneSpecToJson(const DroneSpec& spec);
 std::vector<std::string> parseCliLines(const std::string& text);
 
 /// Betaflight's throttle path from stick to motor output (rateprofile thr_mid/thr_expo,
-/// then motor_idle). Defaults are Betaflight's.
+/// then the rateprofile throttle limit, then motor_idle). Defaults are Betaflight's.
 struct ThrottleMap {
     double idle = 0.055;  ///< motor_idle / 10000
     double mid = 0.5;     ///< thr_mid / 100
     double expo = 0.0;    ///< thr_expo / 100
+    double limit = 1.0;   ///< throttle_limit_percent / 100 (1 = throttle_limit_type OFF)
+    bool limit_clip = false;  ///< throttle_limit_type CLIP (cut off) instead of SCALE
 
     /// Motor output (0..1) for a throttle stick position (0..1), as rc.c computes it.
     [[nodiscard]] double motorOutput(double stick) const;
     /// Inverse of motorOutput.
     [[nodiscard]] double stickFor(double motor_output) const;
 };
-/// Reads motor_idle, thr_mid and thr_expo from CLI lines (last one wins).
+/// Reads motor_idle, thr_mid, thr_expo and the throttle limit from CLI lines (last one wins).
+/// thr_hover (Betaflight's hover throttle for altitude hold) does not change the stick curve.
 ThrottleMap throttleMapFromCli(const std::vector<std::string>& lines);
 
 /// Mass properties derived from the component layout.

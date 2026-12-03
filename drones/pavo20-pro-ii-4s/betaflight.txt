@@ -1,8 +1,12 @@
-# Stock Betaflight 2025.12.2 settings of the BetaFPV Pavo20 Pro II 4S (BETAFPVG473_V3),
-# flight-relevant subset, applied to SITL when this drone is flown.
-# Source: the original CLI diff Oscar Liang posted on IntoFPV, thread 30118 (2026-08-22).
-# Hardware lines (board, UARTs, alignment, LEDs, OSD, current sensor) are left out because
-# SITL has none of that hardware. RPM-related settings come back with RPM telemetry (M1.3).
+# Simon's Betaflight 2025.12.2 setup of his BetaFPV Pavo20 Pro II 4S (BETAFPVG473_V3),
+# flight-relevant subset of his `diff all` from 2026-12-03, applied to SITL when this drone
+# is flown. Full diff: validation/pavo20/2026-12-03/BTFL_cli_PAVO20_PRO_II_20261203_115410_BETAFPVG473_V3.txt
+#
+# Left out because SITL has no such hardware or the sim sets them itself: board/resources,
+# timers, DMA, LEDs, serial RX (SBUS), acc_calibration, board alignment, mag, current sensor
+# scale, motor_output_reordering, motor_poles, dshot_bidir / motor protocol, OSD positions and
+# the aux switch ranges. The sim keeps its own switches: ARM on AUX1, ANGLE on AUX2.
+# On the real quad ARM is on AUX2 and ANGLE / HORIZON on AUX1 low / mid.
 
 # Motors and battery
 set motor_idle = 950
@@ -13,26 +17,23 @@ set gyro_lpf1_static_hz = 0
 set gyro_lpf1_dyn_min_hz = 0
 set gyro_lpf2_static_hz = 600
 # The dynamic notch (dyn_notch_count 1, dyn_notch_q 500, dyn_notch_min_hz 150 on the real
-# quad) is not compiled into SITL. It matters once the sim has motor noise (M1.3).
+# quad) is not compiled into SITL.
 set simplified_gyro_filter_multiplier = 120
 set pid_process_denom = 2
-
-# Sticks
-set deadband = 2
-set yaw_deadband = 2
 set small_angle = 180
 
-# PID profile 0 (4S)
+# PID profile 0 "O4 Pro"
 profile 0
+set profile_name = O4 Pro
 set dterm_lpf1_dyn_min_hz = 86
 set dterm_lpf1_dyn_max_hz = 172
 set dterm_lpf1_static_hz = 86
 set dterm_lpf2_static_hz = 172
 set iterm_relax_cutoff = 5
-set p_pitch = 51
-set i_pitch = 92
-set d_pitch = 43
-set f_pitch = 82
+set p_pitch = 54
+set i_pitch = 97
+set d_pitch = 45
+set f_pitch = 86
 set p_roll = 47
 set i_roll = 84
 set d_roll = 36
@@ -40,12 +41,83 @@ set f_roll = 75
 set p_yaw = 47
 set i_yaw = 84
 set f_yaw = 75
+set d_max_roll = 36
+set d_max_pitch = 45
+set auto_profile_cell_count = 4
+set simplified_master_multiplier = 105
+set simplified_d_gain = 115
+set simplified_d_max_gain = 0
+set simplified_feedforward_gain = 60
+set simplified_pitch_d_gain = 110
+set simplified_pitch_pi_gain = 110
+set simplified_dterm_filter_multiplier = 115
 set tpa_rate = 70
 set tpa_breakpoint = 1340
-set simplified_master_multiplier = 105
 
-# Rate profile 0: factory throttle curve
+# PID profile 1 "DJI O4" (the one Simon flies)
+profile 1
+set profile_name = DJI O4
+set dterm_lpf1_dyn_min_hz = 86
+set dterm_lpf1_dyn_max_hz = 172
+set dterm_lpf1_static_hz = 86
+set dterm_lpf2_static_hz = 172
+set iterm_relax_cutoff = 5
+set p_pitch = 48
+set i_pitch = 86
+set d_pitch = 38
+set f_pitch = 45
+set p_roll = 40
+set i_roll = 72
+set d_roll = 29
+set f_roll = 37
+set p_yaw = 40
+set i_yaw = 72
+set f_yaw = 37
+set angle_p_gain = 45
+set angle_limit = 15
+set d_max_roll = 29
+set d_max_pitch = 38
+set auto_profile_cell_count = 4
+set simplified_master_multiplier = 90
+set simplified_d_gain = 110
+set simplified_d_max_gain = 0
+set simplified_feedforward_gain = 35
+set simplified_pitch_d_gain = 115
+set simplified_pitch_pi_gain = 115
+set simplified_dterm_filter_multiplier = 115
+set tpa_rate = 70
+set tpa_breakpoint = 1280
+
+# Rate profile 0 "Indoor" (the one Simon flies): throttle curve, throttle limit, rates, expo
 rateprofile 0
-set thr_mid = 34
-set thr_expo = 40
-set thr_hover = 34
+set rateprofile_name = Indoor
+set thr_expo = 90
+set thr_hover = 63
+set roll_rc_rate = 8
+set pitch_rc_rate = 8
+set yaw_rc_rate = 20
+set roll_expo = 60
+set pitch_expo = 60
+set yaw_expo = 60
+set roll_srate = 20
+set pitch_srate = 20
+set yaw_srate = 50
+set throttle_limit_type = SCALE
+set throttle_limit_percent = 60
+
+# Rate profile 1 "Freestyl"
+rateprofile 1
+set rateprofile_name = Freestyl
+set roll_rc_rate = 10
+set pitch_rc_rate = 15
+set yaw_rc_rate = 20
+set roll_expo = 57
+set pitch_expo = 57
+set yaw_expo = 57
+set roll_srate = 80
+set pitch_srate = 80
+set yaw_srate = 60
+
+# Selected profiles, as on the real quad
+profile 1
+rateprofile 0

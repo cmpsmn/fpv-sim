@@ -113,14 +113,24 @@ TEST_CASE("throttle map follows Betaflight's curve", "[spec]") {
     CHECK(lin.motorOutput(1.0) == Approx(1.0));
     CHECK(lin.motorOutput(0.5) == Approx(0.055 + 0.945 * 0.5));
     const ThrottleMap pavo = throttleMapFromCli(pavo20ProII4SSpec().betaflight_cli);
+    // Simon's diff: thr_mid default 50, thr_expo 90, throttle_limit SCALE 60 %.
     CHECK(pavo.idle == Approx(0.095));
-    CHECK(pavo.mid == Approx(0.34));
-    CHECK(pavo.expo == Approx(0.40));
+    CHECK(pavo.mid == Approx(0.50));
+    CHECK(pavo.expo == Approx(0.90));
+    CHECK(pavo.limit == Approx(0.60));
+    CHECK_FALSE(pavo.limit_clip);
     // Expo flattens the curve around mid: at the mid point the output is the same...
-    CHECK(pavo.motorOutput(0.34) == Approx(0.095 + 0.905 * 0.34));
+    CHECK(pavo.motorOutput(0.50) == Approx(0.095 + 0.905 * 0.6 * 0.50));
     // ...and just below it the stick moves the motors less than a linear curve would.
-    CHECK(pavo.motorOutput(0.30) > 0.095 + 0.905 * 0.30);
+    CHECK(pavo.motorOutput(0.40) > 0.095 + 0.905 * 0.6 * 0.40);
+    // The limit scales full stick down to 60 %.
+    CHECK(pavo.motorOutput(1.0) == Approx(0.095 + 0.905 * 0.6));
     CHECK(pavo.stickFor(pavo.motorOutput(0.27)) == Approx(0.27).margin(1e-6));
+    ThrottleMap clip;
+    clip.limit = 0.6;
+    clip.limit_clip = true;
+    CHECK(clip.motorOutput(0.3) == Approx(0.055 + 0.945 * 0.3));
+    CHECK(clip.motorOutput(0.9) == Approx(0.055 + 0.945 * 0.6));
 }
 
 TEST_CASE("CLI file parsing keeps commands only", "[spec]") {
