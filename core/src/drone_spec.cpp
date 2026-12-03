@@ -1,8 +1,10 @@
 #include "fpv/drone_spec.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <nlohmann/json.hpp>
 
 #include "fpv/analysis.hpp"
@@ -250,8 +252,14 @@ double ThrottleMap::motorOutput(double stick) const {
     const double d = s - mid;
     const double y = d < 0.0 ? mid : 1.0 - mid;
     const double r = y > 1e-9 ? d / y : 0.0;
-    const double curve = mid + d * (1.0 - expo + expo * r * r);
-    return idle + (1.0 - idle) * clamp(curve, 0.0, 1.0);
+    double curve = clamp(mid + d * (1.0 - expo + expo * r * r), 0.0, 1.0);
+    // mixer.c applyThrottleLimit.
+    if (limit_type == Limit::Scale) {
+        curve *= limit;
+    } else if (limit_type == Limit::Clip) {
+        curve = std::min(curve, limit);
+    }
+    return idle + (1.0 - idle) * curve;
 }
 
 double ThrottleMap::stickFor(double motor_output) const {
@@ -265,18 +273,37 @@ double ThrottleMap::stickFor(double motor_output) const {
 }
 
 ThrottleMap throttleMapFromCli(const std::vector<std::string>& lines) {
-    ThrottleMap t;
+    constexpr int kRateProfiles = 4;
+    std::array<ThrottleMap, kRateProfiles> profiles{};
+    double idle = ThrottleMap{}.idle;
+    int current = 0;
     for (const std::string& l : lines) {
+        int index = 0;
+        if (std::sscanf(l.c_str(), "rateprofile %d", &index) == 1) {
+            current = std::clamp(index, 0, kRateProfiles - 1);
+            continue;
+        }
         char name[64] = {};
-        double value = 0.0;
-        if (std::sscanf(l.c_str(), "set %63s = %lf", name, &value) != 2) {
+        char text[32] = {};
+        if (std::sscanf(l.c_str(), "set %63s = %31s", name, text) != 2) {
             continue;
         }
         const std::string n = name;
-        if (n == "motor_idle") t.idle = value / 10000.0;
+        const double value = std::atof(text);
+        ThrottleMap& t = profiles[static_cast<std::size_t>(current)];
+        if (n == "motor_idle") idle = value / 10000.0;
         if (n == "thr_mid") t.mid = value / 100.0;
         if (n == "thr_expo") t.expo = value / 100.0;
+        if (n == "throttle_limit_percent") t.limit = value / 100.0;
+        if (n == "throttle_limit_type") {
+            const std::string type = text;
+            t.limit_type = type == "SCALE"  ? ThrottleMap::Limit::Scale
+                           : type == "CLIP" ? ThrottleMap::Limit::Clip
+                                            : ThrottleMap::Limit::Off;
+        }
     }
+    ThrottleMap t = profiles[static_cast<std::size_t>(current)];
+    t.idle = idle;
     return t;
 }
 

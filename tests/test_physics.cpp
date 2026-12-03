@@ -135,9 +135,9 @@ TEST_CASE("Pavo20 preset derived stats are in the reviewed range", "[presets]") 
     CHECK(s.hover_current_a < 4.5);
     CHECK(s.hover_throttle > 0.35);
     CHECK(s.hover_throttle < 0.43);
-    CHECK(s.hover_stick > 0.23);
-    CHECK(s.hover_stick < 0.35);
-    CHECK(s.hover_throttle > s.hover_stick);  // idle offset
+    // His rate profile (thr_expo 90, throttle limit scaled to 60 %) hovers near mid
+    // stick; he set thr_hover = 63 for it.
+    CHECK(s.hover_stick == Approx(0.63).margin(0.03));
     CHECK(s.flight_time_hover_min > 8.0);
     CHECK(s.flight_time_hover_min < 10.0);
 }

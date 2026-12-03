@@ -107,13 +107,18 @@ struct ThrottleMap {
     double idle = 0.055;  ///< motor_idle / 10000
     double mid = 0.5;     ///< thr_mid / 100
     double expo = 0.0;    ///< thr_expo / 100
+    enum class Limit { Off, Scale, Clip };
+    Limit limit_type = Limit::Off;  ///< throttle_limit_type
+    double limit = 1.0;             ///< throttle_limit_percent / 100
 
     /// Motor output (0..1) for a throttle stick position (0..1), as rc.c computes it.
     [[nodiscard]] double motorOutput(double stick) const;
     /// Inverse of motorOutput.
     [[nodiscard]] double stickFor(double motor_output) const;
 };
-/// Reads motor_idle, thr_mid and thr_expo from CLI lines (last one wins).
+/// Reads motor_idle and the throttle curve and limit (thr_mid, thr_expo,
+/// throttle_limit_type, throttle_limit_percent) of the rate profile selected last, as a
+/// diff all leaves it ("rateprofile N" lines switch profiles).
 ThrottleMap throttleMapFromCli(const std::vector<std::string>& lines);
 
 /// Mass properties derived from the component layout.
