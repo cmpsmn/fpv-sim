@@ -5,6 +5,7 @@
 // slow frame never changes the flight.
 
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -29,6 +30,9 @@ struct SimSnapshot {
     long slips = 0;
     long lag_events = 0;  ///< times the host fell behind real time and sim time was dropped
     double propwash = 0.0;  ///< strongest vortex ring / propwash intensity of the rotors, 0..1
+    int contacts = 0;           ///< current overlaps with the map
+    long impacts = 0;           ///< hits faster than 1 m/s since the last reset
+    double last_impact_speed = 0.0;  ///< m/s
 };
 
 class SimRunner {
@@ -51,6 +55,8 @@ public:
 
     /// Walls and ceilings for the aero surface effects (world NED; the floor is implicit).
     void setSurfaces(std::vector<AeroPlane> planes);
+    /// Static map for collisions (built by the caller; null removes it).
+    void setCollisionWorld(std::shared_ptr<const CollisionWorld> world);
 
     [[nodiscard]] SimSnapshot snapshot() const;
 
@@ -72,6 +78,8 @@ private:
     RcChannels rc_ = neutralRc();
     std::vector<AeroPlane> surfaces_;
     bool surfaces_dirty_ = false;
+    std::shared_ptr<const CollisionWorld> world_;
+    bool world_dirty_ = false;
     SimSnapshot snap_;
     long lag_events_ = 0;
 };

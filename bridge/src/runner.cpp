@@ -39,6 +39,12 @@ void SimRunner::setRc(const RcChannels& rc) {
 
 void SimRunner::requestReset() { reset_ = true; }
 
+void SimRunner::setCollisionWorld(std::shared_ptr<const CollisionWorld> world) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    world_ = std::move(world);
+    world_dirty_ = true;
+}
+
 void SimRunner::setSurfaces(std::vector<AeroPlane> planes) {
     std::lock_guard<std::mutex> lock(mutex_);
     surfaces_ = std::move(planes);
@@ -70,6 +76,9 @@ void SimRunner::publish(RunnerPhase phase, const std::string& message) {
     for (int i = 0; i < kMotorCount; ++i) {
         snap_.propwash = std::max(snap_.propwash, d.vortexRing(i));
     }
+    snap_.contacts = static_cast<int>(d.contacts().size());
+    snap_.impacts = d.impacts();
+    snap_.last_impact_speed = d.lastImpactSpeed();
 }
 
 void SimRunner::run() {
@@ -108,7 +117,7 @@ void SimRunner::run() {
             return;
         }
         if (reset_.exchange(false)) {
-            session_.resetDrone(LockstepSession::restingAtOrigin());
+            session_.resetDrone(session_.restingAtOrigin());
         }
         RcChannels rc;
         {
@@ -117,6 +126,10 @@ void SimRunner::run() {
             if (surfaces_dirty_) {
                 session_.drone().environment().surfaces = surfaces_;
                 surfaces_dirty_ = false;
+            }
+            if (world_dirty_) {
+                session_.drone().environment().world = world_;
+                world_dirty_ = false;
             }
         }
         const double wall = std::chrono::duration<double>(Clock::now() - wall0).count();

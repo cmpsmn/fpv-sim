@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <nlohmann/json.hpp>
 
+#include "fpv/analysis.hpp"
 #include "fpv/prop_bem.hpp"
 
 namespace fpv {
@@ -390,6 +391,38 @@ DroneParams buildDrone(const DroneSpec& s, std::vector<std::string>* notes) {
     p.contact_points = {Vec3{-a, a, bottom}, Vec3{a, a, bottom}, Vec3{-a, -a, bottom}, Vec3{a, -a, bottom},
                         Vec3{0.0, 0.0, 0.004 - mp.com_from_plate.z}};
 
+    // Collision shape, relative to the CoM: ducts (or motors and props), frame plate,
+    // stack and battery.
+    {
+        const Vec3 c = mp.com_from_plate;
+        const double prop_r = s.prop.diameter_mm / 2000.0;
+        const double diag = s.frame.size_mm / 1000.0;
+        const std::array<Vec3, 4> corners{Vec3{-a, a, 0.0}, Vec3{a, a, 0.0}, Vec3{-a, -a, 0.0}, Vec3{a, -a, 0.0}};
+        auto add = [&](CollisionPart::Kind kind, const Vec3& at, const Vec3& half) {
+            p.collision_parts.push_back({kind, at - c, half});
+        };
+        for (const Vec3& m : corners) {
+            if (s.frame.ducts != "none") {
+                // Ring from just above the prop to the duct bottom.
+                const double top = kPropZ - 0.006;
+                add(CollisionPart::Kind::Cylinder, {m.x, m.y, 0.5 * (top + kDuctBottomZ)},
+                    {prop_r + 0.003, prop_r + 0.003, 0.5 * (kDuctBottomZ - top)});
+            } else {
+                // Prop disc and motor bell (arms are thin and sit inside the prop discs and plate).
+                add(CollisionPart::Kind::Cylinder, {m.x, m.y, kPropZ}, {prop_r, prop_r, 0.002});
+                add(CollisionPart::Kind::Cylinder, {m.x, m.y, 0.5 * (kMotorZ + 0.004)}, {0.008, 0.008, 0.006});
+            }
+        }
+        const double plate = 0.4 * diag;
+        add(CollisionPart::Kind::Box, {0.0, 0.0, 0.0}, {0.5 * plate, 0.5 * plate, 0.002});
+        add(CollisionPart::Kind::Box, {0.0, 0.0, kAvionicsZ}, {0.015, 0.015, 0.008});
+        double bl = 0.0;
+        double bw = 0.0;
+        double bh = 0.0;
+        batteryDims(s, bl, bw, bh);
+        add(CollisionPart::Kind::Box, {0.0, 0.0, kAvionicsTopZ - 0.5 * bh}, {0.5 * bl, 0.5 * bw, 0.5 * bh});
+    }
+
     // Motor from stator size and KV.
     double d_mm = 11.0;
     double h_mm = 4.0;
@@ -505,6 +538,20 @@ DroneParams buildDrone(const DroneSpec& s, std::vector<std::string>* notes) {
     if (const auto* v = advanced(s, "wall_effect_coeff", 1)) p.aero.wall_effect_coeff = (*v)[0];
 
     p.esc.active_braking = true;
+
+    // IMU: vibration amplitudes are given at hover rpm.
+    p.sensors.blades = s.prop.blades;
+    p.sensors.reference_rpm = deriveStats(p).hover_rpm;
+    if (const auto* v = advanced(s, "vibration_scale", 1)) {
+        const double k = (*v)[0];
+        p.sensors.gyro_vib_1x *= k;
+        p.sensors.gyro_vib_blade *= k;
+        p.sensors.accel_vib_1x *= k;
+        p.sensors.accel_vib_blade *= k;
+        p.sensors.gyro_vib_broadband *= k;
+        p.sensors.accel_vib_broadband *= k;
+    }
+    if (const auto* v = advanced(s, "frame_resonance_hz", 1)) p.sensors.frame_resonance_hz = (*v)[0];
     return p;
 }
 

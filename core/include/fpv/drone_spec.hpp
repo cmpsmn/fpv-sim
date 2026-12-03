@@ -88,6 +88,8 @@ inline const std::vector<std::string> kAdvancedKeys = {
     "lip_moment_coeff",       // duct lip / flapping moment in edgewise flow
     "vrs_thrust_loss", "vrs_thrust_noise",  // vortex ring state / propwash
     "ceiling_effect_coeff", "wall_effect_coeff",
+    "vibration_scale",        // multiplies all gyro and accel vibration amplitudes
+    "frame_resonance_hz",
 };
 
 /// Parses drone.json text. On error returns nullopt and sets `error`.

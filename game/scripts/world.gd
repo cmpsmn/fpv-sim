@@ -1,10 +1,20 @@
 class_name World
 extends RefCounted
-## The Phase 0 test room: a sports-hall sized box with a few obstacles to fly around.
-## Visual only for now: the physics core collides with the floor, not with walls or
-## obstacles (that comes with Jolt in Phase 1).
+## The test room: a sports-hall sized box with gates and blocks to fly around. Everything
+## solid is also handed to the simulator as collision boxes (see collision_boxes()).
 
 const ROOM := Vector3(24.0, 6.0, 16.0)  # width (x), height, depth (z), metres
+# Gates: 1.2 m wide, 1 m tall openings, in a loop around the hall. [position, yaw degrees]
+const GATES := [
+	[Vector3(0, 0, -5), 0.0], [Vector3(7, 0, -3), 60.0], [Vector3(8, 0, 4), 120.0],
+	[Vector3(0, 0, 5), 180.0], [Vector3(-8, 0, 4), 240.0], [Vector3(-7, 0, -3), 300.0],
+]
+# Gate parts in the gate's frame: [size, position]. Two posts, top bar, bottom bar.
+const GATE_PARTS := [
+	[Vector3(0.08, 1.6, 0.08), Vector3(-0.64, 0.8, 0)], [Vector3(0.08, 1.6, 0.08), Vector3(0.64, 0.8, 0)],
+	[Vector3(1.36, 0.08, 0.08), Vector3(0, 1.6, 0)], [Vector3(1.36, 0.08, 0.08), Vector3(0, 0.6, 0)],
+]
+const BLOCKS := [Vector3(3, 0.5, 1), Vector3(-3, 0.5, -1.5), Vector3(-2, 0.5, 2.5)]
 
 
 static func _checker(a: Color, b: Color, cells: int = 8, size: int = 256) -> ImageTexture:
@@ -51,6 +61,35 @@ static func aero_planes() -> Array:
 	return [points, normals]
 
 
+## Solid boxes for the simulator's collisions, in world space: [centers, half extents,
+## rotations]. The floor, ceiling and walls are 1 m thick slabs outside the room, so a
+## hard hit cannot push through them.
+static func collision_boxes() -> Array:
+	var centers := PackedVector3Array()
+	var halves := PackedVector3Array()
+	var rotations := []
+	var add := func(size: Vector3, xf: Transform3D) -> void:
+		centers.push_back(xf.origin)
+		halves.push_back(size / 2.0)
+		rotations.push_back(xf.basis.get_rotation_quaternion())
+	var hx := ROOM.x / 2.0
+	var hz := ROOM.z / 2.0
+	var t := 1.0
+	add.call(Vector3(ROOM.x + 2 * t, t, ROOM.z + 2 * t), Transform3D(Basis(), Vector3(0, -t / 2, 0)))
+	add.call(Vector3(ROOM.x + 2 * t, t, ROOM.z + 2 * t), Transform3D(Basis(), Vector3(0, ROOM.y + t / 2, 0)))
+	add.call(Vector3(ROOM.x, ROOM.y, t), Transform3D(Basis(), Vector3(0, ROOM.y / 2, -hz - t / 2)))
+	add.call(Vector3(ROOM.x, ROOM.y, t), Transform3D(Basis(), Vector3(0, ROOM.y / 2, hz + t / 2)))
+	add.call(Vector3(t, ROOM.y, ROOM.z), Transform3D(Basis(), Vector3(-hx - t / 2, ROOM.y / 2, 0)))
+	add.call(Vector3(t, ROOM.y, ROOM.z), Transform3D(Basis(), Vector3(hx + t / 2, ROOM.y / 2, 0)))
+	for g in GATES:
+		var gate_xf := Transform3D(Basis(Vector3.UP, deg_to_rad(g[1])), g[0])
+		for part in GATE_PARTS:
+			add.call(part[0], gate_xf * Transform3D(Basis(), part[1]))
+	for b in BLOCKS:
+		add.call(Vector3.ONE, Transform3D(Basis(), b))
+	return [centers, halves, rotations]
+
+
 static func build(parent: Node3D) -> void:
 	var floor_mat := _material(_checker(Color(0.55, 0.55, 0.58), Color(0.42, 0.42, 0.45)), 8.0)
 	var wall_mat := _material(_checker(Color(0.75, 0.73, 0.68), Color(0.68, 0.66, 0.61), 4), 4.0)
@@ -72,22 +111,15 @@ static func build(parent: Node3D) -> void:
 	pad_mat.albedo_color = Color(0.1, 0.6, 0.2)
 	_box(parent, Vector3(0.6, 0.004, 0.6), Vector3(0, 0.002, 0), pad_mat)
 
-	# Gates: 1.2 m wide, 1 m tall openings, in a loop around the hall.
-	var gates := [
-		[Vector3(0, 0, -5), 0.0], [Vector3(7, 0, -3), 60.0], [Vector3(8, 0, 4), 120.0],
-		[Vector3(0, 0, 5), 180.0], [Vector3(-8, 0, 4), 240.0], [Vector3(-7, 0, -3), 300.0],
-	]
-	for g in gates:
+	for g in GATES:
 		var gate := Node3D.new()
 		gate.position = g[0]
 		gate.rotation_degrees.y = g[1]
 		parent.add_child(gate)
-		_box(gate, Vector3(0.08, 1.6, 0.08), Vector3(-0.64, 0.8, 0), gate_mat)
-		_box(gate, Vector3(0.08, 1.6, 0.08), Vector3(0.64, 0.8, 0), gate_mat)
-		_box(gate, Vector3(1.36, 0.08, 0.08), Vector3(0, 1.6, 0), gate_mat)
-		_box(gate, Vector3(1.36, 0.08, 0.08), Vector3(0, 0.6, 0), gate_mat)
+		for part in GATE_PARTS:
+			_box(gate, part[0], part[1], gate_mat)
 
-	for b in [Vector3(3, 0.5, 1), Vector3(-3, 0.5, -1.5), Vector3(-2, 0.5, 2.5)]:
+	for b in BLOCKS:
 		_box(parent, Vector3(1, 1, 1), b, block_mat)
 
 	var sun := DirectionalLight3D.new()

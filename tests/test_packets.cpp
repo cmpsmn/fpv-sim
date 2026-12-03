@@ -7,7 +7,7 @@
 
 TEST_CASE("SITL packet sizes match the wire format", "[packets]") {
     using namespace fpv::sitl;
-    CHECK(sizeof(FdmPacket) == 144);
+    CHECK(sizeof(FdmPacket) == 192);
     CHECK(sizeof(RcPacket) == 40);
     CHECK(sizeof(ServoPacket) == 16);
     CHECK(sizeof(ServoPacketRaw) == 68);

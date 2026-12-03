@@ -37,7 +37,9 @@ else
     NCPU="$(nproc)"
 fi
 
-make TARGET=SITL ARM_SDK_DIR="$FAKE_SDK" EXTRA_FLAGS="-DSIMULATOR_LOCKSTEP" -j"$NCPU"
+# Leave two cores free so a laptop stays responsive (an unbounded build crashed one).
+JOBS=$(( NCPU > 3 ? NCPU - 2 : 1 ))
+make TARGET=SITL ARM_SDK_DIR="$FAKE_SDK" EXTRA_FLAGS="-DSIMULATOR_LOCKSTEP" -j"$JOBS"
 
 mkdir -p "$OUT_DIR"
 cp obj/main/betaflight_SITL.elf "$OUT_DIR/betaflight_SITL"

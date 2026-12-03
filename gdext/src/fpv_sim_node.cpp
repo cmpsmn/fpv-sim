@@ -1,15 +1,18 @@
 #include "fpv_sim_node.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 
 #include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/quaternion.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
+#include "fpv/collision.hpp"
 #include "fpv/presets.hpp"
 
 using namespace godot;
@@ -106,6 +109,27 @@ void FpvSim::set_aero_planes(const PackedVector3Array& points, const PackedVecto
     runner_->setSurfaces(std::move(planes));
 }
 
+void FpvSim::set_collision_boxes(const PackedVector3Array& centers, const PackedVector3Array& half_extents,
+                                 const Array& rotations) {
+    if (!runner_) {
+        return;
+    }
+    std::vector<fpv::CollisionBox> boxes;
+    const int64_t n = std::min({centers.size(), half_extents.size(), rotations.size()});
+    boxes.reserve(static_cast<std::size_t>(n));
+    for (int64_t i = 0; i < n; ++i) {
+        fpv::CollisionBox b;
+        b.center = fromGodot(centers[i]);
+        // Box axes map like world axes: NED x, y, z are Godot -z, x, -y.
+        const Vector3 h = half_extents[i];
+        b.half = {std::fabs(h.z), std::fabs(h.x), std::fabs(h.y)};
+        const Quaternion q = rotations[i];
+        b.rotation = {q.w, -q.z, q.x, -q.y};
+        boxes.push_back(b);
+    }
+    runner_->setCollisionWorld(boxes.empty() ? nullptr : std::make_shared<const fpv::CollisionWorld>(boxes));
+}
+
 Dictionary FpvSim::get_snapshot() const {
     Dictionary d;
     if (!runner_) {
@@ -132,6 +156,9 @@ Dictionary FpvSim::get_snapshot() const {
     d["slips"] = static_cast<int64_t>(s.slips);
     d["lag_events"] = static_cast<int64_t>(s.lag_events);
     d["propwash"] = s.propwash;
+    d["contacts"] = s.contacts;
+    d["impacts"] = static_cast<int64_t>(s.impacts);
+    d["last_impact_speed"] = s.last_impact_speed;
     return d;
 }
 
@@ -147,6 +174,8 @@ void FpvSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_channels", "channels"), &FpvSim::set_channels);
     ClassDB::bind_method(D_METHOD("reset_drone"), &FpvSim::reset_drone);
     ClassDB::bind_method(D_METHOD("set_aero_planes", "points", "normals"), &FpvSim::set_aero_planes);
+    ClassDB::bind_method(D_METHOD("set_collision_boxes", "centers", "half_extents", "rotations"),
+                         &FpvSim::set_collision_boxes);
     ClassDB::bind_method(D_METHOD("get_snapshot"), &FpvSim::get_snapshot);
 }
 

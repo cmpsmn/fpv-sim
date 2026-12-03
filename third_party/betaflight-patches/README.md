@@ -4,3 +4,12 @@ Patches against the Betaflight tag used by `scripts/build_sitl.sh` go here.
 
 - They are applied in sorted filename order (e.g. `0001-...patch`), using `git apply`.
 - Keep them small and focused so they can be offered upstream to Betaflight.
+
+Current patches:
+
+- `0001-sitl-lockstep.patch`: sim-driven clock (`SIMULATOR_LOCKSTEP`), SITL RC fixes, and a
+  lock around the dyad TCP library.
+- `0002-sitl-sensors.patch`: bidirectional DShot on SITL (the sim's motor RPM comes back
+  as eRPM telemetry, so the RPM filter works), and battery voltage and current from the
+  sim through the ADC meter sources. Extends the FDM packet to 192 bytes; the old 144
+  byte packet is still accepted.

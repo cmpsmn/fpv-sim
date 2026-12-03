@@ -63,7 +63,8 @@ public:
     [[nodiscard]] const std::string& cliTranscript() const { return cli_transcript_; }
 
     /// The drone resting on its contact points at the origin.
-    [[nodiscard]] static RigidState restingAtOrigin();
+    /// Level at the origin with the lowest point of the drone on the floor (z = 0).
+    [[nodiscard]] RigidState restingAtOrigin() const;
 
 private:
     bool boot(std::string& error);
