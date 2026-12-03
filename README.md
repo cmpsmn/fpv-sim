@@ -39,7 +39,7 @@ Controller 3, which shows up as "DJI Virtual Joystick"). On macOS start it throu
 ```sh
 scripts/build_sitl.sh
 scripts/run_game.sh            # builds the extension (first time fetches godot-cpp) and starts
-scripts/run_game.sh --smoke    # headless checks: builder, then arm and climb, PASS/FAIL
+scripts/run_game.sh --smoke    # headless checks: builder, quick tune, arm and climb, PASS/FAIL
 ```
 
 On first start a short wizard maps your sticks and switches (F1 runs it again). Each radio
@@ -51,7 +51,7 @@ Configurator to TCP port 5761 to change rates or PIDs while the game runs.
 
 Keys: R reset the drone (with a fresh pack), C FPV or chase camera, M next map (sports
 hall, living room, warehouse), H debug overlay, Up/Down camera uptilt, Left/Right camera FOV, L
-video latency (0 to 60 ms), B drone builder, F1 radio setup, Esc quit. Camera settings, the
+video latency (0 to 60 ms), B drone builder, T quick tune, F1 radio setup, Esc quit. Camera settings, the
 map and the drone are saved.
 
 The FPV view shows Betaflight's own OSD, as HD goggles would: SITL runs the real OSD and
@@ -87,6 +87,13 @@ to SITL. Save writes `drone.json` and `betaflight.txt` to `drones/<name>/` in Go
 folder, the same layout as here, and "Fly this drone" restarts the sim with it. The built-in
 Pavo20 is read only; saving it makes your own copy. Values fitted to logs show in the
 builder, with a button to clear them after you change parts.
+
+T opens the quick-tune panel: rates (Actual: centre, max, expo), throttle mid, hover, expo
+and limit, the PID sliders and the angle limit, for the PID and rate profiles the drone
+flies with. Changes are kept as a small CLI overlay in `tune/<drone>.txt` in Godot's user
+folder, applied after the drone's own settings; "Reset to drone file" goes back. A changed
+PID slider adds `simplified_tuning apply`, so Betaflight recomputes the PIDs as the
+Configurator does. Applying restarts Betaflight, which takes a few seconds.
 
 ## Aerodynamics
 

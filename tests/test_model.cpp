@@ -168,11 +168,12 @@ TEST_CASE("A pasted diff keeps flight settings and drops the board", "[spec]") {
         "serial 1 64 115200 57600 0 115200\naux 0 0 0 1700 2100 0 0\nled 0 0,0::C:0\n"
         "set align_board_yaw = 90\nset serialrx_provider = CRSF\nset motor_pwm_protocol = DSHOT300\n"
         "set ibata_scale = 245\nset osd_displayport_device = MSP\nset craft_name = PAVO\n"
-        "set motor_poles = 12\nprofile 1\nset p_roll = 60\nrateprofile 0\nset thr_expo = 90\nsave\n";
+        "set motor_poles = 12\nprofile 1\nset p_roll = 60\nsimplified_tuning apply\nrateprofile 0\nset thr_expo = 90\nsave\n";
     std::vector<std::string> dropped;
     const auto lines = sitlCliLines(diff, &dropped);
     const std::vector<std::string> want = {"set craft_name = PAVO", "set motor_poles = 12", "profile 1",
-                                           "set p_roll = 60", "rateprofile 0", "set thr_expo = 90"};
+                                           "set p_roll = 60", "simplified_tuning apply", "rateprofile 0",
+                                           "set thr_expo = 90"};
     CHECK(lines == want);
     CHECK(dropped.size() == 17);
     // The shipped preset is already a safe subset.
