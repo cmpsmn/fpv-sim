@@ -85,6 +85,7 @@ func _ready() -> void:
 	builder.visible = false
 	layer.add_child(builder)
 	builder.fly_requested.connect(_on_fly_requested)
+	builder.reset_fc_requested.connect(_on_reset_fc)
 	tune = QuickTune.new()
 	tune.visible = false
 	layer.add_child(tune)
@@ -143,6 +144,19 @@ func _fly(entry: Dictionary, use_camera := false) -> void:
 	rc.clear_toggles()
 	history.clear()
 	_load_map(map_name)
+
+
+## Deletes a drone's Betaflight EEPROM, so it starts over from defaults plus its drone file.
+func _on_reset_fc(entry: Dictionary) -> void:
+	var data = JSON.parse_string(entry.json)
+	var folder := FpvDroneLab.folder_name(data.get("name", "") if data is Dictionary else "")
+	var dir := workdir.path_join(folder)
+	if entry.key == drone_key:
+		sim.stop()  # SITL must not write the EEPROM while it goes
+	for f in ["eeprom.bin", "fpv-config.txt"]:
+		DirAccess.remove_absolute(dir.path_join(f))
+	if entry.key == drone_key:
+		_fly(drone_entry)
 
 
 func _menu_open() -> bool:
@@ -338,7 +352,8 @@ func _update_hud(s: Dictionary) -> void:
 	elif phase == "failed":
 		banner.text = "Simulator error:\n" + str(s.get("message", ""))
 	elif phase in ["configuring", "booting"]:
-		banner.text = "Starting Betaflight (%s)..." % phase
+		banner.text = str(s.get("message", "")) if str(s.get("message", "")) != "" \
+			else "Starting Betaflight (%s)..." % phase
 	else:
 		banner.text = ""
 	banner.position = view / 2.0 - banner.size / 2.0
@@ -350,14 +365,22 @@ func _update_hud(s: Dictionary) -> void:
 		hud.text = "fpv-sim  |  %s" % phase
 		return
 	var ch := rc.channels()
+	var aux := []
+	for i in RcInput.AUX_COUNT:
+		if rc.map.has(RcInput.SWITCHES[i]):
+			aux.append("%d:%s" % [i + 1, "hi" if ch[4 + i] > 1700 else ("mid" if ch[4 + i] > 1300 else "lo")])
+	var app := "Betaflight App: ws://127.0.0.1:5770 (or tcp://127.0.0.1:5761)"
+	if s.get("app_clients", 0) > 0:
+		app = "Betaflight App connected"
 	var pos: Vector3 = s.position
 	var vel: Vector3 = s.velocity
-	hud.text = "%s  %s  %s  %s  %s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  B builder  T tune  H hide  Up/Down tilt  Left/Right FOV  L latency  F1 radio  Esc quit" % [
+	hud.text = "%s  AUX %s  %s  %s  %s\n%s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  B builder  T tune  H hide  Up/Down tilt  Left/Right FOV  L latency  F1 radio  Esc quit" % [
 		"ARMED" if s.armed else "disarmed",
-		"ANGLE" if ch[5] > 1500 else "ACRO",
+		" ".join(aux),
 		s.get("drone", ""),
 		World.title(map_name),
 		rc.device_name,
+		app,
 		pos.y,
 		vel.length() * 3.6,
 		s.battery_v, s.battery_a, s.used_mah,

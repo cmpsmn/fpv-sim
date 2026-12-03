@@ -45,6 +45,7 @@ fi
 if [ "${1:-}" = "--smoke" ]; then
     "$GODOT_BIN" --headless --path game -s res://tests/builder_test.gd
     "$GODOT_BIN" --headless --path game -s res://tests/tune_test.gd
+    "$GODOT_BIN" --headless --path game -s res://tests/app_link_test.gd
     exec "$GODOT_BIN" --headless --path game -s res://tests/smoke_test.gd
 fi
 exec "$GODOT_BIN" --path game

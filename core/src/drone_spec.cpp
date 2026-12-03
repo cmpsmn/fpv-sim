@@ -265,7 +265,7 @@ std::vector<std::string> sitlCliLines(const std::string& text, std::vector<std::
     std::vector<std::string> out;
     for (const std::string& line : parseCliLines(text)) {
         bool keep = false;
-        if (line.rfind("profile ", 0) == 0 || line.rfind("rateprofile ", 0) == 0 ||
+        if (line.rfind("profile ", 0) == 0 || line.rfind("rateprofile ", 0) == 0 || line.rfind("aux ", 0) == 0 ||
             line == "simplified_tuning apply") {
             keep = true;
         } else if (line.rfind("set ", 0) == 0) {

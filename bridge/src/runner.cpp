@@ -77,6 +77,8 @@ void SimRunner::publish(RunnerPhase phase, const std::string& message) {
         snap_.propwash = std::max(snap_.propwash, d.vortexRing(i));
     }
     snap_.contacts = static_cast<int>(d.contacts().size());
+    snap_.app_clients = app_bridge_.clients();
+    snap_.reboots = reboots_;
     snap_.impacts = d.impacts();
     snap_.last_impact_speed = d.lastImpactSpeed();
     if (session_.osd().draws() != snap_.osd_draws) {
@@ -92,7 +94,10 @@ void SimRunner::run() {
         return;
     }
     publish(RunnerPhase::Configuring);
-    std::vector<std::string> setup = defaultSetupCommands();
+    // The drone's own mode assignments (aux lines of its diff) replace the default ones.
+    const bool own_modes = std::any_of(drone_cli_.begin(), drone_cli_.end(),
+                                       [](const std::string& l) { return l.rfind("aux ", 0) == 0; });
+    std::vector<std::string> setup = defaultSetupCommands(!own_modes);
     setup.insert(setup.end(), drone_cli_.begin(), drone_cli_.end());
     if (!session_.ensureConfigured(setup, error)) {
         publish(RunnerPhase::Failed, error);
@@ -113,12 +118,29 @@ void SimRunner::run() {
         }
     }
 
+    // The Betaflight App in a browser connects through this (ws://127.0.0.1:5770). If the
+    // port is taken (a second sim), the App can still use tcp://127.0.0.1:5761 directly.
+    app_bridge_.start();
+
     auto wall0 = Clock::now();
     double sim0 = session_.time();
     while (!stop_) {
         if (!session_.running()) {
-            publish(RunnerPhase::Failed, "SITL exited unexpectedly (see sitl.log)");
-            return;
+            if (!session_.rebooted()) {
+                publish(RunnerPhase::Failed, "SITL exited unexpectedly (see sitl.log)");
+                app_bridge_.stop();
+                return;
+            }
+            // "Save and reboot" from the App: start the firmware again, drone untouched.
+            ++reboots_;
+            publish(RunnerPhase::Booting, "Betaflight is rebooting");
+            if (!session_.reboot(error)) {
+                publish(RunnerPhase::Failed, error);
+                app_bridge_.stop();
+                return;
+            }
+            wall0 = Clock::now();
+            sim0 = session_.time();
         }
         if (reset_.exchange(false)) {
             session_.resetDrone(session_.restingAtOrigin());
@@ -151,6 +173,7 @@ void SimRunner::run() {
         publish(RunnerPhase::Running);
         std::this_thread::sleep_for(std::chrono::microseconds(500));
     }
+    app_bridge_.stop();
     session_.stop();
     publish(RunnerPhase::Stopped);
 }

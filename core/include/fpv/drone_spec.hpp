@@ -103,8 +103,9 @@ std::string droneSpecToJson(const DroneSpec& spec);
 std::vector<std::string> parseCliLines(const std::string& text);
 
 /// Turns a pasted `diff all` (or any CLI text) into the lines that are safe to apply to
-/// SITL: "set" lines, profile selections and "simplified_tuning apply". Board, resource, timer, DMA, serial, feature,
-/// aux and LED lines are dropped, and so are settings for hardware the sim replaces
+/// SITL: "set" lines, profile selections, mode assignments ("aux") and "simplified_tuning
+/// apply". Board, resource, timer, DMA, serial, feature
+/// and LED lines are dropped, and so are settings for hardware the sim replaces
 /// (receiver, board alignment, sensor scales, motor protocol, displayport). `dropped`
 /// (optional) receives every line left out.
 std::vector<std::string> sitlCliLines(const std::string& text, std::vector<std::string>* dropped = nullptr);

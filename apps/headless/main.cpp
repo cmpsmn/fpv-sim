@@ -71,8 +71,15 @@ int main(int argc, char** argv) {
     std::string error;
 
     // ---- Pass 1: configure Betaflight through the CLI, then "save" (SITL exits) ----
-    std::vector<std::string> setup = sitl::defaultSetupCommands();
+    std::vector<std::string> setup = sitl::defaultSetupCommands(false);
     setup.insert(setup.end(), spec.betaflight_cli.begin(), spec.betaflight_cli.end());
+    // The test pilot's own modes, replacing the drone's: ARM on AUX1, ANGLE on AUX2, other
+    // mode slots cleared.
+    setup.emplace_back("aux 0 0 0 1700 2100 0 0");
+    setup.emplace_back("aux 1 1 1 1700 2100 0 0");
+    for (int slot = 2; slot < 20; ++slot) {
+        setup.push_back("aux " + std::to_string(slot) + " 0 0 900 900 0 0");
+    }
     if (!session.ensureConfigured(setup, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;

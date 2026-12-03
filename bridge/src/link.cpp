@@ -158,6 +158,7 @@ bool SitlProcess::start(const std::string& binary, const std::string& workdir, c
         ::_exit(127);
     }
     pid_ = pid;
+    exit_code_ = -1;
     return true;
 }
 
@@ -168,6 +169,7 @@ bool SitlProcess::running() {
     int status = 0;
     if (::waitpid(pid_, &status, WNOHANG) == pid_) {
         pid_ = -1;
+        exit_code_ = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
         return false;
     }
     return true;

@@ -11,6 +11,7 @@ var t0 := 0.0
 var max_alt := 0.0
 var max_tilt := 0.0
 var done := false
+var pavo_modes := true  # the drone uses the Pavo20 preset's mode layout
 
 
 func _initialize() -> void:
@@ -29,6 +30,7 @@ func _initialize() -> void:
 		json = FileAccess.get_file_as_string(folder.path_join("drone.json"))
 		cli = FileAccess.get_file_as_string(folder.path_join("betaflight.txt"))
 		print("flying ", folder)
+		pavo_modes = cli.contains("aux 0 0 1 ")
 	if not sim.start(sitl, workdir, json, cli):
 		_finish(false, "SITL not found at " + sitl)
 
@@ -41,8 +43,14 @@ func _channels(throttle: int, arm: bool) -> PackedInt32Array:
 	ch[1] = 1500
 	ch[3] = 1500
 	ch[2] = throttle
-	ch[4] = 2000 if arm else 1000
-	ch[5] = 2000  # angle
+	# The Pavo20 preset arms on AUX2 and flies ANGLE with AUX1 low (Simon's modes); a drone
+	# without its own modes gets ARM on AUX1 and ANGLE on AUX2.
+	if pavo_modes:
+		ch[4] = 1000
+		ch[5] = 2000 if arm else 1000
+	else:
+		ch[4] = 2000 if arm else 1000
+		ch[5] = 2000
 	return ch
 
 

@@ -3,9 +3,18 @@
 # subset, applied to SITL when this drone is flown.
 # Left out because SITL has no such hardware or the sim sets it itself: board, resources,
 # timers, DMA, LEDs, receiver (serialrx), board alignment, accelerometer calibration, motor
-# reordering and protocol, current sensor scale (the sim feeds amps directly), aux modes
-# (the sim arms on AUX1 and selects angle on AUX2 from the radio setup), debug mode, and
-# two OSD elements this SITL build lacks (rssi_dbm, core_temp).
+# reordering and protocol, current sensor scale (the sim feeds amps directly), debug mode,
+# and two OSD elements this SITL build lacks (rssi_dbm, core_temp).
+
+# Modes, as on the real quad: AUX1 is the three-position mode switch (low ANGLE, middle
+# HORIZON, high acro), AUX2 arms, AUX3 high BEEPER, AUX4 high FLIP OVER AFTER CRASH,
+# AUX5 high LEDLOW.
+aux 0 0 1 1700 2100 0 0
+aux 1 1 0 900 1300 0 0
+aux 2 2 0 1300 1700 0 0
+aux 3 13 2 1700 2100 0 0
+aux 4 15 4 1700 2100 0 0
+aux 5 35 3 1650 2100 0 0
 
 # Motors and battery
 set motor_idle = 950

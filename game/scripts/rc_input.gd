@@ -14,7 +14,10 @@ const LEGACY_MAP_PATH := "user://rc_input.cfg"  # the single setup of older vers
 const AXES := 10      # JOY_AXIS_MAX
 const BUTTONS := 40
 const STICKS := ["roll", "pitch", "yaw"]   # centred sticks
-const SWITCHES := ["arm", "angle"]
+## Switches go out as plain AUX channels, like a receiver: AUX1 is channel 5. Which switch
+## arms or selects a mode is Betaflight's business (its Modes tab, or the drone's aux lines).
+const AUX_COUNT := 8
+const SWITCHES := ["aux1", "aux2", "aux3", "aux4", "aux5", "aux6", "aux7", "aux8"]
 
 var device := -1
 var device_name := ""
@@ -52,7 +55,7 @@ static func profile_path(joy_name: String) -> String:
 
 
 func is_complete() -> bool:
-	for f in ["roll", "pitch", "throttle", "yaw", "arm"]:
+	for f in ["roll", "pitch", "throttle", "yaw", "aux1"]:
 		if not map.has(f):
 			return false
 	return true
@@ -147,7 +150,7 @@ func _switch_on(f: String) -> bool:
 	return _toggle_state.get(f, false)
 
 
-## Betaflight channels (AETR, AUX1 arm, AUX2 angle) in microseconds.
+## Betaflight channels (AETR, then AUX1 to AUX8) in microseconds.
 func channels() -> PackedInt32Array:
 	var ch := PackedInt32Array()
 	ch.resize(16)
@@ -161,9 +164,20 @@ func channels() -> PackedInt32Array:
 	for f in STICKS:
 		ch[idx[f]] = int(round(1500.0 + 500.0 * clampf(_norm(map[f]), -1.0, 1.0)))
 	ch[2] = int(round(1000.0 + 1000.0 * clampf(_norm(map["throttle"]), 0.0, 1.0)))
-	ch[4] = 2000 if _switch_on("arm") else 1000
-	ch[5] = 2000 if _switch_on("angle") else 1000
+	for i in AUX_COUNT:
+		ch[4 + i] = aux_us(SWITCHES[i])
 	return ch
+
+
+## One AUX channel: a button is low or high; an axis (two- or three-position switch, or a
+## slider) goes from 1000 at its rest position to 2000 at the position the wizard saw.
+func aux_us(f: String) -> int:
+	if not map.has(f):
+		return 1000
+	var m: Dictionary = map[f]
+	if m.kind == "button" or m.toggle:
+		return 2000 if _switch_on(f) else 1000
+	return int(round(1000.0 + 1000.0 * clampf(_norm(m), 0.0, 1.0)))
 
 
 ## Releases a momentary arm toggle (used on reset and after the wizard).
@@ -180,9 +194,8 @@ const WIZARD_STEPS := [
 	["roll", "Hold ROLL fully RIGHT, then press Enter."],
 	["pitch", "Hold PITCH fully UP (forward), then press Enter."],
 	["yaw", "Hold YAW fully RIGHT, then press Enter."],
-	["arm", "Flip your ARM switch on (or press the arm button once), then press Enter."],
-	["angle", "Flip the switch you want for ANGLE (self-level) mode on, then press Enter.\nPress Esc to skip and fly acro only."],
 ]
+const AUX_HINT := "\n(If the switch has three positions, move it to the far one.)\nPress Esc when your radio has no more switches."
 
 var wizard_step := -1
 var _baseline := {}
@@ -194,6 +207,15 @@ func wizard_active() -> bool:
 	return wizard_step >= 0
 
 
+## Wizard steps: the sticks, then one per AUX channel.
+func _steps() -> Array:
+	var steps := WIZARD_STEPS.duplicate()
+	for i in AUX_COUNT:
+		var first := "Flip the switch you use for AUX%d (channel %d) away from its rest position, or press a button once, then press Enter.\nYour real quad's Modes tab shows which AUX arms it." % [i + 1, i + 5]
+		steps.append([SWITCHES[i], first + ("" if i == 0 else AUX_HINT)])
+	return steps
+
+
 func wizard_start() -> void:
 	wizard_step = 0
 	_new_map.clear()
@@ -203,9 +225,9 @@ func wizard_start() -> void:
 func wizard_text() -> String:
 	if not wizard_active():
 		return ""
-	var head := "Radio setup (%d/%d)  -  %s\n\n" % [wizard_step + 1, WIZARD_STEPS.size(),
+	var head := "Radio setup (%d/%d)  -  %s\n\n" % [wizard_step + 1, _steps().size(),
 		device_name if device >= 0 else "NO CONTROLLER SEEN"]
-	return head + WIZARD_STEPS[wizard_step][1] + "\n\n" + live_inputs()
+	return head + _steps()[wizard_step][1] + "\n\n" + live_inputs()
 
 
 ## Raw axes and pressed buttons, so a mapping problem is visible on screen.
@@ -236,7 +258,7 @@ func wizard_update() -> void:
 
 ## Returns an error to show, or "" when the step was accepted.
 func wizard_confirm() -> String:
-	var key: String = WIZARD_STEPS[wizard_step][0]
+	var key: String = _steps()[wizard_step][0]
 	var s := sample_all()
 	if key == "rest":
 		_baseline = s
@@ -283,8 +305,10 @@ func wizard_confirm() -> String:
 	return ""
 
 
+## Esc on an AUX step after AUX1: no more switches, finish the setup.
 func wizard_skip() -> bool:
-	if wizard_active() and WIZARD_STEPS[wizard_step][0] == "angle":
+	if wizard_active() and wizard_step > WIZARD_STEPS.size():
+		wizard_step = _steps().size() - 1
 		_advance()
 		return true
 	return false
@@ -293,7 +317,7 @@ func wizard_skip() -> bool:
 func _advance() -> void:
 	_peak.clear()
 	wizard_step += 1
-	if wizard_step >= WIZARD_STEPS.size():
+	if wizard_step >= _steps().size():
 		wizard_step = -1
 		map = _new_map.duplicate(true)
 		clear_toggles()
@@ -303,7 +327,7 @@ func _advance() -> void:
 ## One line per function, for the HUD.
 func describe() -> String:
 	var lines := []
-	for f in ["roll", "pitch", "throttle", "yaw", "arm", "angle"]:
+	for f in ["roll", "pitch", "throttle", "yaw"] + SWITCHES:
 		if map.has(f):
 			var m: Dictionary = map[f]
 			lines.append("%s: %s %d%s" % [f, m.kind, m.index, " (toggle)" if m.toggle else ""])

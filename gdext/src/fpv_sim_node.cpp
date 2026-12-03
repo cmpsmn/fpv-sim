@@ -190,6 +190,8 @@ Dictionary FpvSim::get_snapshot() const {
     }
     d["osd"] = osd;
     d["osd_draws"] = static_cast<int64_t>(s.osd_draws);
+    d["app_clients"] = static_cast<int64_t>(s.app_clients);
+    d["reboots"] = static_cast<int64_t>(s.reboots);
     return d;
 }
 
