@@ -108,19 +108,26 @@ TEST_CASE("bigger stator means lower resistance at the same KV", "[spec]") {
 }
 
 TEST_CASE("throttle map follows Betaflight's curve", "[spec]") {
-    ThrottleMap lin;  // defaults: idle 5.5 %, mid 50 %, no expo
+    ThrottleMap lin;  // defaults: idle 5.5 %, mid 50 %, hover 50 %, no expo, min_check 1050
+    CHECK(lin.curve(0.25) == Approx(0.25));  // the defaults are a straight line
+    CHECK(lin.curve(0.8) == Approx(0.8));
     CHECK(lin.motorOutput(0.0) == Approx(0.055));
+    CHECK(lin.motorOutput(0.05) == Approx(0.055));  // up to min_check
     CHECK(lin.motorOutput(1.0) == Approx(1.0));
-    CHECK(lin.motorOutput(0.5) == Approx(0.055 + 0.945 * 0.5));
-    ThrottleMap stock;  // the factory Pavo20 curve
-    stock.idle = 0.095;
-    stock.mid = 0.34;
-    stock.expo = 0.40;
-    // Expo flattens the curve around mid: at the mid point the output is the same...
-    CHECK(stock.motorOutput(0.34) == Approx(0.095 + 0.905 * 0.34));
-    // ...and just below it the stick moves the motors less than a linear curve would.
-    CHECK(stock.motorOutput(0.30) > 0.095 + 0.905 * 0.30);
-    CHECK(stock.stickFor(stock.motorOutput(0.27)) == Approx(0.27).margin(1e-6));
+    CHECK(lin.motorOutput(0.525) == Approx(0.055 + 0.945 * 0.5));
+    CHECK(lin.osdPercent(0.5) == Approx(47.37).margin(0.01));  // 1500 us reads 47 %
+
+    ThrottleMap hv;  // the hover point sits at (thr_mid, thr_hover)
+    hv.mid = 0.4;
+    hv.hover = 0.6;
+    hv.expo = 0.9;
+    CHECK(hv.curve(0.4) == Approx(0.6));
+    CHECK(hv.curve(0.0) == Approx(0.0));
+    CHECK(hv.curve(1.0) == Approx(1.0));
+    // Expo flattens the curve around the hover point.
+    CHECK((hv.curve(0.45) - hv.curve(0.35)) / 0.1 < 0.3);  // linear would be about 1
+    CHECK(hv.curve(0.3) < 0.6);
+    CHECK(hv.stickFor(hv.motorOutput(0.27)) == Approx(0.27).margin(1e-6));
 }
 
 TEST_CASE("throttle map reads the selected rate profile and the throttle limit", "[spec]") {
@@ -129,11 +136,13 @@ TEST_CASE("throttle map reads the selected rate profile and the throttle limit",
     const ThrottleMap pavo = throttleMapFromCli(pavo20ProII4SSpec().betaflight_cli);
     CHECK(pavo.idle == Approx(0.095));
     CHECK(pavo.mid == Approx(0.50));
+    CHECK(pavo.hover == Approx(0.63));
     CHECK(pavo.expo == Approx(0.90));
     CHECK(pavo.limit_type == ThrottleMap::Limit::Scale);
     CHECK(pavo.limit == Approx(0.60));
     CHECK(pavo.motorOutput(1.0) == Approx(0.095 + 0.905 * 0.60));
-    CHECK(pavo.motorOutput(0.5) == Approx(0.095 + 0.905 * 0.30));
+    // At the OSD's 50 % the curve gives thr_hover, then the 60 % limit.
+    CHECK(pavo.motorOutput(0.525) == Approx(0.095 + 0.905 * 0.63 * 0.60));
     CHECK(pavo.stickFor(pavo.motorOutput(0.7)) == Approx(0.7).margin(1e-6));
 
     const ThrottleMap other = throttleMapFromCli(
@@ -141,7 +150,7 @@ TEST_CASE("throttle map reads the selected rate profile and the throttle limit",
          "set throttle_limit_type = CLIP", "set throttle_limit_percent = 80"});
     CHECK(other.expo == Approx(0.20));  // the last selected profile
     CHECK(other.motorOutput(1.0) == Approx(0.055 + 0.945 * 0.80));
-    CHECK(other.motorOutput(0.5) == Approx(0.055 + 0.945 * 0.50));  // below the clip
+    CHECK(other.motorOutput(0.525) == Approx(0.055 + 0.945 * 0.50));  // below the clip
 }
 
 TEST_CASE("CLI file parsing keeps commands only", "[spec]") {

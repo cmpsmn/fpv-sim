@@ -35,6 +35,16 @@ struct MotorParams {
 struct EscParams {
     double max_duty = 1.0;
     bool active_braking = true;  ///< complementary PWM ("damped light")
+    /// Duty lost to dead time and commutation: the motor sees (command - dead_duty).
+    /// Simon's Pavo20 logs need about 0.075 (duty x V of 6.6 to 6.8 V at 26k rpm, where
+    /// the motor model alone needs 5.6 V).
+    double dead_duty = 0.0;
+
+    /// Duty the motor windings see for a motor command 0..1.
+    [[nodiscard]] double effectiveDuty(double cmd) const {
+        const double d = (cmd < 0.0 ? 0.0 : cmd > 1.0 ? 1.0 : cmd) * max_duty - dead_duty;
+        return d > 0.0 ? d : 0.0;
+    }
 };
 
 struct PropParams {

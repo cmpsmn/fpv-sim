@@ -34,14 +34,15 @@ OperatingPoint steadyState(const DroneParams& p, double duty, double soc, bool s
     double current_total = p.avionics_current_a;
     OperatingPoint op;
     op.duty = duty;
+    const double d_eff = p.esc.effectiveDuty(duty);
     // Fixed-point iteration on battery sag; converges in a few rounds.
     for (int it = 0; it < 12; ++it) {
         op.bus_v = settled ? bat.steadyVoltage(current_total) : bat.terminalVoltage(current_total);
-        const double w = balanceOmega(p, duty, op.bus_v, kAirDensitySeaLevel);
-        const double i_phase = (duty * op.bus_v - w / kv) / p.motor.resistance_ohm;
+        const double w = balanceOmega(p, d_eff, op.bus_v, kAirDensitySeaLevel);
+        const double i_phase = (d_eff * op.bus_v - w / kv) / p.motor.resistance_ohm;
         op.rpm = radSToRpm(w);
         op.thrust_n = propForces(p.prop, w, 0.0, kAirDensitySeaLevel).thrust_n;
-        op.current_a = duty * i_phase;
+        op.current_a = d_eff * i_phase;
         current_total = p.avionics_current_a + kMotorCount * op.current_a;
     }
     return op;

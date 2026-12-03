@@ -133,11 +133,14 @@ TEST_CASE("Pavo20 preset derived stats are in the reviewed range", "[presets]") 
     CHECK(s.hover_rpm == Approx(26000.0).margin(800.0));
     CHECK(s.hover_current_a > 3.6);
     CHECK(s.hover_current_a < 4.5);
-    CHECK(s.hover_throttle > 0.35);
-    CHECK(s.hover_throttle < 0.43);
-    // His rate profile (thr_expo 90, throttle limit scaled to 60 %) hovers near mid
-    // stick; he set thr_hover = 63 for it.
-    CHECK(s.hover_stick == Approx(0.63).margin(0.03));
+    // DShot duty in his logs: 0.41 to 0.43 on a full pack, 0.465 at 14.1 V; this is at
+    // half charge.
+    CHECK(s.hover_throttle > 0.41);
+    CHECK(s.hover_throttle < 0.47);
+    // His throttle curve (thr_hover 63 at mid, thr_expo 90, limit scaled to 60 %) puts
+    // that duty near mid stick, where he hovers in real life.
+    CHECK(s.hover_stick > 0.40);
+    CHECK(s.hover_stick < 0.65);
     CHECK(s.flight_time_hover_min > 8.0);
     CHECK(s.flight_time_hover_min < 10.0);
 }

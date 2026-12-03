@@ -80,6 +80,7 @@ inline const std::vector<std::string> kAdvancedKeys = {
     "prop_ct_scale", "prop_cp_scale", "prop_inertia",
     "battery_r_cell_ohm", "battery_r_wiring_ohm", "battery_rc_r_ohm_per_cell", "battery_rc_tau_s",
     "battery_r_low_soc_gain",
+    "esc_dead_duty",          // duty lost to ESC dead time (motor sees command - this)
     "inertia_kgm2",           // [x, y, z] about FRD axes
     "rotor_height_mm",        // props above the centre of mass
     "drag_linear", "drag_quadratic",  // [x, y, z]
@@ -104,20 +105,29 @@ std::vector<std::string> parseCliLines(const std::string& text);
 /// Betaflight's throttle path from stick to motor output (rateprofile thr_mid/thr_expo,
 /// then motor_idle). Defaults are Betaflight's.
 struct ThrottleMap {
-    double idle = 0.055;  ///< motor_idle / 10000
-    double mid = 0.5;     ///< thr_mid / 100
-    double expo = 0.0;    ///< thr_expo / 100
+    double idle = 0.055;     ///< motor_idle / 10000
+    double mid = 0.5;        ///< thr_mid / 100: stick point of the hover point
+    double hover = 0.5;      ///< thr_hover / 100: throttle at that point
+    double expo = 0.0;       ///< thr_expo / 100: flattens the curve around the hover point
+    double mincheck = 0.05;  ///< (min_check - 1000) / 1000: stick below this is zero throttle
     enum class Limit { Off, Scale, Clip };
     Limit limit_type = Limit::Off;  ///< throttle_limit_type
     double limit = 1.0;             ///< throttle_limit_percent / 100
 
-    /// Motor output (0..1) for a throttle stick position (0..1), as rc.c computes it.
+    /// Throttle 0..1 after Betaflight 2025.12's curve (rc.c initRcProcessing: two
+    /// quadratic Bezier segments through (thr_mid, thr_hover)) for a stick 0..1 that has
+    /// already been mapped from min_check.
+    [[nodiscard]] double curve(double x) const;
+    /// Motor output (0..1, as the ESC command) for a throttle channel position (0..1,
+    /// 1000 to 2000 us), as rc.c and mixer.c compute it.
     [[nodiscard]] double motorOutput(double stick) const;
     /// Inverse of motorOutput.
     [[nodiscard]] double stickFor(double motor_output) const;
+    /// The throttle number Betaflight's OSD shows for a channel position (0..1).
+    [[nodiscard]] double osdPercent(double stick) const;
 };
-/// Reads motor_idle and the throttle curve and limit (thr_mid, thr_expo,
-/// throttle_limit_type, throttle_limit_percent) of the rate profile selected last, as a
+/// Reads motor_idle, min_check and the throttle curve and limit (thr_mid, thr_hover,
+/// thr_expo, throttle_limit_type, throttle_limit_percent) of the rate profile selected last, as a
 /// diff all leaves it ("rateprofile N" lines switch profiles).
 ThrottleMap throttleMapFromCli(const std::vector<std::string>& lines);
 

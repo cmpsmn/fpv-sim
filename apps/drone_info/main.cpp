@@ -56,11 +56,12 @@ int main(int argc, char** argv) {
     if (limit) {
         std::snprintf(limit_text, sizeof(limit_text), "%s %.0f %%", limit, throttle.limit * 100.0);
     }
-    std::printf("  throttle curve     idle %.1f %%, mid %.0f %%, expo %.0f %%%s%s\n", throttle.idle * 100.0,
-                throttle.mid * 100.0, throttle.expo * 100.0, limit_text,
+    std::printf("  throttle curve     idle %.1f %%, mid %.0f %%, hover %.0f %%, expo %.0f %%%s%s\n",
+                throttle.idle * 100.0, throttle.mid * 100.0, throttle.hover * 100.0, throttle.expo * 100.0, limit_text,
                 cli ? " (betaflight.txt)" : " (Betaflight defaults)");
-    std::printf("  hover              %.1f %% stick, %.1f %% motor duty, %.0f rpm, %.2f A\n",
-                s.hover_stick * 100.0, s.hover_throttle * 100.0, s.hover_rpm, s.hover_current_a);
+    std::printf("  hover              %.1f %% stick (OSD %.0f), %.1f %% motor duty, %.0f rpm, %.2f A\n",
+                s.hover_stick * 100.0, throttle.osdPercent(s.hover_stick), s.hover_throttle * 100.0, s.hover_rpm,
+                s.hover_current_a);
     std::printf("  max rpm            %.0f\n", s.max_rpm);
     std::printf("  hover flight time  %.1f min (to %.2f V per cell under load)\n", s.flight_time_hover_min, fpv::kLowCellVoltage);
     return 0;
