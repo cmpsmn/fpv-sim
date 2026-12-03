@@ -1,5 +1,11 @@
 """Minimal Betaflight blackbox (.BBL, data version 2) decoder: I/P/S/E frames.
-Prints a per-log summary of time, current, voltage, throttle and motors."""
+
+Prints a per-log summary of time, current, voltage, throttle and motors.
+With --csv DIR it also writes one CSV per log for fpv-fit (tools/fpvfit/README.md):
+
+    python3 tools/fpvfit/bbl_decode.py LOG.BBL [--csv DIR]
+"""
+import os
 import sys
 
 
@@ -136,7 +142,9 @@ def read_fields(r, enc):
     return vals
 
 
-def summarize(data, start, end, idx):
+def parse(data, start, end):
+    """Decodes one log: returns (headers, field index, frames, events, resyncs).
+    Frames are (values, slow values) with increasing time."""
     # headers
     hdr = {}
     p = start
@@ -236,21 +244,27 @@ def summarize(data, start, end, idx):
             if nxt < 0:
                 break
             r.p = nxt
-    if not rows:
-        print(f"log {idx}: no frames")
-        return
-    ti, ci, vi, thr = ix["time"], ix["amperageLatest"], ix["vbatLatest"], ix["rcCommand[3]"]
-    mot = [ix["motor[%d]" % k] for k in range(4)]
-    erpm = [ix["eRPM[%d]" % k] for k in range(4)] if "eRPM[0]" in ix else []
-    # keep frames with monotonic time
+    ti = ix["time"]
+    # keep frames with increasing time
     clean = []
     last = None
     for v, s in rows:
-        if last is not None and not (0 < v[ti] - last < 2_000_000):
-            if v[ti] <= last:
-                continue
+        if last is not None and v[ti] <= last:
+            continue
         clean.append((v, s))
         last = v[ti]
+    return hdr, ix, clean, events, bad
+
+
+def summarize(log, idx):
+    hdr, ix, clean, events, bad = log
+    if not clean:
+        print(f"log {idx}: no frames")
+        return
+    minmotor = int(hdr["motorOutput"].split(",")[0])
+    ti, ci, vi, thr = ix["time"], ix["amperageLatest"], ix["vbatLatest"], ix["rcCommand[3]"]
+    mot = [ix["motor[%d]" % k] for k in range(4)]
+    erpm = [ix["eRPM[%d]" % k] for k in range(4)] if "eRPM[0]" in ix else []
     t0, t1 = clean[0][0][ti], clean[-1][0][ti]
     mah = 0.0
     fly_t = 0.0
@@ -290,7 +304,46 @@ def summarize(data, start, end, idx):
     print(line)
 
 
-def main(path):
+CSV_COLUMNS = ("t_s,armed,throttle_us,setpoint_r,setpoint_p,setpoint_y,gyro_r,gyro_p,gyro_y,"
+               "acc_x,acc_y,acc_z,duty0,duty1,duty2,duty3,rpm0,rpm1,rpm2,rpm3,vbat_v,current_a")
+
+
+def write_csv(log, path):
+    """One row per frame. Units: s, deg/s (gyro and setpoints, body roll/pitch/yaw as
+    Betaflight logs them), g (accelerometer), DShot duty 0..1 = (motor - 48) / 1999 in
+    Betaflight motor order, rpm (from eRPM and motor_poles), V, A (as the FC's current
+    sensor reads it)."""
+    hdr, ix, clean, _, _ = log
+    acc_1g = float(hdr.get("acc_1G", "2048"))
+    poles = int(hdr.get("motor_poles", "14"))
+    gyro_scale = 1.0  # gyro_scale 0x3f800000: gyroADC is in deg/s
+    cols = {k: ix.get(k) for k in ix}
+    need = ["time", "rcCommand[3]", "vbatLatest", "amperageLatest"]
+    if any(k not in ix for k in need):
+        return 0
+    has_rpm = "eRPM[0]" in ix
+    t0 = clean[0][0][ix["time"]]
+    n = 0
+    with open(path, "w") as f:
+        f.write(CSV_COLUMNS + "\n")
+        for v, slow in clean:
+            armed = 1 if (slow.get("flightModeFlags", 0) & 1) else 0
+            row = [f"{(v[ix['time']] - t0) / 1e6:.6f}", str(armed), str(v[ix["rcCommand[3]"]])]
+            row += [str(v[ix[f"setpoint[{a}]"]]) for a in range(3)]
+            row += [f"{v[ix[f'gyroADC[{a}]']] * gyro_scale:.1f}" for a in range(3)]
+            row += [f"{v[ix[f'accSmooth[{a}]']] / acc_1g:.4f}" for a in range(3)]
+            row += [f"{max(0, v[ix[f'motor[{m}]']] - 48) / 1999.0:.4f}" for m in range(4)]
+            if has_rpm:
+                row += [f"{v[ix[f'eRPM[{m}]']] * 100.0 / (poles / 2.0):.0f}" for m in range(4)]
+            else:
+                row += ["0"] * 4
+            row += [f"{v[ix['vbatLatest']] / 100.0:.2f}", f"{v[ix['amperageLatest']] / 100.0:.2f}"]
+            f.write(",".join(row) + "\n")
+            n += 1
+    return n
+
+
+def main(path, csv_dir=None):
     data = open(path, "rb").read()
     marker = b"H Product:Blackbox flight data recorder by Nicholas Sherlock"
     starts = []
@@ -305,8 +358,21 @@ def main(path):
     print(f"{len(starts)} logs, {tail} bytes used of {len(data)}")
     for i, s in enumerate(starts):
         e = starts[i + 1] if i + 1 < len(starts) else tail
-        summarize(data, s, e, i + 1)
+        log = parse(data, s, e)
+        summarize(log, i + 1)
+        if csv_dir and log[2]:
+            os.makedirs(csv_dir, exist_ok=True)
+            out = os.path.join(csv_dir, f"log{i + 1:02d}.csv")
+            print(f"        -> {out} ({write_csv(log, out)} rows)")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    args = sys.argv[1:]
+    out_dir = None
+    if "--csv" in args:
+        k = args.index("--csv")
+        out_dir = args[k + 1]
+        del args[k:k + 2]
+    if len(args) != 1:
+        sys.exit(__doc__)
+    main(args[0], out_dir)

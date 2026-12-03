@@ -1,0 +1,24 @@
+# fpvfit: fit a drone model to blackbox logs
+
+1. Export the logs. This needs only Python 3, no packages:
+
+       python3 tools/fpvfit/bbl_decode.py LOG.BBL --csv /tmp/logs
+
+   It prints a summary per log and writes `logNN.csv`, one row per logged frame. Units are seconds, deg/s and g. The DShot duty is (motor − 48)/1999 in Betaflight motor order. Rpm comes from eRPM and motor_poles; voltage and current are as the flight controller read them.
+
+2. Fit:
+
+       build/apps/fpv-fit drones/<drone>/drone.json /tmp/logs/log*.csv [--current-scale K]
+
+   Logs with fewer than 1000 flying frames are skipped. A flying frame is armed, has throttle above 1150 µs and rpm on all motors. The fitter replays the logs through the same code the flight uses (`core/include/fpv/replay.hpp`), in four steps:
+
+   | step | model input | compared with | fits |
+   |---|---|---|---|
+   | thrust | logged rpm | accelerometer z × mass | `prop_ct_scale` |
+   | powertrain | logged duty and voltage | logged rpm and current | `esc_dead_duty`, `prop_cp_scale`, `motor_no_load_current_a` |
+   | battery | logged current | logged voltage | `battery_r_cell_ohm`, `battery_rc_r_ohm_per_cell`, `battery_r_low_soc_gain` |
+   | attitude | logged rpm → torques | gyro angular acceleration | `inertia_kgm2` (only when R² > 0.5 on every axis) |
+
+   It prints the match before and after the fit, plus the values to paste into the drone's `"advanced"` block.
+
+Slow cruising pins down thrust, power and the battery. Inertia, drag and the top end need a log with hover, full-throttle punches and sharp flips. If the current sensor is miscalibrated, `--current-scale` corrects it: use the charger's mAh divided by the OSD's mAh.

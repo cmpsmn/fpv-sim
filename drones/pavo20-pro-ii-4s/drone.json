@@ -10,10 +10,13 @@
   "camera":  { "uptilt_deg": 25, "fov_deg": 155 },
   "avionics_current_a": 0.40,
   "advanced": {
-    "_comment": "Fitted to Simon's flash log and a 7:30 slow cruise to 3.5 V per cell (validation/pavo20/2026-12-03): hover about 3.8 to 4.2 A at 26k rpm, 7:25 to 14.0 V in a SITL hover.",
-    "prop_ct_scale": 1.12,
-    "prop_cp_scale": 1.6,
-    "motor_no_load_current_a": 0.7,
-    "battery_rc_r_ohm_per_cell": 0.006
+    "_comment": "fpv-fit on Simon's 11 flash logs of 2026-12-03 (validation/pavo20/2026-12-03): thrust against the accelerometer, ESC, prop power and motor losses against rpm and current, battery against voltage. Rerun after new logs.",
+    "prop_ct_scale": 1.237,
+    "prop_cp_scale": 2.067,
+    "esc_dead_duty": 0.0661,
+    "motor_no_load_current_a": 0.536,
+    "battery_r_cell_ohm": 0.0219,
+    "battery_rc_r_ohm_per_cell": 0.0036,
+    "battery_r_low_soc_gain": 1.16
   }
 }

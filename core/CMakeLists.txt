@@ -60,6 +60,7 @@ add_library(fpvcore STATIC
     src/drone_spec.cpp
     src/presets.cpp
     src/analysis.cpp
+    src/replay.cpp
     "${FPV_PRESET_HEADER}"
     "${FPV_PRESET_CLI_HEADER}"
 )
