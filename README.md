@@ -39,15 +39,35 @@ Controller 3, which shows up as "DJI Virtual Joystick"). On macOS start it throu
 ```sh
 scripts/build_sitl.sh
 scripts/run_game.sh            # builds the extension (first time fetches godot-cpp) and starts
-scripts/run_game.sh --smoke    # headless checks: builder, quick tune, arm and climb, PASS/FAIL
+scripts/run_game.sh --smoke    # headless checks: builder, quick tune, App link, arm and climb
 ```
 
-On first start a short wizard maps your sticks and switches (F1 runs it again). Each radio
-keeps its own mapping in Godot's user folder (`radios/<name>.cfg`), so the wizard runs once
-per radio; plugging a radio in or out while the game runs switches to it (and disarms).
-Betaflight's EEPROM lives in `sitl/` next to it.
-AUX1 arms and AUX2 switches to angle mode; without AUX2 you fly acro. Connect Betaflight
-Configurator to TCP port 5761 to change rates or PIDs while the game runs.
+On first start a short wizard maps your sticks and switches (F1 runs it again). Switches
+go to Betaflight as plain AUX channels, like a receiver: the wizard asks for the switch on
+AUX1 (channel 5), AUX2 and so on, and Esc ends the list. Which switch arms or selects a
+mode is set in Betaflight (Modes tab, or the drone's `aux` lines); the Pavo20 preset has
+Simon's real modes (AUX2 arms, AUX1 low/middle/high is angle/horizon/acro). A drone
+without modes of its own arms on AUX1 and flies angle with AUX2 high. Each radio keeps its
+own mapping in Godot's user folder (`radios/<name>.cfg`), so the wizard runs once per
+radio; plugging a radio in or out while the game runs switches to it (and disarms).
+
+### Betaflight App
+
+The sim runs the real Betaflight firmware, so the Betaflight App sets it up like a real
+quad: receiver, modes, OSD layout, PIDs, rates, filters, motors, CLI. With the game running:
+
+- Browser (app.betaflight.com, Chrome): in Options turn on "Enable manual connection
+  mode", pick "Manual connection" in the port list, enter `ws://127.0.0.1:5770` and
+  Connect. The game bridges that WebSocket to the flight controller's UART1.
+- Desktop App: connect to `tcp://127.0.0.1:5761` the same way.
+
+"Save and reboot" reboots the simulated flight controller in place; the App reconnects.
+Each drone has its own flight controller (EEPROM in `sitl/<drone>/` under Godot's user
+folder) and keeps what you save, like the real one: when the drone's file changes
+(builder, quick tune), only the lines that changed are applied on top. "Reset flight
+controller" in the builder starts it over from Betaflight's defaults plus the drone file.
+The HUD shows the address and when the App is connected. `tools/applink/msp_ws_probe.py`
+talks MSP through the bridge the same way (used by `game/tests/app_link_test.gd`).
 
 Keys: R reset the drone (with a fresh pack), C FPV or chase camera, M next map (sports
 hall, living room, warehouse), H debug overlay, Up/Down camera uptilt, Left/Right camera FOV, L
@@ -81,8 +101,8 @@ through the drone's Betaflight throttle curve, hover current, flight time).
 
 In the game, B opens the drone builder: pick a drone or start a new one, fill in its parts,
 and the same stats update as you type. Paste your Betaflight CLI `diff all` into the
-settings box: the board, receiver, ports, LEDs, aux modes and other hardware lines are
-left out (`sitlCliLines`), the rest (rates, PIDs, filters, throttle curve, OSD layout) goes
+settings box: the board, receiver, ports, LEDs and other hardware lines are left out
+(`sitlCliLines`), the rest (modes, rates, PIDs, filters, throttle curve, OSD layout) goes
 to SITL. Save writes `drone.json` and `betaflight.txt` to `drones/<name>/` in Godot's user
 folder, the same layout as here, and "Fly this drone" restarts the sim with it. The built-in
 Pavo20 is read only; saving it makes your own copy. Values fitted to logs show in the

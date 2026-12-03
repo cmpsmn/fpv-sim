@@ -11,6 +11,7 @@
 #include <thread>
 
 #include "fpv/sitl/session.hpp"
+#include "fpv/sitl/ws_bridge.hpp"
 
 namespace fpv::sitl {
 
@@ -35,6 +36,8 @@ struct SimSnapshot {
     double last_impact_speed = 0.0;  ///< m/s
     std::vector<std::string> osd;    ///< Betaflight OSD rows (UTF-8), empty until the first draw
     long osd_draws = 0;
+    int app_clients = 0;  ///< Betaflight App connections through the WebSocket bridge
+    long reboots = 0;     ///< times Betaflight rebooted itself (App "Save and reboot")
 };
 
 class SimRunner {
@@ -84,6 +87,8 @@ private:
     bool world_dirty_ = false;
     SimSnapshot snap_;
     long lag_events_ = 0;
+    long reboots_ = 0;
+    WsBridge app_bridge_;
 };
 
 }  // namespace fpv::sitl

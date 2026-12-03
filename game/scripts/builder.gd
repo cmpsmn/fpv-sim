@@ -8,6 +8,8 @@ extends PanelContainer
 ## code as the flight.
 
 signal fly_requested(entry: Dictionary)
+## Wipe the drone's simulated flight controller back to its drone file.
+signal reset_fc_requested(entry: Dictionary)
 signal closed
 
 ## [path, label, kind, min, max, step, suffix] or [path, label, "enum", options] or a
@@ -152,6 +154,7 @@ func _ready() -> void:
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	bottom.add_child(_status)
+	_button(bottom, "Reset flight controller", _on_reset_fc)
 	_button(bottom, "Save", _on_save)
 	_button(bottom, "Fly this drone", _on_fly)
 	_button(bottom, "Close (Esc)", _on_close)
@@ -405,6 +408,17 @@ func _on_fly() -> void:
 		_status.text = "Cannot fly: " + str(last.get("error", ""))
 		return
 	fly_requested.emit(e)
+
+
+## Like a real flight controller, each drone's keeps what the Betaflight App saved to it;
+## only lines that change in the drone file are applied on top. This starts it over from
+## Betaflight's defaults plus the drone file.
+func _on_reset_fc() -> void:
+	if current.get("key", "") == "":
+		_status.text = "Save the drone first."
+		return
+	reset_fc_requested.emit(current)
+	_status.text = "Flight controller of %s reset to its drone file." % current.name
 
 
 func _on_close() -> void:

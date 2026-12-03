@@ -81,9 +81,12 @@ public:
     /// Waits up to `timeout_ms` for the process to exit by itself.
     bool waitExit(int timeout_ms);
     void stop();
+    /// Exit status once the process ended by itself, -1 before that or after a signal.
+    [[nodiscard]] int exitCode() const { return exit_code_; }
 
 private:
     int pid_ = -1;
+    int exit_code_ = -1;
 };
 
 /// Drives the Betaflight CLI over the SITL's TCP UART without blocking, so the caller can

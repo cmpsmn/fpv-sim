@@ -23,9 +23,17 @@ using RcChannels = std::array<uint16_t, 16>;
 /// Sticks centred, throttle and every AUX switch low.
 RcChannels neutralRc();
 
-/// CLI setup fpv-sim needs: ARM on AUX1, ANGLE on AUX2, telemetry from the sim, and the
-/// OSD over MSP DisplayPort on UART2.
-std::vector<std::string> defaultSetupCommands();
+/// CLI setup fpv-sim needs: telemetry from the sim and the OSD over MSP DisplayPort on
+/// UART2, plus (with `default_modes`) ARM on AUX1 and ANGLE on AUX2 for a drone whose own
+/// settings assign no modes.
+std::vector<std::string> defaultSetupCommands(bool default_modes = true);
+
+/// CLI commands that take a flight controller configured with `before` to `after` without
+/// a reset: the lines of `after` that are new or changed, each under the PID and rate
+/// profile it sits in, then the profile selection of `after`. Settings changed in the
+/// Betaflight App since `before` was applied stay as they are, unless `after` changes the
+/// same line. Empty when nothing changed.
+std::vector<std::string> cliChanges(const std::vector<std::string>& before, const std::vector<std::string>& after);
 
 class LockstepSession {
 public:
@@ -37,9 +45,18 @@ public:
     /// False if the UDP ports are taken (another sim running).
     [[nodiscard]] bool linkOk() const { return link_.ok(); }
 
-    /// Runs `commands` plus "save" in the CLI unless the workdir already holds a firmware
-    /// configured with exactly these commands. Leaves SITL stopped.
+    /// Brings the workdir's flight controller (its EEPROM) to `commands`, then leaves SITL
+    /// stopped. Like a real flight controller, the EEPROM is kept between runs: a new one
+    /// starts from Betaflight's defaults plus `commands`; an existing one only gets the
+    /// lines that changed since the last run (cliChanges), so what the pilot set in the
+    /// Betaflight App stays. Deleting eeprom.bin resets it to `commands`.
     bool ensureConfigured(const std::vector<std::string>& commands, std::string& error);
+
+    /// Starts SITL again after it rebooted itself (the App's "Save and reboot"), keeping
+    /// the drone where it is, like a flight controller rebooting on the bench.
+    bool reboot(std::string& error);
+    /// True when SITL exited by itself with status 0 (Betaflight's systemReset).
+    [[nodiscard]] bool rebooted() const { return proc_ && proc_->exitCode() == 0; }
 
     /// Starts SITL for flight and waits until its main loop answers. Sim time restarts at 0.
     bool start(std::string& error);
@@ -70,7 +87,7 @@ public:
     [[nodiscard]] RigidState restingAtOrigin() const;
 
 private:
-    bool boot(std::string& error);
+    bool boot(std::string& error, bool keep_drone = false);
 
     std::string sitl_bin_;
     std::filesystem::path workdir_;

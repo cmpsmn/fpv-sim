@@ -171,11 +171,11 @@ TEST_CASE("A pasted diff keeps flight settings and drops the board", "[spec]") {
         "set motor_poles = 12\nprofile 1\nset p_roll = 60\nsimplified_tuning apply\nrateprofile 0\nset thr_expo = 90\nsave\n";
     std::vector<std::string> dropped;
     const auto lines = sitlCliLines(diff, &dropped);
-    const std::vector<std::string> want = {"set craft_name = PAVO", "set motor_poles = 12", "profile 1",
+    const std::vector<std::string> want = {"aux 0 0 0 1700 2100 0 0", "set craft_name = PAVO", "set motor_poles = 12", "profile 1",
                                            "set p_roll = 60", "simplified_tuning apply", "rateprofile 0",
                                            "set thr_expo = 90"};
     CHECK(lines == want);
-    CHECK(dropped.size() == 17);
+    CHECK(dropped.size() == 16);
     // The shipped preset is already a safe subset.
     const auto preset = pavo20ProII4SSpec().betaflight_cli;
     std::string text;

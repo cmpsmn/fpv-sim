@@ -1,7 +1,11 @@
 #include "fpv/sitl/session.hpp"
 
+#include <cstdlib>
 #include <fstream>
+#include <map>
+#include <set>
 #include <sstream>
+#include <tuple>
 
 namespace fpv::sitl {
 
@@ -34,19 +38,91 @@ RcChannels neutralRc() {
     return ch;
 }
 
-std::vector<std::string> defaultSetupCommands() {
-    std::vector<std::string> cmds{
-        "aux 0 0 0 1700 2100 0 0",  // ARM on AUX1
-        "aux 1 1 1 1700 2100 0 0",  // ANGLE on AUX2
+std::vector<std::string> defaultSetupCommands(bool default_modes) {
+    std::vector<std::string> cmds;
+    if (default_modes) {
+        cmds.emplace_back("aux 0 0 0 1700 2100 0 0");  // ARM on AUX1
+        cmds.emplace_back("aux 1 1 1 1700 2100 0 0");  // ANGLE on AUX2
+    }
+    const std::vector<std::string> base{
         // Battery voltage, current and motor RPM come from the simulator (patched SITL).
         "set battery_meter = ADC",
         "set current_meter = ADC",
         "set motor_pwm_protocol = DSHOT300",
         "set dshot_bidir = ON",
     };
+    cmds.insert(cmds.end(), base.begin(), base.end());
     const std::vector<std::string> osd = osdSetupCommands();
     cmds.insert(cmds.end(), osd.begin(), osd.end());
     return cmds;
+}
+
+std::vector<std::string> cliChanges(const std::vector<std::string>& before, const std::vector<std::string>& after) {
+    // Each command sets something: "set name" in a PID/rate profile context, "aux N" a
+    // mode slot, anything else (feature, serial) is its own key. A key whose last line
+    // differs between `before` and `after` is a change, so removing a line that overrode
+    // another (a quick tune reset) applies the line underneath again.
+    struct Slot {
+        int pid = 0;
+        int rate = 0;
+        std::string line;
+    };
+    using Key = std::tuple<int, int, std::string>;
+    auto effective = [](const std::vector<std::string>& lines, std::vector<Key>& order, int& pid, int& rate) {
+        std::map<Key, Slot> out;
+        pid = 0;
+        rate = 0;
+        for (const std::string& l : lines) {
+            if (l.rfind("profile ", 0) == 0) {
+                pid = std::atoi(l.c_str() + 8);
+                continue;
+            }
+            if (l.rfind("rateprofile ", 0) == 0) {
+                rate = std::atoi(l.c_str() + 12);
+                continue;
+            }
+            std::string name = l;
+            if (l.rfind("set ", 0) == 0) {
+                const std::size_t b = l.find_first_not_of(' ', 4);
+                name = "set " + l.substr(b, l.find_first_of(" =", b) - b);
+            } else if (l.rfind("aux ", 0) == 0) {
+                name = l.substr(0, l.find(' ', 4));
+            }
+            const Key k{pid, rate, name};
+            if (out.find(k) == out.end()) {
+                order.push_back(k);
+            }
+            out[k] = {pid, rate, l};
+        }
+        return out;
+    };
+    std::vector<Key> order_before, order_after;
+    int pid0 = 0, rate0 = 0, pid1 = 0, rate1 = 0;
+    const auto old_map = effective(before, order_before, pid0, rate0);
+    const auto new_map = effective(after, order_after, pid1, rate1);
+    std::vector<std::string> out;
+    int cur_pid = -1, cur_rate = -1;
+    for (const Key& k : order_after) {
+        const Slot& e = new_map.at(k);
+        const auto old = old_map.find(k);
+        if (old != old_map.end() && old->second.line == e.line) {
+            continue;
+        }
+        if (e.pid != cur_pid) {
+            out.push_back("profile " + std::to_string(e.pid));
+            cur_pid = e.pid;
+        }
+        if (e.rate != cur_rate) {
+            out.push_back("rateprofile " + std::to_string(e.rate));
+            cur_rate = e.rate;
+        }
+        out.push_back(e.line);
+    }
+    if (!out.empty() || pid0 != pid1 || rate0 != rate1) {
+        out.push_back("profile " + std::to_string(pid1));
+        out.push_back("rateprofile " + std::to_string(rate1));
+    }
+    return out;
 }
 
 RigidState LockstepSession::restingAtOrigin() const {
@@ -65,13 +141,15 @@ LockstepSession::LockstepSession(const DroneParams& params, std::string sitl_bin
     drone_.reset(restingAtOrigin(), 1.0);
 }
 
-bool LockstepSession::boot(std::string& error) {
+bool LockstepSession::boot(std::string& error, bool keep_drone) {
     std::filesystem::create_directories(workdir_);
     proc_ = std::make_unique<SitlProcess>();
-    drone_.reset(restingAtOrigin(), 1.0);
-    t_ = 0.0;
-    steps_ = 0;
-    slips_ = 0;
+    if (!keep_drone) {
+        drone_.reset(restingAtOrigin(), 1.0);
+        t_ = 0.0;
+        steps_ = 0;
+        slips_ = 0;
+    }
     osd_link_.close();
     osd_ = OsdScreen();
     if (!proc_->start(sitl_bin_, workdir_.string(), (workdir_ / "sitl.log").string())) {
@@ -98,17 +176,27 @@ bool LockstepSession::boot(std::string& error) {
 bool LockstepSession::ensureConfigured(const std::vector<std::string>& commands, std::string& error) {
     const std::string wanted = joinLines(commands);
     const auto marker = workdir_ / kConfigMarker;
-    if (std::filesystem::exists(workdir_ / "eeprom.bin") && std::filesystem::exists(marker) &&
-        readFile(marker) == wanted) {
-        return true;
+    std::vector<std::string> all;
+    if (std::filesystem::exists(workdir_ / "eeprom.bin") && std::filesystem::exists(marker)) {
+        // Keep the flight controller's own settings (changed in the Betaflight App) and
+        // apply only what changed in the drone's settings since the last run.
+        std::vector<std::string> before;
+        std::istringstream in(readFile(marker));
+        for (std::string l; std::getline(in, l);) {
+            before.push_back(l);
+        }
+        all = cliChanges(before, commands);
+        if (all.empty()) {
+            return true;
+        }
+    } else {
+        // A new flight controller: Betaflight's defaults plus the drone's settings.
+        all.emplace_back("defaults nosave");
+        all.insert(all.end(), commands.begin(), commands.end());
     }
     if (!boot(error)) {
         return false;
     }
-    // Start from Betaflight's defaults, so a value dropped from the drone's file (or left
-    // by an older version of it) does not linger in the EEPROM.
-    std::vector<std::string> all{"defaults nosave"};
-    all.insert(all.end(), commands.begin(), commands.end());
     all.emplace_back("save");
     CliSession cli;
     cli.begin(kPortUart1, all);
@@ -132,6 +220,8 @@ bool LockstepSession::ensureConfigured(const std::vector<std::string>& commands,
 }
 
 bool LockstepSession::start(std::string& error) { return boot(error); }
+
+bool LockstepSession::reboot(std::string& error) { return boot(error, true); }
 
 bool LockstepSession::step(const RcChannels& rc, int timeout_ms) {
     t_ += kDt;
