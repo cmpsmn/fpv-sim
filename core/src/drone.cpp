@@ -31,7 +31,7 @@ double pressureAtAltitude(double h) { return 101325.0 * std::pow(1.0 - 2.25577e-
 }  // namespace
 
 Drone::Drone(const DroneParams& params, double battery_soc)
-    : p_(params), battery_(params.battery, battery_soc), motors_(makeMotors(params)),
+    : p_(params), battery_(params.battery, battery_soc), motors_(makeMotors(params)), rng_(params.aero.noise_seed),
       mass_(params.totalMass()) {
     sensors_.battery_v = battery_.terminalVoltage(0.0);
 }
@@ -42,6 +42,11 @@ void Drone::reset(const RigidState& s, double battery_soc) {
     for (auto& m : motors_) {
         m.reset();
     }
+    for (auto& w : wakes_) {
+        w.reset();
+    }
+    rotor_thrust_ = {};
+    rng_.seed(p_.aero.noise_seed);
     bus_current_ = 0.0;
     t_ = 0.0;
     sensors_ = {};
@@ -65,45 +70,89 @@ void Drone::step(const std::array<double, kMotorCount>& motor_cmd, double dt) {
     double bus_current = p_.avionics_current_a;
     double total_thrust = 0.0;
 
-    const Vec3 up_body = q.rotateInv({0.0, 0.0, -1.0});
+    const AeroParams& aero = p_.aero;
+    const Vec3 up_world = q.rotate({0.0, 0.0, -1.0});  // rotor thrust axis
+    const Vec3 v_air_world = s_.velocity - env_.wind_world;
+    const double radius = 0.5 * p_.prop.diameter_m;
+    const double disc_area = kPi * radius * radius;
+
+    planes_.clear();
+    planes_.push_back({{0.0, 0.0, env_.floor_z}, {0.0, 0.0, -1.0}});
+    planes_.insert(planes_.end(), env_.surfaces.begin(), env_.surfaces.end());
 
     for (int i = 0; i < kMotorCount; ++i) {
         const auto idx = static_cast<std::size_t>(i);
         const RotorLayout& r = p_.rotors[idx];
         MotorEsc& m = motors_[idx];
+        const double n = m.omega() / (2.0 * kPi);
 
         // Air velocity at the rotor (body translation plus rotation about the CoM).
         const Vec3 v_rotor = v_air_body + w.cross(r.position_body);
         // Rotor axis points up in the body (-z FRD); axial inflow is air coming from above,
         // i.e. the rotor moving upward relative to the air.
         const double v_axial = -v_rotor.z;  // FRD z down: moving up gives v.z < 0
-        const PropForces pf = propForces(p_.prop, m.omega(), v_axial, rho);
+        const Vec3 v_inplane{v_rotor.x, v_rotor.y, 0.0};
+        const double v_edge = v_inplane.norm();
 
-        // Ground effect (Cheeseman-Bennett): rotor height above the floor, measured
-        // straight down in the world.
+        const PropForces pf = propForces(p_.prop, m.omega(), v_axial, rho);
         double thrust = pf.thrust_n;
-        if (p_.aero.ground_effect && up_body.z < -0.5) {  // only while roughly upright
-            const Vec3 rotor_world = s_.position + q.rotate(r.position_body);
-            const double h = env_.floor_z - rotor_world.z;
-            const double radius = 0.5 * p_.prop.diameter_m;
-            if (h > 0.0) {
-                const double k = radius / (4.0 * h);
-                const double gain = k < 0.999 ? 1.0 / (1.0 - k * k) : p_.aero.ground_effect_max_gain;
-                thrust *= std::min(gain, p_.aero.ground_effect_max_gain);
-            }
+        double load_torque = pf.torque_nm;
+
+        // Edgewise flow: translational lift and torque relief.
+        double v_induced = 0.0;
+        if (aero.translational_lift) {
+            const EdgewiseResult ew = edgewiseFlow(p_.prop, aero.ducted, m.omega(), v_axial, v_edge);
+            thrust *= ew.thrust_ratio;
+            load_torque *= ew.torque_ratio;
+            v_induced = ew.v_induced > 0.0 ? ew.v_induced : inducedVelocity(p_.prop, aero.ducted, thrust, rho);
+        } else {
+            v_induced = inducedVelocity(p_.prop, aero.ducted, thrust, rho);
         }
+
+        // Ground, ceiling and wall effect.
+        const Vec3 rotor_world = s_.position + q.rotate(r.position_body);
+        const SurfaceResult sr = surfaceEffect(aero, radius, rotor_world, up_world, thrust, planes_);
+        thrust *= sr.thrust_gain;
+
+        // Vortex ring state and propwash: the rotor pushes air along -axis; moving along
+        // that (lagged) wake at about the induced velocity re-ingests it.
+        RotorWake& wake = wakes_[idx];
+        const Vec3 v_rotor_air_world = v_air_world + q.rotate(w.cross(r.position_body));
+        const double vrs = wake.update(aero, -up_world, v_induced, v_rotor_air_world, dt);
+        const double xi = wake.noise(aero, rng_, dt);
+        if (aero.vortex_ring && vrs > 0.0) {
+            const double fluct = aero.vrs_thrust_noise * vrs * xi;
+            thrust *= std::max(0.0, (1.0 - aero.vrs_thrust_loss * vrs) * (1.0 + fluct));
+            load_torque *= std::max(0.0, 1.0 + 0.5 * fluct);
+        }
+        rotor_thrust_[idx] = thrust;
         total_thrust += thrust;
 
         const Vec3 thrust_vec{0.0, 0.0, -thrust};
         force_body += thrust_vec;
         torque_body += r.position_body.cross(thrust_vec);
 
-        // Rotor H-force: blades in edgewise flow drag the rotor along with the air.
-        const double n = m.omega() / (2.0 * kPi);
-        const Vec3 v_inplane{v_rotor.x, v_rotor.y, 0.0};
-        const Vec3 h_force = v_inplane * (-p_.aero.rotor_drag_coeff * n);
-        force_body += h_force;
-        torque_body += r.position_body.cross(h_force);
+        // In-plane drag: ram drag of the air the rotor turns to its axis, plus blade
+        // profile drag (H-force).
+        const double mdot = rho * disc_area * (std::max(v_axial, 0.0) + v_induced);
+        const Vec3 drag = v_inplane * (-(aero.ram_drag_factor * mdot + aero.rotor_drag_coeff * n));
+        force_body += drag;
+        torque_body += r.position_body.cross(drag);
+
+        // Lip (or flapping) moment: the windward side lifts more, tilting the rotor away
+        // from the airflow.
+        if (v_edge > 1e-3 && aero.lip_moment_coeff > 0.0) {
+            const Vec3 windward = v_inplane / v_edge;
+            const double lift = aero.lip_moment_coeff * mdot * v_edge;
+            torque_body += (windward * radius).cross(Vec3{0.0, 0.0, -lift});
+        }
+
+        // Wall pull.
+        if (sr.force_world.norm2() > 0.0) {
+            const Vec3 f = q.rotateInv(sr.force_world);
+            force_body += f;
+            torque_body += r.position_body.cross(f);
+        }
 
         // Reaction of the motor's shaft torque on the frame (yaw), about body z.
         torque_body += Vec3{0.0, 0.0, -static_cast<double>(r.spin) * m.shaftTorque()};
@@ -111,7 +160,7 @@ void Drone::step(const std::array<double, kMotorCount>& motor_cmd, double dt) {
         rotor_momentum_body += Vec3{0.0, 0.0, static_cast<double>(r.spin) * m.totalInertia() * m.omega()};
 
         // Advance the motor with the aero load of this step.
-        m.step(motor_cmd[idx], v_bus, pf.torque_nm, dt);
+        m.step(motor_cmd[idx], v_bus, load_torque, dt);
         bus_current += m.busCurrent();
     }
     last_total_thrust_ = total_thrust;

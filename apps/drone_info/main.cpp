@@ -45,7 +45,7 @@ int main(int argc, char** argv) {
         std::printf("  %s\n", n.c_str());
     }
     std::printf("  centre of mass %.1f mm above the frame plate\n", -mp.com_from_plate.z * 1000.0);
-    std::printf("\nStats (static air; simple duct gain until the duct model in M1.2)\n");
+    std::printf("\nStats (static air)\n");
     std::printf("  all-up mass        %.1f g\n", s.all_up_mass_kg * 1000.0);
     std::printf("  thrust-to-weight   %.2f : 1  (%.0f g per motor at full throttle, full pack)\n",
                 s.thrust_to_weight, s.max_thrust_per_motor_n / fpv::kGravity * 1000.0);

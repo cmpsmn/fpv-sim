@@ -281,6 +281,24 @@ ThrottleMap throttleMapFromCli(const std::vector<std::string>& lines) {
 
 // ---------------------------------------------------------------- mass properties
 
+namespace {
+
+/// Pack length, width and height in metres; estimated from the mass when not given.
+void batteryDims(const DroneSpec& s, double& l, double& w, double& h) {
+    l = s.battery.length_mm / 1000.0;
+    w = s.battery.width_mm / 1000.0;
+    h = s.battery.height_mm / 1000.0;
+    if (l <= 0.0 || w <= 0.0 || h <= 0.0) {
+        // Packs run about 2.1 g/cm^3; assume a typical 1.85 : 1 length-to-width footprint.
+        const double volume = s.battery.mass_g / 1000.0 / 2100.0;
+        w = std::cbrt(volume / (1.85 * 0.85));
+        l = 1.85 * w;
+        h = volume / (l * w);
+    }
+}
+
+}  // namespace
+
 MassProperties estimateMassProperties(const DroneSpec& s) {
     const double diag = s.frame.size_mm / 1000.0;
     const double a = diag / (2.0 * std::sqrt(2.0));  // motor x and y offset
@@ -322,16 +340,10 @@ MassProperties estimateMassProperties(const DroneSpec& s) {
 
     // Battery strapped on top, length along the roll axis.
     const double m_bat = s.battery.mass_g / 1000.0;
-    double l = s.battery.length_mm / 1000.0;
-    double w = s.battery.width_mm / 1000.0;
-    double h = s.battery.height_mm / 1000.0;
-    if (l <= 0.0 || w <= 0.0 || h <= 0.0) {
-        // Packs run about 2.1 g/cm^3; assume a typical 1.85 : 1 length-to-width footprint.
-        const double volume = m_bat / 2100.0;
-        w = std::cbrt(volume / (1.85 * 0.85));
-        l = 1.85 * w;
-        h = volume / (l * w);
-    }
+    double l = 0.0;
+    double w = 0.0;
+    double h = 0.0;
+    batteryDims(s, l, w, h);
     sum.add(m_bat, {0.0, 0.0, kAvionicsTopZ - 0.5 * h}, boxInertia(m_bat, l, w, h));
 
     MassProperties mp;
@@ -413,6 +425,8 @@ DroneParams buildDrone(const DroneSpec& s, std::vector<std::string>* notes) {
     const double prop_r = 0.5 * g.diameter_m;
     p.prop.inertia = p.prop.mass_kg * prop_r * prop_r / 4.0;
     p.prop.table = buildPropTable(g);
+    p.prop.solidity = g.blades * 0.5 * (g.chord_root + g.chord_tip) / kPi;  // chords are per tip radius
+    p.prop.lift_slope = AirfoilParams{}.lift_slope;
     p.prop.ct0 = p.prop.table.ctStatic();
     p.prop.cp0 = p.prop.table.cpStatic();
     p.prop.j_zero_thrust = p.prop.table.jZeroThrust();
@@ -420,7 +434,7 @@ DroneParams buildDrone(const DroneSpec& s, std::vector<std::string>* notes) {
     if (const auto* v = advanced(s, "prop_cp_scale", 1)) p.prop.cp_scale = (*v)[0];
     if (const auto* v = advanced(s, "prop_inertia", 1)) p.prop.inertia = (*v)[0];
     // Whoop ducts: about 15 % extra static thrust from lip suction with the usual 0.5 to
-    // 1 mm tip gap. Estimate until fitted; the full duct model is M1.2.
+    // 1 mm tip gap. Estimate until fitted. Edgewise duct effects are in the aero params.
     p.prop.duct_gain = s.frame.ducts != "none" ? 0.15 : 0.0;
     if (const auto* v = advanced(s, "duct_gain", 1)) p.prop.duct_gain = (*v)[0];
     note(fmt("prop: static CT %.4f", p.prop.ct0 * p.prop.ct_scale) + fmt(", CP %.4f", p.prop.cp0 * p.prop.cp_scale) +
@@ -443,15 +457,52 @@ DroneParams buildDrone(const DroneSpec& s, std::vector<std::string>* notes) {
     note(fmt("battery: %.1f mOhm per cell", p.battery.r_cell_ohm * 1000.0) +
          fmt(", %.1f mOhm wiring", p.battery.r_wiring_ohm * 1000.0));
 
-    // Drag scales with frame area; ducts add side area. Estimates until fitted.
-    const double area = (s.frame.size_mm / 93.9) * (s.frame.size_mm / 93.9);
-    const double side = s.frame.ducts != "none" ? 1.0 : 0.7;
-    p.aero.drag_linear = Vec3{0.004 * side, 0.004 * side, 0.006} * area;
-    p.aero.drag_quadratic = Vec3{0.0030 * side, 0.0030 * side, 0.0080} * area;
-    p.aero.rotor_drag_coeff = 2.0e-5 * (s.prop.diameter_mm / 55.88) * (s.prop.blades / 3.0);
+    // Body drag from the areas the airflow meets along each axis (Cd about 1, bluff
+    // bodies at these Reynolds numbers). The prop discs are not body area: their drag is
+    // in the prop table and the rotor aero. Estimates until fitted.
+    {
+        const bool ducted = s.frame.ducts != "none";
+        const double diag = s.frame.size_mm / 1000.0;
+        const double side_span = diag / std::sqrt(2.0);  // motor to motor along x or y
+        double bl = 0.0;
+        double bw = 0.0;
+        double bh = 0.0;
+        batteryDims(s, bl, bw, bh);
+        double ring_band = 0.0;  // duct rings seen edge-on (two rows overlap)
+        double ring_top = 0.0;   // duct lips seen from above
+        double frame_side = 0.0;
+        if (ducted) {
+            const double width = side_span + 2.0 * (prop_r + 0.002);
+            ring_band = width * 0.020;  // duct ring height
+            ring_top = 4.0 * 2.0 * kPi * (prop_r + 0.001) * 0.003;
+        } else {
+            frame_side = 2.0 * 0.014 * 0.012 + 0.004 * side_span;  // two motors and an arm
+        }
+        const double canopy = 0.02 * 0.02;
+        const double front = ring_band + frame_side + bw * bh + canopy;
+        const double lateral = ring_band + frame_side + bl * bh + 1.5 * canopy;
+        const double plate = 0.4 * diag;
+        const double top = bl * bw + 0.25 * plate * plate + ring_top;
+        const double q = 0.5 * kAirDensitySeaLevel;
+        p.aero.drag_quadratic = Vec3{q * 1.05 * front, q * 1.05 * lateral, q * 1.1 * top};
+        p.aero.drag_linear = {};
+
+        // Rotor aero: ducts turn the whole disc flow and add the lip moment.
+        p.aero.ducted = ducted;
+        p.aero.ram_drag_factor = ducted ? 1.0 : 0.5;
+        p.aero.lip_moment_coeff = ducted ? 0.3 : 0.1;
+        p.aero.rotor_drag_coeff = 2.0e-5 * (s.prop.diameter_mm / 55.88) * (s.prop.blades / 3.0);
+        note(fmt3("body drag areas: front %.1f, side %.1f, top %.1f cm^2", front * 1e4, lateral * 1e4, top * 1e4));
+    }
     if (const auto* v = advanced(s, "drag_linear", 3)) p.aero.drag_linear = {(*v)[0], (*v)[1], (*v)[2]};
     if (const auto* v = advanced(s, "drag_quadratic", 3)) p.aero.drag_quadratic = {(*v)[0], (*v)[1], (*v)[2]};
     if (const auto* v = advanced(s, "rotor_drag_coeff", 1)) p.aero.rotor_drag_coeff = (*v)[0];
+    if (const auto* v = advanced(s, "ram_drag_factor", 1)) p.aero.ram_drag_factor = (*v)[0];
+    if (const auto* v = advanced(s, "lip_moment_coeff", 1)) p.aero.lip_moment_coeff = (*v)[0];
+    if (const auto* v = advanced(s, "vrs_thrust_loss", 1)) p.aero.vrs_thrust_loss = (*v)[0];
+    if (const auto* v = advanced(s, "vrs_thrust_noise", 1)) p.aero.vrs_thrust_noise = (*v)[0];
+    if (const auto* v = advanced(s, "ceiling_effect_coeff", 1)) p.aero.ceiling_effect_coeff = (*v)[0];
+    if (const auto* v = advanced(s, "wall_effect_coeff", 1)) p.aero.wall_effect_coeff = (*v)[0];
 
     p.esc.active_braking = true;
     return p;

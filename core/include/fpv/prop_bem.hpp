@@ -10,8 +10,8 @@
 // Per annulus the induced velocity is solved so blade-element thrust equals momentum
 // thrust (with Prandtl tip and hub loss). Swirl is ignored, which is fine at the low
 // disc loadings of props this size. In descent (J < 0) the momentum relation is kept
-// in its |V + v_i| form; the vortex ring state that takes over in steeper descents is a
-// separate aero effect (M1.2).
+// in its |V + v_i| form down to J = -3 (the windmill-brake state of a steep dive at idle);
+// the vortex ring state in between is a separate aero effect (aero.hpp).
 
 #include <array>
 
@@ -40,8 +40,8 @@ struct AirfoilParams {
 
 /// C_T and C_P sampled on a uniform advance-ratio grid.
 struct PropTable {
-    static constexpr int kPoints = 37;
-    static constexpr double kJMin = -0.6;
+    static constexpr int kPoints = 85;
+    static constexpr double kJMin = -3.0;
     static constexpr double kJStep = 0.05;  ///< so the grid ends at J = 1.2
     std::array<double, kPoints> ct{};
     std::array<double, kPoints> cp{};

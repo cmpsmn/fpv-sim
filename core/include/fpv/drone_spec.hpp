@@ -84,6 +84,10 @@ inline const std::vector<std::string> kAdvancedKeys = {
     "drag_linear", "drag_quadratic",  // [x, y, z]
     "rotor_drag_coeff",
     "duct_gain",              // static thrust added by each duct, fraction of prop thrust
+    "ram_drag_factor",        // share of the disc flow's in-plane momentum removed (1 ducted)
+    "lip_moment_coeff",       // duct lip / flapping moment in edgewise flow
+    "vrs_thrust_loss", "vrs_thrust_noise",  // vortex ring state / propwash
+    "ceiling_effect_coeff", "wall_effect_coeff",
 };
 
 /// Parses drone.json text. On error returns nullopt and sets `error`.

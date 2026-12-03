@@ -1,5 +1,6 @@
 #include "fpv/sitl/runner.hpp"
 
+#include <algorithm>
 #include <chrono>
 
 namespace fpv::sitl {
@@ -38,6 +39,12 @@ void SimRunner::setRc(const RcChannels& rc) {
 
 void SimRunner::requestReset() { reset_ = true; }
 
+void SimRunner::setSurfaces(std::vector<AeroPlane> planes) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    surfaces_ = std::move(planes);
+    surfaces_dirty_ = true;
+}
+
 SimSnapshot SimRunner::snapshot() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return snap_;
@@ -59,6 +66,10 @@ void SimRunner::publish(RunnerPhase phase, const std::string& message) {
     snap_.on_ground = d.onGround();
     snap_.slips = session_.slips();
     snap_.lag_events = lag_events_;
+    snap_.propwash = 0.0;
+    for (int i = 0; i < kMotorCount; ++i) {
+        snap_.propwash = std::max(snap_.propwash, d.vortexRing(i));
+    }
 }
 
 void SimRunner::run() {
@@ -103,6 +114,10 @@ void SimRunner::run() {
         {
             std::lock_guard<std::mutex> lock(mutex_);
             rc = rc_;
+            if (surfaces_dirty_) {
+                session_.drone().environment().surfaces = surfaces_;
+                surfaces_dirty_ = false;
+            }
         }
         const double wall = std::chrono::duration<double>(Clock::now() - wall0).count();
         double target = sim0 + wall;

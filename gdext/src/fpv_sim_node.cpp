@@ -5,6 +5,7 @@
 
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
+#include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/quaternion.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <godot_cpp/variant/vector3.hpp>
@@ -20,6 +21,8 @@ namespace {
 Vector3 toGodot(const fpv::Vec3& v) {
     return {static_cast<real_t>(v.y), static_cast<real_t>(-v.z), static_cast<real_t>(-v.x)};
 }
+
+fpv::Vec3 fromGodot(const Vector3& v) { return {-v.z, v.x, -v.y}; }
 
 // The axis mapping is a proper rotation, so a quaternion maps by its vector part.
 Quaternion toGodot(const fpv::Quat& q) {
@@ -86,6 +89,23 @@ void FpvSim::reset_drone() {
     }
 }
 
+void FpvSim::set_aero_planes(const PackedVector3Array& points, const PackedVector3Array& normals) {
+    if (!runner_) {
+        return;
+    }
+    std::vector<fpv::AeroPlane> planes;
+    const int64_t n = std::min(points.size(), normals.size());
+    for (int64_t i = 0; i < n; ++i) {
+        const fpv::Vec3 nrm = fromGodot(normals[i]);
+        const double len = nrm.norm();
+        if (len < 1e-9) {
+            continue;
+        }
+        planes.push_back({fromGodot(points[i]), nrm / len});
+    }
+    runner_->setSurfaces(std::move(planes));
+}
+
 Dictionary FpvSim::get_snapshot() const {
     Dictionary d;
     if (!runner_) {
@@ -111,6 +131,7 @@ Dictionary FpvSim::get_snapshot() const {
     d["motors"] = motors;
     d["slips"] = static_cast<int64_t>(s.slips);
     d["lag_events"] = static_cast<int64_t>(s.lag_events);
+    d["propwash"] = s.propwash;
     return d;
 }
 
@@ -125,6 +146,7 @@ void FpvSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("stop"), &FpvSim::stop);
     ClassDB::bind_method(D_METHOD("set_channels", "channels"), &FpvSim::set_channels);
     ClassDB::bind_method(D_METHOD("reset_drone"), &FpvSim::reset_drone);
+    ClassDB::bind_method(D_METHOD("set_aero_planes", "points", "normals"), &FpvSim::set_aero_planes);
     ClassDB::bind_method(D_METHOD("get_snapshot"), &FpvSim::get_snapshot);
 }
 

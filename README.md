@@ -67,6 +67,17 @@ build/apps/fpv-drone-info drones/pavo20-pro-ii-4s/drone.json
 prints what was derived and the steady-state stats (thrust-to-weight, hover throttle
 through the drone's Betaflight throttle curve, hover current, flight time).
 
+## Aerodynamics
+
+`core/aero.hpp` adds what the axial prop table cannot see, per rotor and per step:
+translational lift and torque relief in edgewise flow, ram drag of the air turned
+through the disc (all of it for a duct), the duct lip moment that pitches a whoop up in
+forward flight, ground, ceiling and wall effect from surface planes (the Godot hall
+passes its ceiling and walls), and vortex ring state / propwash from a lagged per-rotor
+wake with independent thrust fluctuations. Body drag comes from the frontal, side and top
+areas. The HUD shows the propwash intensity. Coefficients marked as estimates in the code
+are fitted from blackbox logs in M1.6.
+
 ## How lockstep works
 
 `third_party/betaflight-patches/0001-sitl-lockstep.patch` (build flag `SIMULATOR_LOCKSTEP`)
