@@ -48,6 +48,7 @@ protected:
     static void _bind_methods();
 
 private:
+    godot::String drone_name_;
     std::unique_ptr<fpv::sitl::SimRunner> runner_;
 };
 

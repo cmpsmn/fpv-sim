@@ -9,7 +9,8 @@ inline constexpr uint16_t kPortPwmRaw = 9001;  // SITL -> Sim, ServoPacketRaw
 inline constexpr uint16_t kPortPwm = 9002;     // SITL -> Sim, ServoPacket
 inline constexpr uint16_t kPortState = 9003;   // Sim -> SITL, FdmPacket
 inline constexpr uint16_t kPortRc = 9004;      // Sim -> SITL, RcPacket
-inline constexpr uint16_t kPortUart1 = 5761;
+inline constexpr uint16_t kPortUart1 = 5761;  // CLI and MSP (Configurator)
+inline constexpr uint16_t kPortUart2 = 5762;  // MSP DisplayPort (OSD)
 
 // Sim -> SITL, UDP port 9003. 192 bytes (144 in stock SITL, which still accepts that).
 struct FdmPacket {

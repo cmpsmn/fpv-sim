@@ -273,10 +273,14 @@ bool CliSession::poll() {
 
 // ---------------------------------------------------------------- MspClient
 
-MspClient::~MspClient() {
+MspClient::~MspClient() { close(); }
+
+void MspClient::close() {
     if (fd_ >= 0) {
         ::close(fd_);
+        fd_ = -1;
     }
+    buf_.clear();
 }
 
 bool MspClient::connect(uint16_t port) {
@@ -308,7 +312,11 @@ void MspClient::poll() {
     uint8_t tmp[1024];
     while (true) {
         const ssize_t n = ::recv(fd_, tmp, sizeof(tmp), 0);
-        if (n <= 0) {
+        if (n == 0) {
+            close();  // SITL went away
+            break;
+        }
+        if (n < 0) {
             break;
         }
         feed(tmp, static_cast<std::size_t>(n));
@@ -336,6 +344,9 @@ void MspClient::feed(const uint8_t* data, std::size_t n) {
             check ^= buf_[i + 5 + k];
         }
         if (check == buf_[i + 5 + size] && buf_[i + 2] == '>') {
+            if (on_frame) {
+                on_frame(cmd, buf_.data() + i + 5, size);
+            }
             replies_[cmd] = std::vector<uint8_t>(buf_.begin() + static_cast<long>(i) + 5,
                                                  buf_.begin() + static_cast<long>(i) + 5 + size);
             i += 6 + size;

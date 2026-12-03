@@ -79,6 +79,10 @@ void SimRunner::publish(RunnerPhase phase, const std::string& message) {
     snap_.contacts = static_cast<int>(d.contacts().size());
     snap_.impacts = d.impacts();
     snap_.last_impact_speed = d.lastImpactSpeed();
+    if (session_.osd().draws() != snap_.osd_draws) {
+        snap_.osd_draws = session_.osd().draws();
+        snap_.osd = session_.osd().text();
+    }
 }
 
 void SimRunner::run() {

@@ -47,7 +47,14 @@ is saved in Godot's user folder (`rc_input.cfg`), Betaflight's EEPROM in `sitl/`
 AUX1 arms and AUX2 switches to angle mode; without AUX2 you fly acro. Connect Betaflight
 Configurator to TCP port 5761 to change rates or PIDs while the game runs.
 
-Keys: R reset the drone, C FPV or chase camera, F1 radio setup, Esc quit.
+Keys: R reset the drone (with a fresh pack), C FPV or chase camera, M next map (sports
+hall, living room, warehouse), H debug overlay, [ ] camera uptilt, - = camera FOV, L video
+latency (0 to 60 ms), F1 radio setup, Esc quit. Camera settings and the map are saved.
+
+The FPV view shows Betaflight's own OSD, as HD goggles would: SITL runs the real OSD and
+CMS code and sends them over MSP DisplayPort, so warnings (LOW BATTERY and friends),
+post-flight stats and the stick menus work, and the Configurator's OSD tab changes it.
+Each drone keeps its own Betaflight EEPROM, in `sitl/<drone>/` under Godot's user folder.
 
 The drone collides with everything solid in the hall: floor, ceiling, walls, gates and
 blocks. The HUD counts hits faster than 1 m/s and shows CONTACT while touching. There is
@@ -88,6 +95,9 @@ motor vibration lines at 1x and the blade-pass rate (scaled with rpm squared, ea
 with its own phase, so they beat like in a real log), broadband shake, and a frame
 resonance; readings clip at 2000 deg/s and 16 g. `vibration_scale` and
 `frame_resonance_hz` under `advanced` tune it until M1.6 fits it to logs.
+
+`0003-sitl-osd.patch` turns on the OSD and CMS in SITL; the sim routes them to UART2 (TCP
+5762) as MSP DisplayPort on a 53 x 20 HD canvas and draws the grid (`bridge/osd.hpp`).
 
 `0002-sitl-sensors.patch` gives SITL bidirectional DShot: the sim's motor RPM comes back
 as eRPM telemetry, so Betaflight's RPM filter runs as on the real quad. It also feeds the

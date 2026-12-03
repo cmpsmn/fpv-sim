@@ -13,3 +13,6 @@ Current patches:
   as eRPM telemetry, so the RPM filter works), and battery voltage and current from the
   sim through the ADC meter sources. Extends the FDM packet to 192 bytes; the old 144
   byte packet is still accepted.
+- `0003-sitl-osd.patch`: OSD, CMS and MSP DisplayPort in SITL (the target removed them).
+  CMS menus point `uint8_t` items at enum settings, which are one byte on flight
+  controllers but int-sized on the host; that warning is kept from failing the build.

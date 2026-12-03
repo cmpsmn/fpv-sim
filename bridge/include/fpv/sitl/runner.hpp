@@ -33,6 +33,8 @@ struct SimSnapshot {
     int contacts = 0;           ///< current overlaps with the map
     long impacts = 0;           ///< hits faster than 1 m/s since the last reset
     double last_impact_speed = 0.0;  ///< m/s
+    std::vector<std::string> osd;    ///< Betaflight OSD rows (UTF-8), empty until the first draw
+    long osd_draws = 0;
 };
 
 class SimRunner {
