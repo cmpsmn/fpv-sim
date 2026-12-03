@@ -45,8 +45,12 @@ scripts/run_game.sh --smoke    # headless checks: builder, quick tune, App link,
 On first start a short wizard maps your sticks (F1 runs it again). That is all the sim
 needs: without an arm switch it arms by itself once the throttle has been down for half a
 second (R disarms, and it arms again the same way). Switches are optional (F3): they go
-to Betaflight as plain AUX channels, like a receiver; the wizard asks for the switch on
-AUX1 (channel 5), AUX2 and so on, and Esc ends the list. Which switch arms or selects a
+to Betaflight as plain AUX channels, like a receiver; for each of AUX1 (channel 5), AUX2
+and so on the wizard asks for the switch's low, high and middle position (Space for a
+two-position switch), and Esc ends the list. It learns how the radio reports each
+position: an axis, a push button that toggles, or a combination of held buttons (the DJI
+RC3 reports each 3-position switch as two buttons), so Betaflight sees 1000, 1500 and
+2000 like on the real quad. Which switch arms or selects a
 mode is set in Betaflight (Modes tab, or the drone's `aux` lines); the Pavo20 preset has
 Simon's real modes (AUX2 arms, AUX1 low/middle/high is angle/horizon/acro, so without
 switches it flies angle). A drone without modes of its own arms on AUX1 and flies angle
@@ -58,18 +62,28 @@ the game runs switches to it (and disarms).
 
 The sim runs the real Betaflight firmware, so the Betaflight App sets it up like a real
 quad: receiver, modes, OSD layout, PIDs, rates, filters, motors, CLI. F2 (or A; on a MacBook
-F2 may need fn) opens it inside the game, also during the radio setup,, already connected (`app.betaflight.com/?connect=ws://127.0.0.1:5770`); the drone
-waits on the ground while it is open, and after "Save and reboot" the App reconnects.
+F2 may need fn) opens it inside the game, also during the radio setup, already connected
+(`http://127.0.0.1:5771/?connect=ws://127.0.0.1:5770`); your radio shows in the
+Receiver and Modes tabs, Betaflight doesn't arm while the App is connected (the drone
+waits on the ground), and after "Save and reboot" the App reconnects.
+
+Browsers don't let a public https page such as app.betaflight.com open a plain `ws://`
+connection to your own computer (Chrome's Local Network Access, and WebKit), so the App
+fails with "Connection failed" there. The game therefore serves the App itself from
+`http://127.0.0.1:5771`: it passes app.betaflight.com's files through unchanged and keeps
+a copy in `betaflight-app/` under Godot's user folder, so after the first load the App
+also opens offline.
+
 Showing it inside the game window needs the Godot WRY add-on (native web view, MIT,
 github.com/doceazedo/godot_wry): extract its release zip so that
 `game/addons/godot_wry/WRY.gdextension` exists (it is not in the repository). Without it,
-F2 opens the App in the system browser, connected the same way.
+F2 opens the same local address in the system browser.
 
 Connecting by hand, with the game running:
 
-- Browser (app.betaflight.com, Chrome): in Options turn on "Enable manual connection
-  mode", pick "Manual connection" in the port list, enter `ws://127.0.0.1:5770` and
-  Connect. The game bridges that WebSocket to the flight controller's UART1.
+- Browser: open `http://127.0.0.1:5771`, or in its Options turn on
+  "Enable manual connection mode", pick "Manual connection", enter `ws://127.0.0.1:5770`
+  and Connect. The game bridges that WebSocket to the flight controller's UART1.
 - Desktop App: connect to `tcp://127.0.0.1:5761` the same way.
 
 "Save and reboot" reboots the simulated flight controller in place; the App reconnects.
