@@ -30,6 +30,7 @@ add_library(fpvcore STATIC
     src/battery.cpp
     src/powertrain.cpp
     src/prop_bem.cpp
+    src/aero.cpp
     src/drone.cpp
     src/drone_spec.cpp
     src/presets.cpp

@@ -64,6 +64,9 @@ func _ready() -> void:
 	var workdir := OS.get_user_data_dir().path_join("sitl")
 	if not sim.start(sitl, workdir):
 		banner.text = "Betaflight SITL not found at\n%s\nRun scripts/build_sitl.sh first." % sitl
+	else:
+		var planes := World.aero_planes()
+		sim.set_aero_planes(planes[0], planes[1])
 
 
 	# FPV_SCREENSHOT=/path/prefix: save FPV and chase views once flying, then quit (for CI/docs).
@@ -151,7 +154,7 @@ func _update_hud(s: Dictionary) -> void:
 	var ch := rc.channels()
 	var pos: Vector3 = s.position
 	var vel: Vector3 = s.velocity
-	hud.text = "%s  %s  %s\nthrottle %3d%%   alt %.2f m   speed %4.1f km/h\nbattery %.2f V  %4.1f A  %3.0f mAh\nsim %.1f s   slips %d   lag %d\n%s\nR reset   C camera   F1 radio setup   Esc quit" % [
+	hud.text = "%s  %s  %s\nthrottle %3d%%   alt %.2f m   speed %4.1f km/h\nbattery %.2f V  %4.1f A  %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%\n%s\nR reset   C camera   F1 radio setup   Esc quit" % [
 		"ARMED" if s.armed else "disarmed",
 		"ANGLE" if ch[5] > 1500 else "ACRO",
 		rc.device_name,
@@ -159,6 +162,6 @@ func _update_hud(s: Dictionary) -> void:
 		pos.y,
 		vel.length() * 3.6,
 		s.battery_v, s.battery_a, s.used_mah,
-		s.time, s.slips, s.lag_events,
+		s.time, s.slips, s.lag_events, int(s.get("propwash", 0.0) * 100.0),
 		"motors %.2f %.2f %.2f %.2f" % [s.motors[0], s.motors[1], s.motors[2], s.motors[3]],
 	]

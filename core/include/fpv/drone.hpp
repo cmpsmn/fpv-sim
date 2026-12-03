@@ -2,14 +2,18 @@
 
 // Rigid-body quadcopter built from the battery, ESC, motor and prop models.
 //
-// Phase 0 scope: 6-DOF body, full electrical chain, advance-ratio prop model, rotor
-// H-force drag, body drag, ground effect and a spring-damper floor contact. Ducts, VRS
-// and propwash, ceiling and wall effects, sensor noise and Jolt collisions follow in
-// Phase 1 (M1.2, M1.3).
+// 6-DOF body, full electrical chain, blade-element prop table, the rotor and body
+// aerodynamics of aero.hpp (edgewise flow, ram drag, duct lip moment, ground, ceiling
+// and wall effect, vortex ring state and propwash) and a spring-damper floor contact.
+// Sensor noise and Jolt collisions follow in M1.3.
 
 #include <array>
 #include <string>
 
+#include <random>
+#include <vector>
+
+#include "fpv/aero.hpp"
 #include "fpv/battery.hpp"
 #include "fpv/math.hpp"
 #include "fpv/powertrain.hpp"
@@ -22,17 +26,6 @@ inline constexpr int kMotorCount = 4;
 struct RotorLayout {
     Vec3 position_body;  ///< m, FRD, relative to the centre of mass
     int spin = 1;        ///< +1 = clockwise seen from above (rotation about +z down), -1 = CCW
-};
-
-struct AeroParams {
-    /// Body drag per axis (FRD): F = -(lin * v + quad * |v| * v), component-wise.
-    Vec3 drag_linear{0.004, 0.004, 0.006};      ///< N per (m/s)
-    Vec3 drag_quadratic{0.0025, 0.0025, 0.0070};  ///< N per (m/s)^2, = 0.5 rho Cd A
-    /// Rotor H-force (blade drag in edgewise flow): F = -k * n * v_inplane, per rotor.
-    double rotor_drag_coeff = 2.0e-5;  ///< N per (rev/s * m/s)
-    /// Ground effect on/off; uses the Cheeseman-Bennett form per rotor.
-    bool ground_effect = true;
-    double ground_effect_max_gain = 1.35;
 };
 
 struct ContactParams {
@@ -86,6 +79,8 @@ struct Environment {
     double air_density = kAirDensitySeaLevel;
     double floor_z = 0.0;   ///< world z of the floor (NED, so the floor is at z = 0)
     Vec3 wind_world;        ///< m/s
+    /// Walls and ceilings for the aero surface effects (the floor is always included).
+    std::vector<AeroPlane> surfaces;
 };
 
 class Drone {
@@ -107,12 +102,20 @@ public:
     [[nodiscard]] double time() const { return t_; }
     [[nodiscard]] double totalThrust() const { return last_total_thrust_; }
     [[nodiscard]] bool onGround() const { return on_ground_; }
+    /// Vortex ring / propwash intensity 0..1 of rotor `i` in the last step.
+    [[nodiscard]] double vortexRing(int i) const { return wakes_[static_cast<std::size_t>(i)].intensity(); }
+    /// Thrust of rotor `i` in the last step, N.
+    [[nodiscard]] double rotorThrust(int i) const { return rotor_thrust_[static_cast<std::size_t>(i)]; }
 
 private:
     DroneParams p_;
     Environment env_;
     Battery battery_;
     std::array<MotorEsc, kMotorCount> motors_;
+    std::array<RotorWake, kMotorCount> wakes_{};
+    std::array<double, kMotorCount> rotor_thrust_{};
+    std::vector<AeroPlane> planes_;
+    std::mt19937 rng_;
     RigidState s_;
     SensorReadings sensors_;
     double mass_;

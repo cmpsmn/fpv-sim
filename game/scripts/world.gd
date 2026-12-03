@@ -39,6 +39,18 @@ static func _box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> 
 	return mi
 
 
+## Inner faces of the ceiling and walls for the simulator's aero surface effects
+## (ceiling and wall effect; the floor is built in). Returns [points, normals].
+static func aero_planes() -> Array:
+	var hx := ROOM.x / 2.0 - 0.05
+	var hz := ROOM.z / 2.0 - 0.05
+	var points := PackedVector3Array([
+		Vector3(0, ROOM.y, 0), Vector3(0, 0, -hz), Vector3(0, 0, hz), Vector3(-hx, 0, 0), Vector3(hx, 0, 0)])
+	var normals := PackedVector3Array([
+		Vector3.DOWN, Vector3.BACK, Vector3.FORWARD, Vector3.RIGHT, Vector3.LEFT])
+	return [points, normals]
+
+
 static func build(parent: Node3D) -> void:
 	var floor_mat := _material(_checker(Color(0.55, 0.55, 0.58), Color(0.42, 0.42, 0.45)), 8.0)
 	var wall_mat := _material(_checker(Color(0.75, 0.73, 0.68), Color(0.68, 0.66, 0.61), 4), 4.0)

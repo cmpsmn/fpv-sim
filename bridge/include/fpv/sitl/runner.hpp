@@ -28,6 +28,7 @@ struct SimSnapshot {
     bool on_ground = true;
     long slips = 0;
     long lag_events = 0;  ///< times the host fell behind real time and sim time was dropped
+    double propwash = 0.0;  ///< strongest vortex ring / propwash intensity of the rotors, 0..1
 };
 
 class SimRunner {
@@ -48,6 +49,9 @@ public:
     /// Puts the drone back on the floor at the origin with a full battery.
     void requestReset();
 
+    /// Walls and ceilings for the aero surface effects (world NED; the floor is implicit).
+    void setSurfaces(std::vector<AeroPlane> planes);
+
     [[nodiscard]] SimSnapshot snapshot() const;
 
     /// Sim time fast-forwarded after boot so Betaflight's arming grace time has passed
@@ -66,6 +70,8 @@ private:
 
     mutable std::mutex mutex_;
     RcChannels rc_ = neutralRc();
+    std::vector<AeroPlane> surfaces_;
+    bool surfaces_dirty_ = false;
     SimSnapshot snap_;
     long lag_events_ = 0;
 };

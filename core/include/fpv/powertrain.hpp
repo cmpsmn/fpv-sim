@@ -15,7 +15,9 @@
 //   T = C_T(J) * rho * n^2 * D^4,  Q = C_P(J) / (2 pi) * rho * n^2 * D^5,  J = V_axial / (n D)
 // C_T and C_P fall with advance ratio, so thrust drops in a fast climb and rises when
 // descending into clean air. They come from a blade-element table (prop_bem.hpp), or
-// from a linear fallback. Vortex ring state is handled in the aero model.
+// from a linear fallback. Below the table (a fast descent at low rpm, or a stopped prop)
+// the coefficients grow with J^2, so the disc drags like a plate: thrust goes with V^2
+// whatever the rpm. Edgewise flow, vortex ring state and nearby surfaces are in aero.hpp.
 
 #include "fpv/math.hpp"
 #include "fpv/prop_bem.hpp"
@@ -53,9 +55,13 @@ struct PropParams {
     double cp_scale = 1.0;
     /// Static thrust added by a duct around the prop, as a fraction of the prop's own
     /// thrust (lip suction). It fades out linearly by J = duct_gain_fade_j, where the
-    /// duct turns into drag. Power is unchanged. The full duct model comes with M1.2.
+    /// duct turns into drag. Power is unchanged. The duct's edgewise effects (ram drag,
+    /// lip moment, wake) are in aero.hpp.
     double duct_gain = 0.0;
     double duct_gain_fade_j = 0.5;
+    /// Blade area / disc area and section lift slope, for the edgewise-flow model.
+    double solidity = 0.16;
+    double lift_slope = 5.2;
 };
 
 struct PropForces {
