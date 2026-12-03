@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "fpv/analysis.hpp"
 #include "fpv/collision.hpp"
@@ -84,6 +85,10 @@ int main(int argc, char** argv) {
     if (!session.start(error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
+    }
+    // FPV_SOC=0.1: start on a nearly flat pack (to see sag and the OSD battery warning).
+    if (const char* soc = std::getenv("FPV_SOC")) {
+        session.drone().reset(session.drone().state(), std::atof(soc));
     }
     const Drone& drone = session.drone();
     const sitl::MotorOutputs& motors = session.motors();
@@ -185,6 +190,9 @@ int main(int argc, char** argv) {
             rpm_err = std::max(rpm_err, std::fabs(fw_motors.rpm[static_cast<std::size_t>(m)] - model) / std::max(model, 1.0));
         }
     }
+    // Betaflight's OSD as it would show in the goggles.
+    const long osd_draws = session.osd().draws();
+    const std::vector<std::string> osd_text = session.osd().text();
     session.stop();
     const double t = session.time();
     const long steps = session.steps();
@@ -208,10 +216,18 @@ int main(int argc, char** argv) {
     } else {
         std::printf("firmware telemetry: no MSP reply\n");
     }
+    bool osd_ok = false;
+    std::printf("OSD (%ld draws):\n", osd_draws);
+    for (const std::string& row : osd_text) {
+        if (row.find_first_not_of(' ') != std::string::npos) {
+            osd_ok = osd_draws > 0;
+            std::printf("  |%s|\n", row.c_str());
+        }
+    }
     const bool rpm_ok = fw_ok && rpm_err < 0.03;
     const bool battery_ok = fw_ok && std::fabs(fw_battery.voltage - drone.sensors().battery_v) < 0.3 &&
                             std::fabs(fw_battery.current - drone.sensors().battery_a) < 1.0;
-    const bool pass = slips == 0 && armed_seen && max_alt_err < 0.25 && max_tilt < 10.0 && rpm_ok && battery_ok;
+    const bool pass = slips == 0 && armed_seen && max_alt_err < 0.25 && max_tilt < 10.0 && rpm_ok && battery_ok && osd_ok;
     std::printf("%s\n", pass ? "PASS" : "FAIL");
     return pass ? 0 : 1;
 }

@@ -1,34 +1,60 @@
 extends Node3D
-## Phase 0 front end: fly the box drone with a USB radio through Betaflight SITL.
+## Front end: fly the drone with a USB radio through Betaflight SITL, with Betaflight's own
+## OSD over the FPV view.
 ##
-## Keys: R reset drone, C switch camera, F1 radio setup, Esc quit.
+## Keys: R reset (fresh battery), C FPV or chase camera, M next map, H debug overlay,
+## [ ] camera uptilt, - = camera FOV, L video latency, F1 radio setup, Esc quit.
 
-const FPV_UPTILT_DEG := 20.0
-const FPV_FOV_DEG := 118.0  # horizontal
+const SETTINGS_PATH := "user://settings.cfg"
+const LATENCIES_MS := [0, 20, 28, 40, 60]
 
 var sim: FpvSim
 var rc := RcInput.new()
+var settings := ConfigFile.new()
+var map_name := "hall"
+var map_root: Node3D
 var drone: Node3D
 var fpv_cam: Camera3D
 var chase_cam: Camera3D
+var osd: OsdOverlay
 var hud: Label
 var banner: Label
+var toast: Label
+var toast_until := 0.0
+var show_debug := true
 var wizard_error := ""
+
+# Camera settings (saved).
+var uptilt_deg := 25.0
+var fov_deg := 120.0  # horizontal
+var latency_ms := 28
+
+# Snapshots kept for the video latency: [sim time, position, quaternion, osd rows].
+var history: Array = []
 
 
 func _ready() -> void:
-	World.build(self)
+	settings.load(SETTINGS_PATH)
+	map_name = settings.get_value("game", "map", "hall")
+	if not map_name in World.MAPS:
+		map_name = "hall"
+	uptilt_deg = settings.get_value("camera", "uptilt_deg", uptilt_deg)
+	fov_deg = settings.get_value("camera", "fov_deg", fov_deg)
+	latency_ms = settings.get_value("camera", "latency_ms", latency_ms)
+	show_debug = settings.get_value("game", "debug_overlay", show_debug)
+	var env_map := OS.get_environment("FPV_MAP")
+	if env_map in World.MAPS:
+		map_name = env_map
+
 	drone = World.build_drone()
 	add_child(drone)
-
 	fpv_cam = Camera3D.new()
 	fpv_cam.keep_aspect = Camera3D.KEEP_WIDTH
-	fpv_cam.fov = FPV_FOV_DEG
 	fpv_cam.near = 0.01
 	fpv_cam.cull_mask = 1  # not the drone's own body (layer 2)
 	fpv_cam.position = Vector3(0, 0.008, -0.025)
-	fpv_cam.rotation_degrees.x = FPV_UPTILT_DEG
 	drone.add_child(fpv_cam)
+	_apply_camera()
 
 	chase_cam = Camera3D.new()
 	chase_cam.fov = 70.0
@@ -38,18 +64,14 @@ func _ready() -> void:
 
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	hud = Label.new()
+	osd = OsdOverlay.new()
+	layer.add_child(osd)
+	hud = _label(layer, 14, 4)
 	hud.position = Vector2(12, 8)
-	hud.add_theme_color_override("font_outline_color", Color.BLACK)
-	hud.add_theme_constant_override("outline_size", 4)
-	layer.add_child(hud)
-	banner = Label.new()
-	banner.set_anchors_preset(Control.PRESET_CENTER)
+	banner = _label(layer, 22, 6)
 	banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	banner.add_theme_font_size_override("font_size", 22)
-	banner.add_theme_color_override("font_outline_color", Color.BLACK)
-	banner.add_theme_constant_override("outline_size", 6)
-	layer.add_child(banner)
+	toast = _label(layer, 20, 5)
+	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	Input.joy_connection_changed.connect(func(_d, _c): rc.pick_device())
 	rc.pick_device()
@@ -61,15 +83,11 @@ func _ready() -> void:
 	var sitl := OS.get_environment("FPV_SITL")
 	if sitl.is_empty():
 		sitl = ProjectSettings.globalize_path("res://").path_join("../build/sitl/betaflight_SITL").simplify_path()
+	# Each drone gets its own folder (and Betaflight EEPROM) under this one.
 	var workdir := OS.get_user_data_dir().path_join("sitl")
 	if not sim.start(sitl, workdir):
 		banner.text = "Betaflight SITL not found at\n%s\nRun scripts/build_sitl.sh first." % sitl
-	else:
-		var planes := World.aero_planes()
-		sim.set_aero_planes(planes[0], planes[1])
-		var boxes := World.collision_boxes()
-		sim.set_collision_boxes(boxes[0], boxes[1], boxes[2])
-
+	_load_map(map_name)
 
 	# FPV_SCREENSHOT=/path/prefix: save FPV and chase views once flying, then quit (for CI/docs).
 	var shot := OS.get_environment("FPV_SCREENSHOT")
@@ -77,10 +95,54 @@ func _ready() -> void:
 		_screenshots(shot)
 
 
+func _label(parent: Node, font_size: int, outline: int) -> Label:
+	var l := Label.new()
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_color_override("font_outline_color", Color.BLACK)
+	l.add_theme_constant_override("outline_size", outline)
+	parent.add_child(l)
+	return l
+
+
+func _load_map(new_map: String) -> void:
+	map_name = new_map
+	if map_root:
+		map_root.queue_free()
+	map_root = Node3D.new()
+	map_root.name = "Map"
+	add_child(map_root)
+	var map := World.get_map(map_name)
+	World.build(map_root, map)
+	var planes := World.aero_planes(map)
+	sim.set_aero_planes(planes[0], planes[1])
+	var boxes := World.collision_boxes(map)
+	sim.set_collision_boxes(boxes[0], boxes[1], boxes[2])
+	sim.reset_drone()
+	rc.clear_toggles()
+	history.clear()
+	settings.set_value("game", "map", map_name)
+	settings.save(SETTINGS_PATH)
+	_toast(World.title(map_name))
+
+
+func _apply_camera() -> void:
+	fpv_cam.fov = fov_deg
+	fpv_cam.rotation_degrees.x = uptilt_deg
+	settings.set_value("camera", "uptilt_deg", uptilt_deg)
+	settings.set_value("camera", "fov_deg", fov_deg)
+	settings.set_value("camera", "latency_ms", latency_ms)
+	settings.save(SETTINGS_PATH)
+
+
+func _toast(text: String) -> void:
+	toast.text = text
+	toast_until = Time.get_ticks_msec() / 1000.0 + 1.5
+
+
 func _screenshots(prefix: String) -> void:
 	while sim.get_snapshot().get("phase", "") != "running":
 		await get_tree().create_timer(0.2).timeout
-	await get_tree().create_timer(1.0).timeout
+	await get_tree().create_timer(1.5).timeout
 	get_viewport().get_texture().get_image().save_png(prefix + "-fpv.png")
 	chase_cam.current = true
 	for i in 30:
@@ -90,9 +152,12 @@ func _screenshots(prefix: String) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not (event is InputEventKey and event.pressed and not event.echo):
+	if not (event is InputEventKey and event.pressed):
 		return
-	match event.keycode:
+	var key: int = event.keycode
+	if event.echo and not key in [KEY_BRACKETLEFT, KEY_BRACKETRIGHT, KEY_MINUS, KEY_EQUAL]:
+		return
+	match key:
 		KEY_ENTER, KEY_KP_ENTER:
 			if rc.wizard_active():
 				wizard_error = rc.wizard_confirm()
@@ -106,9 +171,30 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_R:
 			sim.reset_drone()
 			rc.clear_toggles()
+			history.clear()
 		KEY_C:
 			chase_cam.current = fpv_cam.current
 			fpv_cam.current = not chase_cam.current
+		KEY_M:
+			var i := World.MAPS.find(map_name)
+			_load_map(World.MAPS[(i + 1) % World.MAPS.size()])
+		KEY_H:
+			show_debug = not show_debug
+			settings.set_value("game", "debug_overlay", show_debug)
+			settings.save(SETTINGS_PATH)
+		KEY_BRACKETLEFT, KEY_BRACKETRIGHT:
+			uptilt_deg = clampf(uptilt_deg + (5.0 if key == KEY_BRACKETRIGHT else -5.0), 0.0, 60.0)
+			_apply_camera()
+			_toast("Camera uptilt %d°" % int(uptilt_deg))
+		KEY_MINUS, KEY_EQUAL:
+			fov_deg = clampf(fov_deg + (5.0 if key == KEY_EQUAL else -5.0), 70.0, 150.0)
+			_apply_camera()
+			_toast("Camera FOV %d° (horizontal)" % int(fov_deg))
+		KEY_L:
+			var i := LATENCIES_MS.find(latency_ms)
+			latency_ms = LATENCIES_MS[(i + 1) % LATENCIES_MS.size()]
+			_apply_camera()
+			_toast("Video latency %d ms" % latency_ms)
 
 
 func _process(_delta: float) -> void:
@@ -120,10 +206,26 @@ func _process(_delta: float) -> void:
 
 	var s: Dictionary = sim.get_snapshot()
 	if s.has("position"):
-		drone.position = s.position
-		drone.quaternion = s.quaternion
+		var frame := _delayed(s)
+		drone.position = frame[1]
+		drone.quaternion = frame[2]
+		osd.set_rows(frame[3])
+	osd.visible = fpv_cam.current
 	_update_chase_cam()
 	_update_hud(s)
+
+
+## The pose and OSD the goggles show now: the newest snapshot at least `latency_ms` old.
+func _delayed(s: Dictionary) -> Array:
+	var t: float = s.time
+	if history.is_empty() or t > history[-1][0]:
+		history.append([t, s.position, s.quaternion, s.get("osd", PackedStringArray())])
+	elif t < history[-1][0]:
+		history = [[t, s.position, s.quaternion, s.get("osd", PackedStringArray())]]  # reset
+	var shown_until := t - latency_ms / 1000.0
+	while history.size() > 1 and history[1][0] <= shown_until:
+		history.pop_front()
+	return history[0]
 
 
 func _update_chase_cam() -> void:
@@ -137,6 +239,7 @@ func _update_chase_cam() -> void:
 
 
 func _update_hud(s: Dictionary) -> void:
+	var view := get_viewport().get_visible_rect().size
 	var phase: String = s.get("phase", "stopped")
 	if rc.wizard_active():
 		banner.text = rc.wizard_text() + ("\n\n" + wizard_error if wizard_error != "" else "")
@@ -148,23 +251,26 @@ func _update_hud(s: Dictionary) -> void:
 		banner.text = "Starting Betaflight (%s)..." % phase
 	else:
 		banner.text = ""
-	banner.position = get_viewport().get_visible_rect().size / 2.0 - banner.size / 2.0
+	banner.position = view / 2.0 - banner.size / 2.0
+	toast.visible = Time.get_ticks_msec() / 1000.0 < toast_until
+	toast.position = Vector2(view.x / 2.0 - toast.size.x / 2.0, view.y * 0.22)
 
+	hud.visible = show_debug or not s.has("position")
 	if not s.has("position"):
 		hud.text = "fpv-sim  |  %s" % phase
 		return
 	var ch := rc.channels()
 	var pos: Vector3 = s.position
 	var vel: Vector3 = s.velocity
-	hud.text = "%s  %s  %s\nthrottle %3d%%   alt %.2f m   speed %4.1f km/h\nbattery %.2f V  %4.1f A  %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%\n%s   hits %d (last %.1f m/s)%s\nR reset   C camera   F1 radio setup   Esc quit" % [
+	hud.text = "%s  %s  %s  %s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  H hide  [ ] tilt  - = FOV  L latency  F1 radio  Esc quit" % [
 		"ARMED" if s.armed else "disarmed",
 		"ANGLE" if ch[5] > 1500 else "ACRO",
+		World.title(map_name),
 		rc.device_name,
-		int((ch[2] - 1000) / 10),
 		pos.y,
 		vel.length() * 3.6,
 		s.battery_v, s.battery_a, s.used_mah,
 		s.time, s.slips, s.lag_events, int(s.get("propwash", 0.0) * 100.0),
-		"motors %.2f %.2f %.2f %.2f" % [s.motors[0], s.motors[1], s.motors[2], s.motors[3]],
 		s.get("impacts", 0), s.get("last_impact_speed", 0.0), "   CONTACT" if s.get("contacts", 0) > 0 else "",
+		int(uptilt_deg), int(fov_deg), latency_ms,
 	]

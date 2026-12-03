@@ -13,6 +13,7 @@
 
 #include "fpv/drone.hpp"
 #include "fpv/sitl/link.hpp"
+#include "fpv/sitl/osd.hpp"
 
 namespace fpv::sitl {
 
@@ -22,7 +23,8 @@ using RcChannels = std::array<uint16_t, 16>;
 /// Sticks centred, throttle and every AUX switch low.
 RcChannels neutralRc();
 
-/// CLI setup fpv-sim needs: ARM on AUX1, ANGLE on AUX2.
+/// CLI setup fpv-sim needs: ARM on AUX1, ANGLE on AUX2, telemetry from the sim, and the
+/// OSD over MSP DisplayPort on UART2.
 std::vector<std::string> defaultSetupCommands();
 
 class LockstepSession {
@@ -61,8 +63,9 @@ public:
     [[nodiscard]] const std::filesystem::path& workdir() const { return workdir_; }
     /// CLI output of the last configuration run (empty if it was skipped).
     [[nodiscard]] const std::string& cliTranscript() const { return cli_transcript_; }
+    /// Betaflight's OSD as last drawn (connects to UART2 once SITL runs).
+    [[nodiscard]] const OsdScreen& osd() const { return osd_; }
 
-    /// The drone resting on its contact points at the origin.
     /// Level at the origin with the lowest point of the drone on the floor (z = 0).
     [[nodiscard]] RigidState restingAtOrigin() const;
 
@@ -79,6 +82,8 @@ private:
     long steps_ = 0;
     long slips_ = 0;
     std::string cli_transcript_;
+    MspClient osd_link_;
+    OsdScreen osd_;
 };
 
 }  // namespace fpv::sitl

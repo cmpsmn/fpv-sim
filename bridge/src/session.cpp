@@ -35,7 +35,7 @@ RcChannels neutralRc() {
 }
 
 std::vector<std::string> defaultSetupCommands() {
-    return {
+    std::vector<std::string> cmds{
         "aux 0 0 0 1700 2100 0 0",  // ARM on AUX1
         "aux 1 1 1 1700 2100 0 0",  // ANGLE on AUX2
         // Battery voltage, current and motor RPM come from the simulator (patched SITL).
@@ -44,6 +44,9 @@ std::vector<std::string> defaultSetupCommands() {
         "set motor_pwm_protocol = DSHOT300",
         "set dshot_bidir = ON",
     };
+    const std::vector<std::string> osd = osdSetupCommands();
+    cmds.insert(cmds.end(), osd.begin(), osd.end());
+    return cmds;
 }
 
 RigidState LockstepSession::restingAtOrigin() const {
@@ -54,6 +57,11 @@ RigidState LockstepSession::restingAtOrigin() const {
 
 LockstepSession::LockstepSession(const DroneParams& params, std::string sitl_bin, std::filesystem::path workdir)
     : sitl_bin_(std::move(sitl_bin)), workdir_(std::move(workdir)), drone_(params, 1.0) {
+    osd_link_.on_frame = [this](uint8_t cmd, const uint8_t* p, std::size_t n) {
+        if (cmd == OsdScreen::kMspDisplayPort) {
+            osd_.apply(p, n);
+        }
+    };
     drone_.reset(restingAtOrigin(), 1.0);
 }
 
@@ -64,6 +72,8 @@ bool LockstepSession::boot(std::string& error) {
     t_ = 0.0;
     steps_ = 0;
     slips_ = 0;
+    osd_link_.close();
+    osd_ = OsdScreen();
     if (!proc_->start(sitl_bin_, workdir_.string(), (workdir_ / "sitl.log").string())) {
         error = "failed to start SITL: " + sitl_bin_;
         return false;
@@ -131,6 +141,13 @@ bool LockstepSession::step(const RcChannels& rc, int timeout_ms) {
     }
     drone_.step(motors_.cmd, kDt);
     ++steps_;
+    // OSD at 500 Hz; (re)connect every 0.25 s until UART2 accepts.
+    if (steps_ % kRcDivider == 0) {
+        if (!osd_link_.connected() && steps_ % 2000 == 0) {
+            osd_link_.connect(kPortUart2);
+        }
+        osd_link_.poll();
+    }
     return ok;
 }
 

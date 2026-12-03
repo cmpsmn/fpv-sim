@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -125,7 +126,11 @@ public:
     MspClient& operator=(const MspClient&) = delete;
 
     bool connect(uint16_t port);
+    void close();
     [[nodiscard]] bool connected() const { return fd_ >= 0; }
+    /// Called for every complete frame from the firmware (replies and pushed messages
+    /// such as MSP_DISPLAYPORT), in order.
+    std::function<void(uint8_t cmd, const uint8_t* payload, std::size_t size)> on_frame;
     /// Sends a request without payload.
     void request(uint8_t cmd);
     /// Reads what has arrived; complete replies are kept by command (latest wins).

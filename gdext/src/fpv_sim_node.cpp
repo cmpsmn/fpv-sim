@@ -1,12 +1,14 @@
 #include "fpv_sim_node.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
+#include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/packed_vector3_array.hpp>
 #include <godot_cpp/variant/quaternion.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
@@ -20,6 +22,22 @@ using namespace godot;
 namespace fpv::gd {
 
 namespace {
+
+/// Folder name for a drone: lower case letters and digits, other runs become '-'.
+std::string droneFolder(const std::string& name) {
+    std::string out;
+    for (const char c : name) {
+        if (std::isalnum(static_cast<unsigned char>(c))) {
+            out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+        } else if (!out.empty() && out.back() != '-') {
+            out.push_back('-');
+        }
+    }
+    while (!out.empty() && out.back() == '-') {
+        out.pop_back();
+    }
+    return out.empty() ? "drone" : out;
+}
 
 Vector3 toGodot(const fpv::Vec3& v) {
     return {static_cast<real_t>(v.y), static_cast<real_t>(-v.z), static_cast<real_t>(-v.x)};
@@ -61,8 +79,16 @@ bool FpvSim::start(const String& sitl_path, const String& workdir) {
         return false;
     }
     const fpv::DroneSpec spec = fpv::pavo20ProII4SSpec();
-    runner_ = std::make_unique<fpv::sitl::SimRunner>(fpv::buildDrone(spec), spec.betaflight_cli, bin.string(),
-                                                     std::filesystem::path(workdir.utf8().get_data()));
+    // Each drone keeps its own Betaflight EEPROM, like its own flight controller.
+    const std::filesystem::path base(workdir.utf8().get_data());
+    const std::filesystem::path dir = base / droneFolder(spec.name);
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    if (std::filesystem::exists(base / "eeprom.bin") && !std::filesystem::exists(dir / "eeprom.bin")) {
+        std::filesystem::rename(base / "eeprom.bin", dir / "eeprom.bin", ec);  // from the single-drone layout
+    }
+    drone_name_ = String::utf8(spec.name.c_str());
+    runner_ = std::make_unique<fpv::sitl::SimRunner>(fpv::buildDrone(spec), spec.betaflight_cli, bin.string(), dir);
     runner_->start();
     return true;
 }
@@ -138,6 +164,7 @@ Dictionary FpvSim::get_snapshot() const {
     }
     const fpv::sitl::SimSnapshot s = runner_->snapshot();
     d["phase"] = phaseName(s.phase);
+    d["drone"] = drone_name_;
     d["message"] = String(s.message.c_str());
     d["time"] = s.sim_time;
     d["position"] = toGodot(s.state.position);
@@ -159,6 +186,12 @@ Dictionary FpvSim::get_snapshot() const {
     d["contacts"] = s.contacts;
     d["impacts"] = static_cast<int64_t>(s.impacts);
     d["last_impact_speed"] = s.last_impact_speed;
+    PackedStringArray osd;
+    for (const std::string& row : s.osd) {
+        osd.push_back(String::utf8(row.c_str()));
+    }
+    d["osd"] = osd;
+    d["osd_draws"] = static_cast<int64_t>(s.osd_draws);
     return d;
 }
 
