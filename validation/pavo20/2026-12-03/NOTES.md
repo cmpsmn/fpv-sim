@@ -13,25 +13,25 @@
 - The logs were flown with **older throttle settings than the diff**. Log headers show throttle_limit 100 % / 60 % / 50 % and varying thr_mid/thr_expo; the diff has rateprofile "Indoor" with throttle_limit SCALE 60 %.
 
 ## Per-log summary (frames with rcCommand throttle > 1150)
-| log | total | flying | mAh (flying) | avg I | throttle cmd | motor out | avg RPM | Vbat start→end | Vbat min |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 | 0.4 s | 0 | – | – | – | – | – | 16.57→16.67 | – |
-| 2 | 40.3 s | 35.0 s | 44.6 | 4.58 A | 36 % | 36.4 % | 25 876 | 16.68→16.01 | 14.99 |
-| 3 | 0.2 s | 0 | – | – | – | – | – | 16.15→16.23 | – |
-| 4 | 57.3 s | 51.7 s | 66.8 | 4.65 A | 37 % | 37.4 % | 25 991 | 16.10→15.52 | 14.57 |
-| 5 | 109.2 s | 105.9 s | 125.1 | 4.25 A | 68 % | 40.9 % | 25 896 | 14.80→13.73 | 13.57 |
-| 6 | 13.3 s | 11.0 s | 13.0 | 4.25 A | 65 % | 39.0 % | 24 110 | 14.44→13.07 | 12.90 |
-| 7 | 5.5 s | 3.0 s | 2.0 | 2.41 A | 26 % | 19.9 % | 16 618 | 16.73→16.41 | 16.39 |
-| 8 | 6.8 s | 6.2 s | 6.5 | 3.79 A | 53 % | 31.8 % | 23 664 | 16.39→16.36 | 15.19 |
-| 9 | 40.6 s | 38.0 s | 38.9 | 3.69 A | 70 % | 35.1 % | 25 359 | 16.45→15.36 | 14.43 |
-| 10 | 29.5 s | 27.4 s | 27.7 | 3.64 A | 71 % | 35.3 % | 25 176 | 16.18→15.63 | 15.59 |
-| 11 | 17.5 s | 15.5 s | 16.3 | 3.78 A | 73 % | 36.3 % | 25 565 | 16.00→15.46 | 15.43 |
-| 12 | 28.9 s | 22.6 s | 24.5 | 3.90 A | 73 % | 36.9 % | 25 636 | 15.80→15.28 | 13.22 |
-| 13 | 0.8 s | 0 | – | – | – | – | – | 15.50→14.75 | – |
-| 14 | 3.7 s | 0 | – | – | – | – | – | 15.65→15.63 | – |
-| 15 | 17.4 s | 15.7 s | 16.8 | 3.87 A | 75 % | 37.3 % | 25 678 | 15.73→15.18 | 15.11 (cut off) |
+| log | total | flying | mAh (flying) | avg I | throttle cmd | motor out (above idle) | DShot duty | avg RPM | Vbat start→end | Vbat min |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0.4 s | 0 | – | – | – | – | – | – | 16.57→16.67 | – |
+| 2 | 40.3 s | 35.0 s | 44.6 | 4.58 A | 36 % | 36.4 % | 0.424 | 25 876 | 16.68→16.01 | 14.99 |
+| 3 | 0.2 s | 0 | – | – | – | – | – | – | 16.15→16.23 | – |
+| 4 | 57.3 s | 51.7 s | 66.8 | 4.65 A | 37 % | 37.4 % | 0.433 | 25 991 | 16.10→15.52 | 14.57 |
+| 5 | 109.2 s | 105.9 s | 125.1 | 4.25 A | 68 % | 40.9 % | 0.465 | 25 896 | 14.80→13.73 | 13.57 |
+| 6 | 13.3 s | 11.0 s | 13.0 | 4.25 A | 65 % | 39.0 % | 0.448 | 24 110 | 14.44→13.07 | 12.90 |
+| 7 | 5.5 s | 3.0 s | 2.0 | 2.41 A | 26 % | 19.9 % | 0.275 | 16 618 | 16.73→16.41 | 16.39 |
+| 8 | 6.8 s | 6.2 s | 6.5 | 3.79 A | 53 % | 31.8 % | 0.383 | 23 664 | 16.39→16.36 | 15.19 |
+| 9 | 40.6 s | 38.0 s | 38.9 | 3.69 A | 70 % | 35.1 % | 0.413 | 25 359 | 16.45→15.36 | 14.43 |
+| 10 | 29.5 s | 27.4 s | 27.7 | 3.64 A | 71 % | 35.3 % | 0.414 | 25 176 | 16.18→15.63 | 15.59 |
+| 11 | 17.5 s | 15.5 s | 16.3 | 3.78 A | 73 % | 36.3 % | 0.424 | 25 565 | 16.00→15.46 | 15.43 |
+| 12 | 28.9 s | 22.6 s | 24.5 | 3.90 A | 73 % | 36.9 % | 0.429 | 25 636 | 15.80→15.28 | 13.22 |
+| 13 | 0.8 s | 0 | – | – | – | – | – | – | 15.50→14.75 | – |
+| 14 | 3.7 s | 0 | – | – | – | – | – | – | 15.65→15.63 | – |
+| 15 | 17.4 s | 15.7 s | 16.8 | 3.87 A | 75 % | 37.3 % | 0.433 | 25 678 | 15.73→15.18 | 15.11 (cut off) |
 
-How the columns are computed: motor out = (motor − 238)/(2047 − 238), averaged over the four motors. RPM = eRPM × 100 / 6 (12 poles). mAh is the integral of amperageLatest, so it carries the uncalibrated sensor scale.
+How the columns are computed: motor out (above idle) = (motor − 238)/(2047 − 238), averaged over the four motors. **DShot duty = (motor − 48)/1999** is on the same scale as the sim's motor duty (which includes idle). Use DShot duty, not "motor out", when comparing with the sim. The first version of this table only had the above-idle column, and the PR #7 fit matched the sim's duty to it by mistake. RPM = eRPM × 100 / 6 (12 poles). mAh is the integral of amperageLatest, so it carries the uncalibrated sensor scale.
 
 Log 5 in 10 s bins: after the first 10 s, current stays at 4.2–4.4 A, motor out at 41–43 % and RPM at 26.0–26.3k, while Vbat falls from 14.27 to 13.76 V. That is very steady cruising.
 
@@ -49,5 +49,5 @@ On a fresh pack this is about 14–18 mΩ/cell, the same as the model's 18 mΩ (
 
 ## Comparison with the sim (fpv-headless, Pavo20 file, steady hover)
 Sim: motor duty 0.33, **3.3–3.4 A**, **27.3k RPM**, 16.85 V, 186.2 g.
-Real cruise: **3.6–4.6 A** at about **25.2–26.3k RPM**, 35–42 % motor output, 188.55 g.
+Real cruise: **3.6–4.6 A** at about **25.2–26.3k RPM**, **DShot duty 0.41–0.43 on a full pack (0.465 at 14.1 V)**, 188.55 g. Duty × Vbat ≈ 6.6–6.8 V. The calibrated sim (PR #7) hovers at duty 0.336 at 16.8 V (≈ 5.6 V), so it needs about 18 % less motor voltage for the same RPM. With Simon's thr_expo 90 that moves his hover stick from about 50 % (real) to about 25 % (sim).
 The real quad uses about 25–35 % more electrical power at about 1.5k lower RPM. So the model's motor and prop together are too efficient: the prop makes too much thrust per unit of torque, or the motor losses are too low. As a check: 650 mAh at 3.4 A gives about 11.5 min to empty, while the real quad gets 7:30 min to 3.5 V/cell at about 4.3 A. Real current could be higher still if the sensor reads low.
