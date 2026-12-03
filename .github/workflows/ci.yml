@@ -1,7 +1,10 @@
 name: ci
 
 on:
+  # Pull requests, and main after a merge. Work branches without a PR don't run, so each
+  # push to a PR runs once instead of twice.
   push:
+    branches: [main]
   pull_request:
 
 # macOS runners are not available to this repository ("configuration not supported"),
