@@ -54,7 +54,15 @@ radio; plugging a radio in or out while the game runs switches to it (and disarm
 ### Betaflight App
 
 The sim runs the real Betaflight firmware, so the Betaflight App sets it up like a real
-quad: receiver, modes, OSD layout, PIDs, rates, filters, motors, CLI. With the game running:
+quad: receiver, modes, OSD layout, PIDs, rates, filters, motors, CLI. F2 opens it inside
+the game, already connected (`app.betaflight.com/?connect=ws://127.0.0.1:5770`); the drone
+waits on the ground while it is open, and after "Save and reboot" the App reconnects.
+Showing it inside the game window needs the Godot WRY add-on (native web view, MIT,
+github.com/doceazedo/godot_wry): extract its release zip so that
+`game/addons/godot_wry/WRY.gdextension` exists (it is not in the repository). Without it,
+F2 opens the App in the system browser, connected the same way.
+
+Connecting by hand, with the game running:
 
 - Browser (app.betaflight.com, Chrome): in Options turn on "Enable manual connection
   mode", pick "Manual connection" in the port list, enter `ws://127.0.0.1:5770` and
