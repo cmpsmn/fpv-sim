@@ -1,11 +1,16 @@
-# Stock Betaflight 2025.12.2 settings of the BetaFPV Pavo20 Pro II 4S (BETAFPVG473_V3),
-# flight-relevant subset, applied to SITL when this drone is flown.
-# Source: the original CLI diff Oscar Liang posted on IntoFPV, thread 30118 (2026-08-22).
-# Hardware lines (board, UARTs, alignment, LEDs, OSD, current sensor) are left out because
-# SITL has none of that hardware. RPM-related settings come back with RPM telemetry (M1.3).
+# Simon's Betaflight 2025.12.2 settings for his Pavo20 Pro II 4S (BETAFPVG473_V3), from his
+# diff all of 2026-12-03 (validation/pavo20/2026-12-03/BTFL_cli_*.txt): flight-relevant
+# subset, applied to SITL when this drone is flown.
+# Left out because SITL has no such hardware or the sim sets it itself: board, resources,
+# timers, DMA, LEDs, receiver (serialrx), board alignment, accelerometer calibration, motor
+# reordering and protocol, current sensor scale (the sim feeds amps directly), aux modes
+# (the sim arms on AUX1 and selects angle on AUX2 from the radio setup), debug mode, and
+# two OSD elements this SITL build lacks (rssi_dbm, core_temp).
 
 # Motors and battery
 set motor_idle = 950
+set motor_poles = 12
+set dshot_bidir = ON
 set vbat_max_cell_voltage = 440
 
 # Gyro filtering and loop rate
@@ -13,26 +18,43 @@ set gyro_lpf1_static_hz = 0
 set gyro_lpf1_dyn_min_hz = 0
 set gyro_lpf2_static_hz = 600
 # The dynamic notch (dyn_notch_count 1, dyn_notch_q 500, dyn_notch_min_hz 150 on the real
-# quad) is not compiled into SITL. It matters once the sim has motor noise (M1.3).
+# quad) is not compiled into SITL.
 set simplified_gyro_filter_multiplier = 120
 set pid_process_denom = 2
-
-# Sticks
-set deadband = 2
-set yaw_deadband = 2
 set small_angle = 180
 
-# PID profile 0 (4S)
+# OSD layout as in Simon's goggles (HD canvas)
+set osd_vbat_pos = 546
+set osd_rssi_pos = 192
+set osd_link_quality_pos = 418
+set osd_rsnr_pos = 160
+set osd_tim_2_pos = 3630
+set osd_flymode_pos = 2072
+set osd_throttle_pos = 2562
+set osd_crosshairs_pos = 313
+set osd_current_pos = 577
+set osd_mah_drawn_pos = 3598
+set osd_craft_name_pos = 565
+set osd_warnings_pos = 14805
+set osd_avg_cell_voltage_pos = 2594
+set osd_esc_tmp_pos = 129
+set osd_stick_overlay_left_pos = 2547
+set osd_stick_overlay_right_pos = 2555
+set osd_stat_bitmask = 2111148
+set craft_name = Pavo20 Pro II
+
+# PID profile 0: "O4 Pro"
 profile 0
+set profile_name = O4 Pro
 set dterm_lpf1_dyn_min_hz = 86
 set dterm_lpf1_dyn_max_hz = 172
 set dterm_lpf1_static_hz = 86
 set dterm_lpf2_static_hz = 172
 set iterm_relax_cutoff = 5
-set p_pitch = 51
-set i_pitch = 92
-set d_pitch = 43
-set f_pitch = 82
+set p_pitch = 54
+set i_pitch = 97
+set d_pitch = 45
+set f_pitch = 86
 set p_roll = 47
 set i_roll = 84
 set d_roll = 36
@@ -40,12 +62,83 @@ set f_roll = 75
 set p_yaw = 47
 set i_yaw = 84
 set f_yaw = 75
+set d_max_roll = 36
+set d_max_pitch = 45
+set auto_profile_cell_count = 4
+set simplified_master_multiplier = 105
+set simplified_d_gain = 115
+set simplified_d_max_gain = 0
+set simplified_feedforward_gain = 60
+set simplified_pitch_d_gain = 110
+set simplified_pitch_pi_gain = 110
+set simplified_dterm_filter_multiplier = 115
 set tpa_rate = 70
 set tpa_breakpoint = 1340
-set simplified_master_multiplier = 105
 
-# Rate profile 0: factory throttle curve
+# PID profile 1: "DJI O4" (selected on the real quad)
+profile 1
+set profile_name = DJI O4
+set dterm_lpf1_dyn_min_hz = 86
+set dterm_lpf1_dyn_max_hz = 172
+set dterm_lpf1_static_hz = 86
+set dterm_lpf2_static_hz = 172
+set iterm_relax_cutoff = 5
+set p_pitch = 48
+set i_pitch = 86
+set d_pitch = 38
+set f_pitch = 45
+set p_roll = 40
+set i_roll = 72
+set d_roll = 29
+set f_roll = 37
+set p_yaw = 40
+set i_yaw = 72
+set f_yaw = 37
+set angle_p_gain = 45
+set angle_limit = 15
+set d_max_roll = 29
+set d_max_pitch = 38
+set auto_profile_cell_count = 4
+set simplified_master_multiplier = 90
+set simplified_d_gain = 110
+set simplified_d_max_gain = 0
+set simplified_feedforward_gain = 35
+set simplified_pitch_d_gain = 115
+set simplified_pitch_pi_gain = 115
+set simplified_dterm_filter_multiplier = 115
+set tpa_rate = 70
+set tpa_breakpoint = 1280
+
+# Rate profile 0: "Indoor" (selected on the real quad)
 rateprofile 0
-set thr_mid = 34
-set thr_expo = 40
-set thr_hover = 34
+set rateprofile_name = Indoor
+set thr_expo = 90
+set thr_hover = 63
+set roll_rc_rate = 8
+set pitch_rc_rate = 8
+set yaw_rc_rate = 20
+set roll_expo = 60
+set pitch_expo = 60
+set yaw_expo = 60
+set roll_srate = 20
+set pitch_srate = 20
+set yaw_srate = 50
+set throttle_limit_type = SCALE
+set throttle_limit_percent = 60
+
+# Rate profile 1: "Freestyl"
+rateprofile 1
+set rateprofile_name = Freestyl
+set roll_rc_rate = 10
+set pitch_rc_rate = 15
+set yaw_rc_rate = 20
+set roll_expo = 57
+set pitch_expo = 57
+set yaw_expo = 57
+set roll_srate = 80
+set pitch_srate = 80
+set yaw_srate = 60
+
+# Selected profiles, as on the real quad
+profile 1
+rateprofile 0

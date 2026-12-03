@@ -105,7 +105,10 @@ bool LockstepSession::ensureConfigured(const std::vector<std::string>& commands,
     if (!boot(error)) {
         return false;
     }
-    std::vector<std::string> all = commands;
+    // Start from Betaflight's defaults, so a value dropped from the drone's file (or left
+    // by an older version of it) does not linger in the EEPROM.
+    std::vector<std::string> all{"defaults nosave"};
+    all.insert(all.end(), commands.begin(), commands.end());
     all.emplace_back("save");
     CliSession cli;
     cli.begin(kPortUart1, all);

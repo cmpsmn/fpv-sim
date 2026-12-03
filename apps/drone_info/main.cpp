@@ -49,8 +49,16 @@ int main(int argc, char** argv) {
     std::printf("  all-up mass        %.1f g\n", s.all_up_mass_kg * 1000.0);
     std::printf("  thrust-to-weight   %.2f : 1  (%.0f g per motor at full throttle, full pack)\n",
                 s.thrust_to_weight, s.max_thrust_per_motor_n / fpv::kGravity * 1000.0);
-    std::printf("  throttle curve     idle %.1f %%, mid %.0f %%, expo %.0f %%%s\n", throttle.idle * 100.0,
-                throttle.mid * 100.0, throttle.expo * 100.0, cli ? " (betaflight.txt)" : " (Betaflight defaults)");
+    const char* limit = throttle.limit_type == fpv::ThrottleMap::Limit::Scale  ? ", limit scaled to"
+                        : throttle.limit_type == fpv::ThrottleMap::Limit::Clip ? ", limit clipped at"
+                                                                                 : nullptr;
+    char limit_text[48] = "";
+    if (limit) {
+        std::snprintf(limit_text, sizeof(limit_text), "%s %.0f %%", limit, throttle.limit * 100.0);
+    }
+    std::printf("  throttle curve     idle %.1f %%, mid %.0f %%, expo %.0f %%%s%s\n", throttle.idle * 100.0,
+                throttle.mid * 100.0, throttle.expo * 100.0, limit_text,
+                cli ? " (betaflight.txt)" : " (Betaflight defaults)");
     std::printf("  hover              %.1f %% stick, %.1f %% motor duty, %.0f rpm, %.2f A\n",
                 s.hover_stick * 100.0, s.hover_throttle * 100.0, s.hover_rpm, s.hover_current_a);
     std::printf("  max rpm            %.0f\n", s.max_rpm);

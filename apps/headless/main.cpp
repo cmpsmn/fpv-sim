@@ -121,7 +121,7 @@ int main(int argc, char** argv) {
             const double climb = -drone.state().velocity.z;
             const double err = target_alt - alt;
             integ = clamp(integ + err * sitl::LockstepSession::kDt * 0.15, -0.3, 0.3);
-            const double thr = 0.35 + integ + 0.25 * err - 0.15 * climb;
+            const double thr = stats.hover_stick + integ + 0.25 * err - 0.15 * climb;
             stick[2] = us(1000.0 + 1000.0 * thr);
         } else {
             stick[2] = 1000;

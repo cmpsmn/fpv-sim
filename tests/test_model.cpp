@@ -112,15 +112,36 @@ TEST_CASE("throttle map follows Betaflight's curve", "[spec]") {
     CHECK(lin.motorOutput(0.0) == Approx(0.055));
     CHECK(lin.motorOutput(1.0) == Approx(1.0));
     CHECK(lin.motorOutput(0.5) == Approx(0.055 + 0.945 * 0.5));
+    ThrottleMap stock;  // the factory Pavo20 curve
+    stock.idle = 0.095;
+    stock.mid = 0.34;
+    stock.expo = 0.40;
+    // Expo flattens the curve around mid: at the mid point the output is the same...
+    CHECK(stock.motorOutput(0.34) == Approx(0.095 + 0.905 * 0.34));
+    // ...and just below it the stick moves the motors less than a linear curve would.
+    CHECK(stock.motorOutput(0.30) > 0.095 + 0.905 * 0.30);
+    CHECK(stock.stickFor(stock.motorOutput(0.27)) == Approx(0.27).margin(1e-6));
+}
+
+TEST_CASE("throttle map reads the selected rate profile and the throttle limit", "[spec]") {
+    // Simon's diff: rate profile 0 "Indoor" with thr_expo 90 and a 60 % scaled limit,
+    // rate profile 1 with the defaults, profile 0 selected at the end.
     const ThrottleMap pavo = throttleMapFromCli(pavo20ProII4SSpec().betaflight_cli);
     CHECK(pavo.idle == Approx(0.095));
-    CHECK(pavo.mid == Approx(0.34));
-    CHECK(pavo.expo == Approx(0.40));
-    // Expo flattens the curve around mid: at the mid point the output is the same...
-    CHECK(pavo.motorOutput(0.34) == Approx(0.095 + 0.905 * 0.34));
-    // ...and just below it the stick moves the motors less than a linear curve would.
-    CHECK(pavo.motorOutput(0.30) > 0.095 + 0.905 * 0.30);
-    CHECK(pavo.stickFor(pavo.motorOutput(0.27)) == Approx(0.27).margin(1e-6));
+    CHECK(pavo.mid == Approx(0.50));
+    CHECK(pavo.expo == Approx(0.90));
+    CHECK(pavo.limit_type == ThrottleMap::Limit::Scale);
+    CHECK(pavo.limit == Approx(0.60));
+    CHECK(pavo.motorOutput(1.0) == Approx(0.095 + 0.905 * 0.60));
+    CHECK(pavo.motorOutput(0.5) == Approx(0.095 + 0.905 * 0.30));
+    CHECK(pavo.stickFor(pavo.motorOutput(0.7)) == Approx(0.7).margin(1e-6));
+
+    const ThrottleMap other = throttleMapFromCli(
+        {"rateprofile 0", "set thr_expo = 90", "rateprofile 1", "set thr_expo = 20",
+         "set throttle_limit_type = CLIP", "set throttle_limit_percent = 80"});
+    CHECK(other.expo == Approx(0.20));  // the last selected profile
+    CHECK(other.motorOutput(1.0) == Approx(0.055 + 0.945 * 0.80));
+    CHECK(other.motorOutput(0.5) == Approx(0.055 + 0.945 * 0.50));  // below the clip
 }
 
 TEST_CASE("CLI file parsing keeps commands only", "[spec]") {
