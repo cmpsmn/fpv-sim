@@ -42,6 +42,7 @@ if [ "$(uname -s)" = "Darwin" ]; then
 fi
 
 if [ "${1:-}" = "--smoke" ]; then
+    "$GODOT_BIN" --headless --path game -s res://tests/radio_test.gd
     "$GODOT_BIN" --headless --path game -s res://tests/builder_test.gd
     "$GODOT_BIN" --headless --path game -s res://tests/tune_test.gd
     "$GODOT_BIN" --headless --path game -s res://tests/app_link_test.gd

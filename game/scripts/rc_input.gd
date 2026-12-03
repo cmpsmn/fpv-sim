@@ -8,6 +8,9 @@ extends RefCounted
 ##
 ## Each radio keeps its own setup (user://radios/<name>.cfg), so switching between radios,
 ## or plugging one in while the game runs, needs the setup only once per radio.
+##
+## The setup (F1) asks only for the sticks. Switches are optional (F3). Without an arm
+## switch the sim arms by itself once the throttle is down (see auto_arm_update).
 
 const PROFILE_DIR := "user://radios"
 const LEGACY_MAP_PATH := "user://rc_input.cfg"  # the single setup of older versions
@@ -54,8 +57,11 @@ static func profile_path(joy_name: String) -> String:
 	return PROFILE_DIR.path_join((safe if safe != "" else "radio") + ".cfg")
 
 
+const REQUIRED := ["roll", "pitch", "throttle", "yaw"]
+
+
 func is_complete() -> bool:
-	for f in ["roll", "pitch", "throttle", "yaw", "aux1"]:
+	for f in REQUIRED:
 		if not map.has(f):
 			return false
 	return true
@@ -77,6 +83,8 @@ func load_map() -> bool:
 		legacy = true
 	map.clear()
 	for f in cfg.get_sections():
+		if not (f in REQUIRED or f in SWITCHES):
+			continue  # "arm" and "angle" of older versions: switches are AUX channels now
 		map[f] = {
 			"kind": cfg.get_value(f, "kind", "axis"),
 			"index": int(cfg.get_value(f, "index", 0)),
@@ -166,6 +174,8 @@ func channels() -> PackedInt32Array:
 	ch[2] = int(round(1000.0 + 1000.0 * clampf(_norm(map["throttle"]), 0.0, 1.0)))
 	for i in AUX_COUNT:
 		ch[4 + i] = aux_us(SWITCHES[i])
+	if auto_arm_active():
+		ch[4 + arm_aux] = arm_us if _auto_arm_high else 1000
 	return ch
 
 
@@ -184,6 +194,66 @@ func aux_us(f: String) -> int:
 func clear_toggles() -> void:
 	_toggle_state.clear()
 	_last_on.clear()
+	auto_arm_reset()
+
+
+# ---------------------------------------------------------------- automatic arming
+
+## The AUX channel (0 = AUX1) and value that arm the drone, from its aux lines.
+var arm_aux := 0
+var arm_us := 1900
+var _auto_arm_high := false
+var _low_for := 0.0
+var _high_for := 0.0
+const ARM_AFTER_S := 0.5     # throttle down this long, then arm
+const RETRY_AFTER_S := 1.0   # not armed this long after flipping the arm channel: try again
+const THROTTLE_LOW_US := 1050
+
+
+## Reads which AUX channel arms the drone (mode 0, ARM) from Betaflight aux lines.
+## Without one, Betaflight's sim default applies: AUX1 from 1700 to 2100.
+func set_arm_from_cli(cli: String) -> void:
+	arm_aux = 0
+	arm_us = 1900
+	for line in cli.split("\n"):
+		var w := line.strip_edges().split(" ", false)
+		if w.size() >= 6 and w[0] == "aux" and w[2] == "0" and int(w[5]) > int(w[4]):
+			arm_aux = clampi(int(w[3]), 0, AUX_COUNT - 1)
+			arm_us = clampi(int((int(w[4]) + int(w[5])) / 2.0), 1000, 2000)
+			# The last line wins, as in Betaflight's CLI.
+
+
+## True when no switch is mapped to the arm channel, so the sim arms by itself.
+func auto_arm_active() -> bool:
+	return not map.has(SWITCHES[arm_aux])
+
+
+## Call every frame with Betaflight's arm state. Arms once the throttle has been down for
+## ARM_AFTER_S; if Betaflight refuses (or disarms later), drops the channel and starts over.
+func auto_arm_update(armed: bool, throttle_us: int, dt: float) -> void:
+	if not auto_arm_active():
+		_auto_arm_high = false
+		return
+	if not _auto_arm_high:
+		_low_for = _low_for + dt if throttle_us < THROTTLE_LOW_US else 0.0
+		if _low_for >= ARM_AFTER_S:
+			_auto_arm_high = true
+			_high_for = 0.0
+		return
+	if armed:
+		_high_for = 0.0
+		return
+	_high_for += dt
+	if _high_for >= RETRY_AFTER_S:
+		_auto_arm_high = false  # channel low again: Betaflight wants to see the switch off
+		_low_for = 0.0
+
+
+## Disarms (reset, new drone). The sim arms again once the throttle is down.
+func auto_arm_reset() -> void:
+	_auto_arm_high = false
+	_low_for = 0.0
+	_high_for = 0.0
 
 
 # ---------------------------------------------------------------- setup wizard
@@ -195,31 +265,43 @@ const WIZARD_STEPS := [
 	["pitch", "Hold PITCH fully UP (forward), then press Enter."],
 	["yaw", "Hold YAW fully RIGHT, then press Enter."],
 ]
-const AUX_HINT := "\n(If the switch has three positions, move it to the far one.)\nPress Esc when your radio has no more switches."
+const SWITCH_REST := ["rest", "Switch setup (optional).\nPut every switch in its OFF position, sticks centred, throttle down.\nThen press Enter. Esc keeps the switches you have."]
+const AUX_HINT := "\n(If the switch has three positions, move it to the far one.)\nPress Esc when you are done; the rest stay unassigned."
 
 var wizard_step := -1
 var _baseline := {}
 var _peak := {}
 var _new_map := {}
+var _switch_mode := false
 
 
 func wizard_active() -> bool:
 	return wizard_step >= 0
 
 
-## Wizard steps: the sticks, then one per AUX channel.
+## Wizard steps: the sticks (F1), or one per AUX channel (F3).
 func _steps() -> Array:
-	var steps := WIZARD_STEPS.duplicate()
+	if not _switch_mode:
+		return WIZARD_STEPS
+	var steps := [SWITCH_REST]
 	for i in AUX_COUNT:
-		var first := "Flip the switch you use for AUX%d (channel %d) away from its rest position, or press a button once, then press Enter.\nYour real quad's Modes tab shows which AUX arms it." % [i + 1, i + 5]
-		steps.append([SWITCHES[i], first + ("" if i == 0 else AUX_HINT)])
+		var first := "Flip the switch you use for AUX%d (channel %d) away from its rest position, or press a button once, then press Enter.\nYour real quad's Modes tab shows which AUX does what.%s" % [
+			i + 1, i + 5, "\nWithout an arm switch the sim arms by itself when the throttle is down." if i == arm_aux else ""]
+		steps.append([SWITCHES[i], first + AUX_HINT])
 	return steps
 
 
-func wizard_start() -> void:
+## Starts the stick setup, or with `switches` the optional switch setup (which needs
+## the sticks done first).
+func wizard_start(switches := false) -> void:
+	_switch_mode = switches and is_complete()
 	wizard_step = 0
-	_new_map.clear()
 	_peak.clear()
+	_new_map.clear()
+	if _switch_mode:
+		# Sticks stay; the switches are set up again from scratch.
+		for f in REQUIRED:
+			_new_map[f] = map[f].duplicate()
 
 
 func wizard_text() -> String:
@@ -305,13 +387,23 @@ func wizard_confirm() -> String:
 	return ""
 
 
-## Esc on an AUX step after AUX1: no more switches, finish the setup.
+## Esc during the setup. Stick setup: back to the old setup if there is one (returns
+## false when there is none, so the game can't fly). Switch setup: on the rest step keeps the
+## old switches, on an AUX step keeps what was set up so far.
 func wizard_skip() -> bool:
-	if wizard_active() and wizard_step > WIZARD_STEPS.size():
-		wizard_step = _steps().size() - 1
-		_advance()
+	if not wizard_active():
+		return false
+	if not _switch_mode:
+		if not load_map():
+			return false
+		wizard_step = -1
 		return true
-	return false
+	if wizard_step == 0:
+		wizard_step = -1
+		return true
+	wizard_step = _steps().size() - 1
+	_advance()
+	return true
 
 
 func _advance() -> void:

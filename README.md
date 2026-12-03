@@ -42,20 +42,23 @@ scripts/run_game.sh            # builds the extension (first time fetches godot-
 scripts/run_game.sh --smoke    # headless checks: builder, quick tune, App link, arm and climb
 ```
 
-On first start a short wizard maps your sticks and switches (F1 runs it again). Switches
-go to Betaflight as plain AUX channels, like a receiver: the wizard asks for the switch on
+On first start a short wizard maps your sticks (F1 runs it again). That is all the sim
+needs: without an arm switch it arms by itself once the throttle has been down for half a
+second (R disarms, and it arms again the same way). Switches are optional (F3): they go
+to Betaflight as plain AUX channels, like a receiver; the wizard asks for the switch on
 AUX1 (channel 5), AUX2 and so on, and Esc ends the list. Which switch arms or selects a
 mode is set in Betaflight (Modes tab, or the drone's `aux` lines); the Pavo20 preset has
-Simon's real modes (AUX2 arms, AUX1 low/middle/high is angle/horizon/acro). A drone
-without modes of its own arms on AUX1 and flies angle with AUX2 high. Each radio keeps its
-own mapping in Godot's user folder (`radios/<name>.cfg`), so the wizard runs once per
-radio; plugging a radio in or out while the game runs switches to it (and disarms).
+Simon's real modes (AUX2 arms, AUX1 low/middle/high is angle/horizon/acro, so without
+switches it flies angle). A drone without modes of its own arms on AUX1 and flies angle
+with AUX2 high. Each radio keeps its own mapping in Godot's user folder
+(`radios/<name>.cfg`), so the wizard runs once per radio; plugging a radio in or out while
+the game runs switches to it (and disarms).
 
 ### Betaflight App
 
 The sim runs the real Betaflight firmware, so the Betaflight App sets it up like a real
-quad: receiver, modes, OSD layout, PIDs, rates, filters, motors, CLI. F2 opens it inside
-the game, already connected (`app.betaflight.com/?connect=ws://127.0.0.1:5770`); the drone
+quad: receiver, modes, OSD layout, PIDs, rates, filters, motors, CLI. F2 (or A; on a MacBook
+F2 may need fn) opens it inside the game, also during the radio setup,, already connected (`app.betaflight.com/?connect=ws://127.0.0.1:5770`); the drone
 waits on the ground while it is open, and after "Save and reboot" the App reconnects.
 Showing it inside the game window needs the Godot WRY add-on (native web view, MIT,
 github.com/doceazedo/godot_wry): extract its release zip so that
@@ -79,7 +82,7 @@ talks MSP through the bridge the same way (used by `game/tests/app_link_test.gd`
 
 Keys: R reset the drone (with a fresh pack), C FPV or chase camera, M next map (sports
 hall, living room, warehouse), H debug overlay, Up/Down camera uptilt, Left/Right camera FOV, L
-video latency (0 to 60 ms), B drone builder, T quick tune, F1 radio setup, Esc quit. Camera settings, the
+video latency (0 to 60 ms), B drone builder, T quick tune, F2 or A Betaflight App, F1 radio sticks, F3 radio switches, Esc quit. Camera settings, the
 map and the drone are saved.
 
 The FPV view shows Betaflight's own OSD, as HD goggles would: SITL runs the real OSD and
