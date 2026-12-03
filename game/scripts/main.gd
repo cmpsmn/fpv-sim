@@ -186,7 +186,7 @@ func _on_joy_changed(_device: int, connected: bool) -> void:
 		return
 	if rc.device_name != before or connected:
 		if rc.load_map():
-			_toast("Radio: %s" % rc.device_name)
+			_toast("Radio: %s" % (RadioPresets.title(rc.preset) if rc.preset != "" else rc.device_name))
 		else:
 			rc.wizard_start()
 			wizard_error = ""

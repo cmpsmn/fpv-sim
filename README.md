@@ -54,7 +54,13 @@ RC3 reports each 3-position switch as two buttons), so Betaflight sees 1000, 150
 mode is set in Betaflight (Modes tab, or the drone's `aux` lines); the Pavo20 preset has
 Simon's real modes (AUX2 arms, AUX1 low/middle/high is angle/horizon/acro, so without
 switches it flies angle). A drone without modes of its own arms on AUX1 and flies angle
-with AUX2 high. Each radio keeps its own mapping in Godot's user folder
+with AUX2 high. Known radios need less or no setup (`game/scripts/radio_presets.gd`): an EdgeTX or
+OpenTX radio (Radiomaster, Jumper, TBS...) in its default USB joystick mode sends its
+channel outputs, CH1-8 as axes, so it flies with the same AETR order and AUX switches as
+on its receiver, with no setup. The DJI FPV Remote Controller 3 gets its switches in the
+order the O4 air unit uses (left 3-position switch AUX1, right AUX2), so only the sticks
+need setting up. The setup screens show the channels Betaflight gets, like its Receiver
+tab. Each radio keeps its own mapping in Godot's user folder
 (`radios/<name>.cfg`), so the wizard runs once per radio; plugging a radio in or out while
 the game runs switches to it (and disarms).
 
