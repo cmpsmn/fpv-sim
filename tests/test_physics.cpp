@@ -56,6 +56,26 @@ TEST_CASE("battery sags under load and recovers", "[battery]") {
     CHECK(b.terminalVoltage(0.0) > sagged);  // polarisation recovers
 }
 
+TEST_CASE("battery resistance rises as the pack empties", "[battery]") {
+    BatteryParams bp;
+    bp.cells = 4;
+    bp.chemistry = Chemistry::LiHV;
+    bp.capacity_mah = 650.0;
+    bp.r_cell_ohm = 0.016;
+    bp.r_low_soc_gain = 2.0;
+    const Battery full(bp, 1.0);
+    const Battery low(bp, 0.15);
+    CHECK(full.resistanceFactor() == Approx(1.0));
+    // The flash log: about 15 mOhm per cell full, 35 to 50 near the 3.5 V warning.
+    CHECK(bp.r_cell_ohm * low.resistanceFactor() > 0.035);
+    CHECK(bp.r_cell_ohm * low.resistanceFactor() < 0.050);
+    const double sag_full = full.openCircuitVoltage() - full.terminalVoltage(10.0);
+    const double sag_low = low.openCircuitVoltage() - low.terminalVoltage(10.0);
+    CHECK(sag_low > 2.0 * sag_full);
+    // Settled sag adds the polarisation drop.
+    CHECK(full.steadyVoltage(10.0) < full.terminalVoltage(10.0));
+}
+
 TEST_CASE("prop thrust scales with rpm squared and drops with advance ratio", "[prop]") {
     PropParams pp;
     const double w = rpmToRadS(30000.0);
@@ -101,17 +121,25 @@ TEST_CASE("Pavo20 preset derived stats are in the reviewed range", "[presets]") 
     const DroneSpec spec = pavo20ProII4SSpec();
     const DroneParams p = buildDrone(spec);
     const DerivedStats s = deriveStats(p, throttleMapFromCli(spec.betaflight_cli));
-    CHECK(s.all_up_mass_kg == Approx(0.1862).margin(0.002));
-    // Oscar Liang's review: hover around 28 % stick with the stock throttle curve
-    // (betaflight.txt), 6 to 8 min of mixed flying. The derived model lands near that
-    // before any fitting (M1.6 fits it to logs).
-    CHECK(s.thrust_to_weight > 4.5);
+    // Simon's quad on the scale: 188.55 g with the pack.
+    CHECK(s.all_up_mass_kg == Approx(0.18855).margin(0.001));
+    // His flash log (validation/pavo20/2026-12-03): slow indoor cruise at about 26k rpm
+    // and 4.2 to 4.65 A, motor output 36 to 43 %, and 7:30 to the 3.5 V per cell warning.
+    // Hover needs a little less than that cruise. A SITL hover (fpv-headless, 560 s)
+    // reads 3.6 to 4.4 A and reaches 14.0 V loaded after about 7:25 of flight; this
+    // smooth steady-state estimate has no control activity, so it lasts longer.
+    CHECK(s.thrust_to_weight > 4.0);
     CHECK(s.thrust_to_weight < 6.5);
+    CHECK(s.hover_rpm == Approx(26000.0).margin(800.0));
+    CHECK(s.hover_current_a > 3.6);
+    CHECK(s.hover_current_a < 4.5);
+    CHECK(s.hover_throttle > 0.35);
+    CHECK(s.hover_throttle < 0.43);
     CHECK(s.hover_stick > 0.23);
-    CHECK(s.hover_stick < 0.33);
+    CHECK(s.hover_stick < 0.35);
     CHECK(s.hover_throttle > s.hover_stick);  // idle offset
-    CHECK(s.flight_time_hover_min > 6.0);
-    CHECK(s.flight_time_hover_min < 14.0);
+    CHECK(s.flight_time_hover_min > 8.0);
+    CHECK(s.flight_time_hover_min < 10.0);
 }
 
 namespace {
@@ -159,7 +187,16 @@ TEST_CASE("hover duty from the analysis holds the drone in the air", "[drone]") 
     RigidState s;
     s.position = {0.0, 0.0, -2.0};  // out of ground effect
     d.reset(s, 0.5);
-    const double duty = deriveStats(p).hover_throttle;
+    // A fresh start has no polarisation sag yet, so hover on the punch voltage
+    // (deriveStats hovers on the settled one).
+    double lo = 0.0;
+    double hi = 1.0;
+    for (int it = 0; it < 40; ++it) {
+        const double mid = 0.5 * (lo + hi);
+        (kMotorCount * steadyState(p, mid, 0.5, false).thrust_n < p.totalMass() * kGravity ? lo : hi) = mid;
+    }
+    const double duty = 0.5 * (lo + hi);
+    CHECK(duty < deriveStats(p).hover_throttle);
     const double dt = 1.0 / 8000.0;
     for (int i = 0; i < 4000; ++i) {
         d.step({duty, duty, duty, duty}, dt);

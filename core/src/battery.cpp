@@ -50,13 +50,24 @@ double Battery::openCircuitVoltage() const {
     return static_cast<double>(p_.cells) * cellOcv(p_.chemistry, soc_);
 }
 
+double Battery::resistanceFactor() const {
+    const double empty = 1.0 - soc_;
+    return 1.0 + p_.r_low_soc_gain * empty * empty;
+}
+
 double Battery::terminalVoltage(double current_a) const {
-    const double r0 = static_cast<double>(p_.cells) * p_.r_cell_ohm + p_.r_wiring_ohm;
+    const double r0 = static_cast<double>(p_.cells) * p_.r_cell_ohm * resistanceFactor() + p_.r_wiring_ohm;
     return openCircuitVoltage() - current_a * r0 - v_rc_;
 }
 
+double Battery::steadyVoltage(double current_a) const {
+    const double r = static_cast<double>(p_.cells) * (p_.r_cell_ohm + p_.rc_r_ohm_per_cell) * resistanceFactor() +
+                     p_.r_wiring_ohm;
+    return openCircuitVoltage() - current_a * r;
+}
+
 void Battery::step(double current_a, double dt) {
-    const double r_rc = static_cast<double>(p_.cells) * p_.rc_r_ohm_per_cell;
+    const double r_rc = static_cast<double>(p_.cells) * p_.rc_r_ohm_per_cell * resistanceFactor();
     // Exact update of the first-order RC branch for a current held constant over dt.
     const double decay = std::exp(-dt / p_.rc_tau_s);
     v_rc_ = v_rc_ * decay + current_a * r_rc * (1.0 - decay);

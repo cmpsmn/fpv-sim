@@ -54,6 +54,6 @@ int main(int argc, char** argv) {
     std::printf("  hover              %.1f %% stick, %.1f %% motor duty, %.0f rpm, %.2f A\n",
                 s.hover_stick * 100.0, s.hover_throttle * 100.0, s.hover_rpm, s.hover_current_a);
     std::printf("  max rpm            %.0f\n", s.max_rpm);
-    std::printf("  hover flight time  %.1f min (80 %% of capacity)\n", s.flight_time_hover_min);
+    std::printf("  hover flight time  %.1f min (to %.2f V per cell under load)\n", s.flight_time_hover_min, fpv::kLowCellVoltage);
     return 0;
 }

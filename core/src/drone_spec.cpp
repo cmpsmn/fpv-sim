@@ -483,10 +483,12 @@ DroneParams buildDrone(const DroneSpec& s, std::vector<std::string>* notes) {
     p.battery.r_wiring_ohm = connectorResistance(s.battery.connector);
     p.battery.rc_r_ohm_per_cell = 0.55 * p.battery.r_cell_ohm;
     p.battery.rc_tau_s = 5.0;
+    p.battery.r_low_soc_gain = 2.0;  // fitted to a Pavo20 4S LiHV flash log (validation/pavo20)
     if (const auto* v = advanced(s, "battery_r_cell_ohm", 1)) p.battery.r_cell_ohm = (*v)[0];
     if (const auto* v = advanced(s, "battery_r_wiring_ohm", 1)) p.battery.r_wiring_ohm = (*v)[0];
     if (const auto* v = advanced(s, "battery_rc_r_ohm_per_cell", 1)) p.battery.rc_r_ohm_per_cell = (*v)[0];
     if (const auto* v = advanced(s, "battery_rc_tau_s", 1)) p.battery.rc_tau_s = (*v)[0];
+    if (const auto* v = advanced(s, "battery_r_low_soc_gain", 1)) p.battery.r_low_soc_gain = (*v)[0];
     note(fmt("battery: %.1f mOhm per cell", p.battery.r_cell_ohm * 1000.0) +
          fmt(", %.1f mOhm wiring", p.battery.r_wiring_ohm * 1000.0));
 
