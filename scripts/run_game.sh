@@ -31,10 +31,9 @@ NCPU="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
 JOBS=$(( NCPU > 3 ? NCPU - 2 : 1 ))
 cmake --build build -j "$JOBS"
 
-# First run: register script classes and import resources.
-if [ ! -d game/.godot ]; then
-    "$GODOT_BIN" --headless --path game --import >/dev/null 2>&1 || true
-fi
+# Register script classes, extensions and resources. Every time: new scripts declare new
+# classes (and a new add-on new extensions), and the game cannot load them otherwise.
+"$GODOT_BIN" --headless --path game --import >/dev/null 2>&1 || true
 
 # macOS: SDL (inside Godot) hands some radios, like the DJI RC3 ("DJI Virtual Joystick"),
 # to Apple's GameController framework, which never reports them. Read them through IOKit.
