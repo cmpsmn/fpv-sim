@@ -49,7 +49,8 @@ int main(int argc, char** argv) {
 
     const DroneSpec spec = pavo20ProII4SSpec();
     const DroneParams params = buildDrone(spec);
-    const DerivedStats stats = deriveStats(params, throttleMapFromCli(spec.betaflight_cli));
+    const ThrottleMap throttle = throttleMapFromCli(spec.betaflight_cli);
+    const DerivedStats stats = deriveStats(params, throttle);
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     std::printf("Drone: %s, %.1f g, T/W %.2f, model hover duty %.3f\n", params.name.c_str(),
                 stats.all_up_mass_kg * 1000.0, stats.thrust_to_weight, stats.hover_throttle);
@@ -120,8 +121,11 @@ int main(int argc, char** argv) {
             const double alt = -drone.state().position.z;
             const double climb = -drone.state().velocity.z;
             const double err = target_alt - alt;
-            integ = clamp(integ + err * sitl::LockstepSession::kDt * 0.15, -0.3, 0.3);
-            const double thr = stats.hover_stick + integ + 0.25 * err - 0.15 * climb;
+            integ = clamp(integ + err * sitl::LockstepSession::kDt * 0.15, -0.2, 0.2);
+            // Work in motor duty and invert the drone's throttle curve, so the loop gain
+            // does not depend on its expo or limit.
+            const double duty = stats.hover_throttle + 0.5 * (integ + 0.25 * err - 0.15 * climb);
+            const double thr = throttle.stickFor(duty);
             stick[2] = us(1000.0 + 1000.0 * thr);
         } else {
             stick[2] = 1000;

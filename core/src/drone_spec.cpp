@@ -245,21 +245,35 @@ std::vector<std::string> parseCliLines(const std::string& text) {
     return out;
 }
 
+double ThrottleMap::curve(double x) const {
+    // Both segments have their x control point halfway, so x is linear in t.
+    x = clamp(x, 0.0, 1.0);
+    auto bezier = [](double t, double y0, double y1, double y2) {
+        return (1.0 - t) * (1.0 - t) * y0 + 2.0 * (1.0 - t) * t * y1 + t * t * y2;
+    };
+    if (x <= mid) {
+        const double t = mid > 1e-9 ? x / mid : 1.0;
+        return bezier(t, 0.0, hover * 0.5 * (1.0 + expo), hover);
+    }
+    const double t = (x - mid) / (1.0 - mid);
+    return bezier(t, hover, 1.0 + (hover - 1.0) * 0.5 * (1.0 + expo), 1.0);
+}
+
 double ThrottleMap::motorOutput(double stick) const {
-    // rc.c: lookupThrottleRC = mid + d * (1 - expo + expo * (d / y)^2), d = stick - mid,
-    // y = mid below the mid point and 1 - mid above it; then idle + (1 - idle) * that.
-    const double s = clamp(stick, 0.0, 1.0);
-    const double d = s - mid;
-    const double y = d < 0.0 ? mid : 1.0 - mid;
-    const double r = y > 1e-9 ? d / y : 0.0;
-    double curve = clamp(mid + d * (1.0 - expo + expo * r * r), 0.0, 1.0);
+    const double x = clamp((clamp(stick, 0.0, 1.0) - mincheck) / (1.0 - mincheck), 0.0, 1.0);
+    double t = clamp(curve(x), 0.0, 1.0);
     // mixer.c applyThrottleLimit.
     if (limit_type == Limit::Scale) {
-        curve *= limit;
+        t *= limit;
     } else if (limit_type == Limit::Clip) {
-        curve = std::min(curve, limit);
+        t = std::min(t, limit);
     }
-    return idle + (1.0 - idle) * curve;
+    return idle + (1.0 - idle) * t;
+}
+
+double ThrottleMap::osdPercent(double stick) const {
+    // core.c calculateThrottlePercent.
+    return clamp((clamp(stick, 0.0, 1.0) - mincheck) / (1.0 - mincheck), 0.0, 1.0) * 100.0;
 }
 
 double ThrottleMap::stickFor(double motor_output) const {
@@ -276,6 +290,7 @@ ThrottleMap throttleMapFromCli(const std::vector<std::string>& lines) {
     constexpr int kRateProfiles = 4;
     std::array<ThrottleMap, kRateProfiles> profiles{};
     double idle = ThrottleMap{}.idle;
+    double mincheck = ThrottleMap{}.mincheck;
     int current = 0;
     for (const std::string& l : lines) {
         int index = 0;
@@ -292,7 +307,9 @@ ThrottleMap throttleMapFromCli(const std::vector<std::string>& lines) {
         const double value = std::atof(text);
         ThrottleMap& t = profiles[static_cast<std::size_t>(current)];
         if (n == "motor_idle") idle = value / 10000.0;
+        if (n == "min_check") mincheck = (value - 1000.0) / 1000.0;
         if (n == "thr_mid") t.mid = value / 100.0;
+        if (n == "thr_hover") t.hover = value / 100.0;
         if (n == "thr_expo") t.expo = value / 100.0;
         if (n == "throttle_limit_percent") t.limit = value / 100.0;
         if (n == "throttle_limit_type") {
@@ -304,6 +321,7 @@ ThrottleMap throttleMapFromCli(const std::vector<std::string>& lines) {
     }
     ThrottleMap t = profiles[static_cast<std::size_t>(current)];
     t.idle = idle;
+    t.mincheck = mincheck;
     return t;
 }
 
@@ -567,6 +585,8 @@ DroneParams buildDrone(const DroneSpec& s, std::vector<std::string>* notes) {
     if (const auto* v = advanced(s, "wall_effect_coeff", 1)) p.aero.wall_effect_coeff = (*v)[0];
 
     p.esc.active_braking = true;
+    p.esc.dead_duty = 0.075;  // fitted to Simon's Pavo20 logs (validation/pavo20/2026-12-03)
+    if (const auto* v = advanced(s, "esc_dead_duty", 1)) p.esc.dead_duty = (*v)[0];
 
     // IMU: vibration amplitudes are given at hover rpm.
     p.sensors.blades = s.prop.blades;

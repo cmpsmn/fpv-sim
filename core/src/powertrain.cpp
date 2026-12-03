@@ -55,7 +55,7 @@ MotorEsc::MotorEsc(const MotorParams& m, const EscParams& e, const PropParams& p
     : m_(m), e_(e), j_(m.rotor_inertia + prop.inertia) {}
 
 void MotorEsc::step(double cmd, double v_bus, double load_torque, double dt) {
-    duty_ = clamp(cmd, 0.0, 1.0) * e_.max_duty;
+    duty_ = e_.effectiveDuty(cmd);
     const double kv = kvRad();
     const double back_emf = w_ / kv;
     double i = (duty_ * v_bus - back_emf) / m_.resistance_ohm;
