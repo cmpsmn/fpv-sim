@@ -101,6 +101,7 @@ bool LockstepSession::ensureConfigured(const std::vector<std::string>& commands,
         step(rc, 2);
         cli.poll();
     }
+    cli_transcript_ = cli.transcript();
     if (!cli.done()) {
         error = "CLI configuration did not finish:\n" + cli.transcript();
         proc_->stop();

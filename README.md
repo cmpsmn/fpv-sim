@@ -51,6 +51,22 @@ Keys: R reset the drone, C FPV or chase camera, F1 radio setup, Esc quit.
 Phase 0 limits: the drone collides with the floor only (walls, gates and the ceiling are
 visual until Jolt arrives in Phase 1), and there is no prop wash, noise or video latency yet.
 
+## Drones
+
+A drone is a folder under `drones/`: `drone.json` (frame, motor, prop, battery, weights)
+and `betaflight.txt` (its Betaflight settings, applied to SITL before flight). The model
+builder derives every physics value from the file: prop coefficients by blade element
+theory, motor resistance and no-load current from the stator size and KV, inertia and
+centre of mass from the component layout. Values under `advanced` override the derived
+ones (the log fit in M1.6 writes there).
+
+```sh
+build/apps/fpv-drone-info drones/pavo20-pro-ii-4s/drone.json
+```
+
+prints what was derived and the steady-state stats (thrust-to-weight, hover throttle
+through the drone's Betaflight throttle curve, hover current, flight time).
+
 ## How lockstep works
 
 `third_party/betaflight-patches/0001-sitl-lockstep.patch` (build flag `SIMULATOR_LOCKSTEP`)

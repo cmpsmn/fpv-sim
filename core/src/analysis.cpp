@@ -47,7 +47,7 @@ OperatingPoint steadyState(const DroneParams& p, double duty, double soc) {
     return op;
 }
 
-DerivedStats deriveStats(const DroneParams& p) {
+DerivedStats deriveStats(const DroneParams& p, const ThrottleMap& throttle) {
     DerivedStats s;
     s.all_up_mass_kg = p.totalMass();
     const double weight = s.all_up_mass_kg * kGravity;
@@ -66,6 +66,7 @@ DerivedStats deriveStats(const DroneParams& p) {
     }
     const OperatingPoint hover = steadyState(p, 0.5 * (lo + hi), 0.5);
     s.hover_throttle = hover.duty;
+    s.hover_stick = throttle.stickFor(hover.duty);
     s.hover_rpm = hover.rpm;
     s.hover_current_a = p.avionics_current_a + kMotorCount * hover.current_a;
     s.flight_time_hover_min = 0.8 * p.battery.capacity_mah / 1000.0 / s.hover_current_a * 60.0;

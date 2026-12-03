@@ -14,9 +14,11 @@
 // Prop:
 //   T = C_T(J) * rho * n^2 * D^4,  Q = C_P(J) / (2 pi) * rho * n^2 * D^5,  J = V_axial / (n D)
 // C_T and C_P fall with advance ratio, so thrust drops in a fast climb and rises when
-// descending into clean air. Vortex ring state is handled in the aero model.
+// descending into clean air. They come from a blade-element table (prop_bem.hpp), or
+// from a linear fallback. Vortex ring state is handled in the aero model.
 
 #include "fpv/math.hpp"
+#include "fpv/prop_bem.hpp"
 
 namespace fpv {
 
@@ -43,6 +45,17 @@ struct PropParams {
     double cp0 = 0.08;        ///< static power coefficient
     /// Advance ratio at which thrust reaches zero. Roughly pitch/diameter for small props.
     double j_zero_thrust = 0.75;
+    /// Blade-element coefficients over advance ratio. When valid they replace the linear
+    /// ct0/cp0 model above (the model builder always fills it).
+    PropTable table;
+    /// Multipliers on the table, for fitting to logs (1 = pure blade-element result).
+    double ct_scale = 1.0;
+    double cp_scale = 1.0;
+    /// Static thrust added by a duct around the prop, as a fraction of the prop's own
+    /// thrust (lip suction). It fades out linearly by J = duct_gain_fade_j, where the
+    /// duct turns into drag. Power is unchanged. The full duct model comes with M1.2.
+    double duct_gain = 0.0;
+    double duct_gain_fade_j = 0.5;
 };
 
 struct PropForces {

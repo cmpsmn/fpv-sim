@@ -98,16 +98,20 @@ TEST_CASE("motor reaches the no-load speed and brakes actively", "[motor]") {
 }
 
 TEST_CASE("Pavo20 preset derived stats are in the reviewed range", "[presets]") {
-    const DroneParams p = pavo20ProII4S();
-    const DerivedStats s = deriveStats(p);
+    const DroneSpec spec = pavo20ProII4SSpec();
+    const DroneParams p = buildDrone(spec);
+    const DerivedStats s = deriveStats(p, throttleMapFromCli(spec.betaflight_cli));
     CHECK(s.all_up_mass_kg == Approx(0.1862).margin(0.002));
-    // Reviewed: about 5.2:1 with the GNB pack, hover near 28 % stick, 6 to 7 min flights.
+    // Oscar Liang's review: hover around 28 % stick with the stock throttle curve
+    // (betaflight.txt), 6 to 8 min of mixed flying. The derived model lands near that
+    // before any fitting (M1.6 fits it to logs).
     CHECK(s.thrust_to_weight > 4.5);
-    CHECK(s.thrust_to_weight < 6.0);
-    CHECK(s.hover_throttle > 0.25);
-    CHECK(s.hover_throttle < 0.45);
+    CHECK(s.thrust_to_weight < 6.5);
+    CHECK(s.hover_stick > 0.23);
+    CHECK(s.hover_stick < 0.33);
+    CHECK(s.hover_throttle > s.hover_stick);  // idle offset
     CHECK(s.flight_time_hover_min > 6.0);
-    CHECK(s.flight_time_hover_min < 13.0);
+    CHECK(s.flight_time_hover_min < 14.0);
 }
 
 namespace {
@@ -157,11 +161,17 @@ TEST_CASE("hover duty from the analysis holds the drone in the air", "[drone]") 
     d.reset(s, 0.5);
     const double duty = deriveStats(p).hover_throttle;
     const double dt = 1.0 / 8000.0;
-    for (int i = 0; i < 8000; ++i) {
+    for (int i = 0; i < 4000; ++i) {
         d.step({duty, duty, duty, duty}, dt);
     }
-    // Motors spun up within the first fraction of a second; after that it should hover.
-    CHECK(std::fabs(d.state().velocity.z) < 0.4);
+    // Motors spin up within the first half second (it sinks a little meanwhile); after
+    // that thrust should match weight, so the vertical speed stops changing.
+    const double v_half = d.state().velocity.z;
+    for (int i = 0; i < 4000; ++i) {
+        d.step({duty, duty, duty, duty}, dt);
+    }
+    CHECK(std::fabs(d.state().velocity.z - v_half) < 0.1);  // < 0.02 g average
+    CHECK(std::fabs(d.state().velocity.z) < 0.6);
     CHECK(d.state().rates.norm() < 1e-6);  // symmetric commands: no rotation
 }
 

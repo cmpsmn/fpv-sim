@@ -54,7 +54,8 @@ bool FpvSim::start(const String& sitl_path, const String& workdir) {
         UtilityFunctions::push_error("FpvSim: SITL binary not found: ", sitl_path);
         return false;
     }
-    runner_ = std::make_unique<fpv::sitl::SimRunner>(fpv::pavo20ProII4S(), bin.string(),
+    const fpv::DroneSpec spec = fpv::pavo20ProII4SSpec();
+    runner_ = std::make_unique<fpv::sitl::SimRunner>(fpv::buildDrone(spec), spec.betaflight_cli, bin.string(),
                                                      std::filesystem::path(workdir.utf8().get_data()));
     runner_->start();
     return true;

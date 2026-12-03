@@ -44,8 +44,9 @@ int main(int argc, char** argv) {
     const fs::path workdir = argc > 3 ? fs::path(argv[3]) : fs::path("/tmp/fpv-headless");
     fs::remove_all(workdir);
 
-    const DroneParams params = pavo20ProII4S();
-    const DerivedStats stats = deriveStats(params);
+    const DroneSpec spec = pavo20ProII4SSpec();
+    const DroneParams params = buildDrone(spec);
+    const DerivedStats stats = deriveStats(params, throttleMapFromCli(spec.betaflight_cli));
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     std::printf("Drone: %s, %.1f g, T/W %.2f, model hover duty %.3f\n", params.name.c_str(),
                 stats.all_up_mass_kg * 1000.0, stats.thrust_to_weight, stats.hover_throttle);
@@ -58,11 +59,16 @@ int main(int argc, char** argv) {
     std::string error;
 
     // ---- Pass 1: configure Betaflight through the CLI, then "save" (SITL exits) ----
-    if (!session.ensureConfigured(sitl::defaultSetupCommands(), error)) {
+    std::vector<std::string> setup = sitl::defaultSetupCommands();
+    setup.insert(setup.end(), spec.betaflight_cli.begin(), spec.betaflight_cli.end());
+    if (!session.ensureConfigured(setup, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
     }
     std::printf("Configured SITL in %.2f s sim time\n", session.time());
+    if (std::getenv("FPV_DEBUG_CLI")) {
+        std::printf("%s\n", session.cliTranscript().c_str());
+    }
 
     // ---- Pass 2: arm and hover ----
     if (!session.start(error)) {

@@ -10,6 +10,6 @@ list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 include(CTest)
 include(Catch)
 
-add_executable(fpv_tests test_packets.cpp test_physics.cpp)
+add_executable(fpv_tests test_packets.cpp test_physics.cpp test_model.cpp)
 target_link_libraries(fpv_tests PRIVATE fpvsitl fpvcore Catch2::Catch2WithMain fpv_warnings)
 catch_discover_tests(fpv_tests)

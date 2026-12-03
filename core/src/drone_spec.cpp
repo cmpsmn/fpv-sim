@@ -1,0 +1,460 @@
+#include "fpv/drone_spec.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <nlohmann/json.hpp>
+
+#include "fpv/prop_bem.hpp"
+
+namespace fpv {
+
+using nlohmann::json;
+
+namespace {
+
+// ---------------------------------------------------------------- JSON
+
+template <typename T>
+void read(const json& j, const char* key, T& out) {
+    if (j.contains(key) && !j.at(key).is_null()) {
+        out = j.at(key).get<T>();
+    }
+}
+
+std::string fmt(const char* f, double a) {
+    char buf[160];
+    std::snprintf(buf, sizeof(buf), f, a);
+    return buf;
+}
+
+std::string fmt3(const char* f, double a, double b, double c) {
+    char buf[200];
+    std::snprintf(buf, sizeof(buf), f, a, b, c);
+    return buf;
+}
+
+// ---------------------------------------------------------------- reference values
+//
+// One reference motor anchors the stator scaling: a 1104 at 5500 KV with 0.42 ohm and
+// 0.40 A no-load current (typical of the LAVA 1104 class; estimates until fitted).
+constexpr double kRefStatorVolume = 11.0 * 11.0 * 4.0;  // d^2 h, mm^3
+constexpr double kRefKm = 0.00268;                     // Nm / sqrt(W), motor constant
+constexpr double kRefI0PerKkv = 0.40 / 5.5;            // A per 1000 KV
+
+/// "1104" -> 11 x 4 mm, "1202.5" -> 12 x 2.5 mm, "2207" -> 22 x 7 mm.
+bool parseStator(const std::string& s, double& d, double& h) {
+    if (s.size() < 4) {
+        return false;
+    }
+    try {
+        d = std::stod(s.substr(0, 2));
+        h = std::stod(s.substr(2));
+    } catch (...) {
+        return false;
+    }
+    return d > 0.0 && h > 0.0;
+}
+
+double connectorResistance(const std::string& c) {
+    if (c == "xt60") return 0.004;
+    if (c == "xt30") return 0.008;
+    if (c == "bt2.0" || c == "bt2" || c == "ph2.0" || c == "ph2") return 0.020;
+    if (c == "a30") return 0.010;
+    return 0.010;
+}
+
+Chemistry chemistryFrom(const std::string& c) {
+    if (c == "lihv") return Chemistry::LiHV;
+    if (c == "liion") return Chemistry::LiIon;
+    return Chemistry::LiPo;
+}
+
+/// Accumulates point masses and simple shapes into total mass, centre of mass and the
+/// inertia tensor diagonal about the centre of mass (parallel axis theorem).
+struct MassSum {
+    double m = 0.0;
+    Vec3 first;   // sum m * p
+    Vec3 second;  // sum m * (p_y^2 + p_z^2, p_x^2 + p_z^2, p_x^2 + p_y^2) about the origin
+    Vec3 own;     // sum of each part's inertia about its own centre
+
+    void add(double mass, const Vec3& p, const Vec3& own_inertia) {
+        m += mass;
+        first = first + p * mass;
+        second = second + Vec3{p.y * p.y + p.z * p.z, p.x * p.x + p.z * p.z, p.x * p.x + p.y * p.y} * mass;
+        own = own + own_inertia;
+    }
+    [[nodiscard]] Vec3 com() const { return first * (1.0 / m); }
+    [[nodiscard]] Vec3 inertiaAboutCom() const {
+        const Vec3 c = com();
+        const Vec3 shift{c.y * c.y + c.z * c.z, c.x * c.x + c.z * c.z, c.x * c.x + c.y * c.y};
+        return own + second - shift * m;
+    }
+};
+
+Vec3 boxInertia(double m, double lx, double ly, double lz) {
+    return Vec3{ly * ly + lz * lz, lx * lx + lz * lz, lx * lx + ly * ly} * (m / 12.0);
+}
+
+// Heights in the body (FRD, z down) relative to the frame plate.
+constexpr double kMotorZ = -0.004;
+constexpr double kPropZ = -0.010;
+constexpr double kDuctZ = -0.005;
+constexpr double kDuctBottomZ = 0.009;
+constexpr double kAvionicsZ = -0.010;
+constexpr double kAvionicsTopZ = -0.018;
+
+const std::vector<double>* advanced(const DroneSpec& s, const char* key, std::size_t n) {
+    const auto it = s.advanced.find(key);
+    if (it == s.advanced.end() || it->second.size() != n) {
+        return nullptr;
+    }
+    return &it->second;
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------- parse / write
+
+std::optional<DroneSpec> parseDroneSpec(const std::string& json_text, std::string& error) {
+    DroneSpec s;
+    try {
+        const json j = json::parse(json_text, nullptr, true, /*ignore_comments=*/true);
+        read(j, "schema", s.schema);
+        if (s.schema != 1) {
+            error = "unsupported drone file schema " + std::to_string(s.schema);
+            return std::nullopt;
+        }
+        read(j, "name", s.name);
+        if (j.contains("frame")) {
+            const json& f = j["frame"];
+            read(f, "size_mm", s.frame.size_mm);
+            read(f, "layout", s.frame.layout);
+            read(f, "ducts", s.frame.ducts);
+        }
+        if (j.contains("weight")) {
+            read(j["weight"], "dry_g", s.weight.dry_g);
+            read(j["weight"], "avionics_g", s.weight.avionics_g);
+        }
+        if (j.contains("motor")) {
+            const json& m = j["motor"];
+            read(m, "stator", s.motor.stator);
+            read(m, "kv", s.motor.kv);
+            read(m, "mass_g", s.motor.mass_g);
+        }
+        if (j.contains("prop")) {
+            const json& p = j["prop"];
+            read(p, "diameter_mm", s.prop.diameter_mm);
+            read(p, "pitch_in", s.prop.pitch_in);
+            read(p, "blades", s.prop.blades);
+            read(p, "mass_g", s.prop.mass_g);
+            read(p, "chord_scale", s.prop.chord_scale);
+        }
+        if (j.contains("battery")) {
+            const json& b = j["battery"];
+            read(b, "cells", s.battery.cells);
+            read(b, "chemistry", s.battery.chemistry);
+            read(b, "capacity_mah", s.battery.capacity_mah);
+            read(b, "mass_g", s.battery.mass_g);
+            read(b, "connector", s.battery.connector);
+            read(b, "length_mm", s.battery.length_mm);
+            read(b, "width_mm", s.battery.width_mm);
+            read(b, "height_mm", s.battery.height_mm);
+        }
+        if (j.contains("camera")) {
+            read(j["camera"], "uptilt_deg", s.camera.uptilt_deg);
+            read(j["camera"], "fov_deg", s.camera.fov_deg);
+        }
+        read(j, "avionics_current_a", s.avionics_current_a);
+        if (j.contains("advanced")) {
+            for (const auto& [key, value] : j["advanced"].items()) {
+                if (key.rfind("_", 0) == 0) {
+                    continue;  // "_comment" and friends
+                }
+                if (std::find(kAdvancedKeys.begin(), kAdvancedKeys.end(), key) == kAdvancedKeys.end()) {
+                    error = "unknown advanced key: " + key;
+                    return std::nullopt;
+                }
+                if (value.is_number()) {
+                    s.advanced[key] = {value.get<double>()};
+                } else {
+                    s.advanced[key] = value.get<std::vector<double>>();
+                }
+            }
+        }
+    } catch (const std::exception& e) {
+        error = e.what();
+        return std::nullopt;
+    }
+    if (s.frame.layout != "quad_x") {
+        error = "only quad_x frames are supported so far";
+        return std::nullopt;
+    }
+    if (s.weight.dry_g <= 0.0 || s.battery.cells < 1 || s.prop.blades < 2 || s.motor.kv <= 0.0) {
+        error = "dry weight, cell count, blade count and KV must be set";
+        return std::nullopt;
+    }
+    return s;
+}
+
+std::string droneSpecToJson(const DroneSpec& s) {
+    json j;
+    j["schema"] = s.schema;
+    j["name"] = s.name;
+    j["frame"] = {{"size_mm", s.frame.size_mm}, {"layout", s.frame.layout}, {"ducts", s.frame.ducts}};
+    j["weight"] = {{"dry_g", s.weight.dry_g}, {"avionics_g", s.weight.avionics_g}};
+    j["motor"] = {{"stator", s.motor.stator}, {"kv", s.motor.kv}, {"mass_g", s.motor.mass_g}};
+    j["prop"] = {{"diameter_mm", s.prop.diameter_mm}, {"pitch_in", s.prop.pitch_in},
+                 {"blades", s.prop.blades}, {"mass_g", s.prop.mass_g},
+                 {"chord_scale", s.prop.chord_scale}};
+    j["battery"] = {{"cells", s.battery.cells},       {"chemistry", s.battery.chemistry},
+                    {"capacity_mah", s.battery.capacity_mah}, {"mass_g", s.battery.mass_g},
+                    {"connector", s.battery.connector}, {"length_mm", s.battery.length_mm},
+                    {"width_mm", s.battery.width_mm},   {"height_mm", s.battery.height_mm}};
+    j["camera"] = {{"uptilt_deg", s.camera.uptilt_deg}, {"fov_deg", s.camera.fov_deg}};
+    j["avionics_current_a"] = s.avionics_current_a;
+    json adv = json::object();
+    for (const auto& [k, v] : s.advanced) {
+        adv[k] = v.size() == 1 ? json(v[0]) : json(v);
+    }
+    j["advanced"] = adv;
+    return j.dump(2);
+}
+
+// ---------------------------------------------------------------- Betaflight CLI
+
+std::vector<std::string> parseCliLines(const std::string& text) {
+    std::vector<std::string> out;
+    std::size_t pos = 0;
+    while (pos <= text.size()) {
+        std::size_t end = text.find('\n', pos);
+        if (end == std::string::npos) {
+            end = text.size();
+        }
+        std::string line = text.substr(pos, end - pos);
+        const auto first = line.find_first_not_of(" \t\r");
+        const auto last = line.find_last_not_of(" \t\r");
+        if (first != std::string::npos && line[first] != '#') {
+            out.push_back(line.substr(first, last - first + 1));
+        }
+        pos = end + 1;
+    }
+    return out;
+}
+
+double ThrottleMap::motorOutput(double stick) const {
+    // rc.c: lookupThrottleRC = mid + d * (1 - expo + expo * (d / y)^2), d = stick - mid,
+    // y = mid below the mid point and 1 - mid above it; then idle + (1 - idle) * that.
+    const double s = clamp(stick, 0.0, 1.0);
+    const double d = s - mid;
+    const double y = d < 0.0 ? mid : 1.0 - mid;
+    const double r = y > 1e-9 ? d / y : 0.0;
+    const double curve = mid + d * (1.0 - expo + expo * r * r);
+    return idle + (1.0 - idle) * clamp(curve, 0.0, 1.0);
+}
+
+double ThrottleMap::stickFor(double motor_output) const {
+    double lo = 0.0;
+    double hi = 1.0;
+    for (int i = 0; i < 50; ++i) {
+        const double m = 0.5 * (lo + hi);
+        (motorOutput(m) < motor_output ? lo : hi) = m;
+    }
+    return 0.5 * (lo + hi);
+}
+
+ThrottleMap throttleMapFromCli(const std::vector<std::string>& lines) {
+    ThrottleMap t;
+    for (const std::string& l : lines) {
+        char name[64] = {};
+        double value = 0.0;
+        if (std::sscanf(l.c_str(), "set %63s = %lf", name, &value) != 2) {
+            continue;
+        }
+        const std::string n = name;
+        if (n == "motor_idle") t.idle = value / 10000.0;
+        if (n == "thr_mid") t.mid = value / 100.0;
+        if (n == "thr_expo") t.expo = value / 100.0;
+    }
+    return t;
+}
+
+// ---------------------------------------------------------------- mass properties
+
+MassProperties estimateMassProperties(const DroneSpec& s) {
+    const double diag = s.frame.size_mm / 1000.0;
+    const double a = diag / (2.0 * std::sqrt(2.0));  // motor x and y offset
+    const std::array<Vec3, 4> corners{Vec3{-a, a, 0.0}, Vec3{a, a, 0.0}, Vec3{-a, -a, 0.0}, Vec3{a, -a, 0.0}};
+    const double prop_r = s.prop.diameter_mm / 2000.0;
+    const bool ducted = s.frame.ducts != "none";
+
+    double d_mm = 11.0;
+    double h_mm = 4.0;
+    parseStator(s.motor.stator, d_mm, h_mm);
+
+    MassSum sum;
+    const double m_motor = s.motor.mass_g / 1000.0;
+    const double m_prop = s.prop.mass_g / 1000.0;
+    const double m_avionics = s.weight.avionics_g / 1000.0;
+    const double m_frame =
+        std::max(0.1 * s.weight.dry_g / 1000.0, s.weight.dry_g / 1000.0 - 4.0 * (m_motor + m_prop) - m_avionics);
+
+    for (const Vec3& c : corners) {
+        // Motor as a short solid cylinder, prop as a thin disc of rods.
+        const double r_m = d_mm / 2000.0 + 0.0015;
+        const double i_m = 0.5 * m_motor * r_m * r_m;
+        sum.add(m_motor, {c.x, c.y, kMotorZ}, {0.5 * i_m, 0.5 * i_m, i_m});
+        const double i_p = m_prop * prop_r * prop_r / 4.0;  // blades in all directions on average
+        sum.add(m_prop, {c.x, c.y, kPropZ}, {0.5 * i_p, 0.5 * i_p, i_p});
+    }
+    // Frame: with ducts, a bit over half of it is the four duct rings.
+    const double duct_share = ducted ? 0.55 : 0.0;
+    if (ducted) {
+        const double m_ring = duct_share * m_frame / 4.0;
+        const double r = prop_r + 0.002;
+        for (const Vec3& c : corners) {
+            sum.add(m_ring, {c.x, c.y, kDuctZ}, {0.5 * m_ring * r * r, 0.5 * m_ring * r * r, m_ring * r * r});
+        }
+    }
+    const double plate = 0.6 * diag;
+    sum.add((1.0 - duct_share) * m_frame, {0.0, 0.0, 0.0}, boxInertia((1.0 - duct_share) * m_frame, plate, plate, 0.003));
+    sum.add(m_avionics, {0.0, 0.0, kAvionicsZ}, boxInertia(m_avionics, 0.030, 0.030, 0.016));
+
+    // Battery strapped on top, length along the roll axis.
+    const double m_bat = s.battery.mass_g / 1000.0;
+    double l = s.battery.length_mm / 1000.0;
+    double w = s.battery.width_mm / 1000.0;
+    double h = s.battery.height_mm / 1000.0;
+    if (l <= 0.0 || w <= 0.0 || h <= 0.0) {
+        // Packs run about 2.1 g/cm^3; assume a typical 1.85 : 1 length-to-width footprint.
+        const double volume = m_bat / 2100.0;
+        w = std::cbrt(volume / (1.85 * 0.85));
+        l = 1.85 * w;
+        h = volume / (l * w);
+    }
+    sum.add(m_bat, {0.0, 0.0, kAvionicsTopZ - 0.5 * h}, boxInertia(m_bat, l, w, h));
+
+    MassProperties mp;
+    mp.total_kg = sum.m;
+    mp.com_from_plate = sum.com();
+    mp.inertia_diag = sum.inertiaAboutCom();
+    mp.rotor_height_m = mp.com_from_plate.z - kPropZ;
+    return mp;
+}
+
+// ---------------------------------------------------------------- builder
+
+DroneParams buildDrone(const DroneSpec& s, std::vector<std::string>* notes) {
+    auto note = [&](const std::string& line) {
+        if (notes) {
+            notes->push_back(line);
+        }
+    };
+    DroneParams p;
+    p.name = s.name;
+    p.mass_dry_kg = s.weight.dry_g / 1000.0;
+    p.avionics_current_a = s.avionics_current_a;
+
+    // Mass properties and rotor placement.
+    const MassProperties mp = estimateMassProperties(s);
+    p.inertia_diag = mp.inertia_diag;
+    double rotor_height = mp.rotor_height_m;
+    if (const auto* v = advanced(s, "inertia_kgm2", 3)) {
+        p.inertia_diag = {(*v)[0], (*v)[1], (*v)[2]};
+        note("inertia: from advanced");
+    } else {
+        note(fmt3("inertia: %.3g %.3g %.3g kg m^2 (estimated from components)", mp.inertia_diag.x,
+                  mp.inertia_diag.y, mp.inertia_diag.z));
+    }
+    if (const auto* v = advanced(s, "rotor_height_mm", 1)) {
+        rotor_height = (*v)[0] / 1000.0;
+    }
+    note(fmt("props %.1f mm above the centre of mass", rotor_height * 1000.0));
+    p.rotors = quadXLayout(s.frame.size_mm / 1000.0, rotor_height);
+
+    // Contact points: duct (or motor) bottoms and the frame centre, relative to the CoM.
+    const double a = s.frame.size_mm / 1000.0 / (2.0 * std::sqrt(2.0));
+    const double bottom = (s.frame.ducts != "none" ? kDuctBottomZ : 0.004) - mp.com_from_plate.z;
+    p.contact_points = {Vec3{-a, a, bottom}, Vec3{a, a, bottom}, Vec3{-a, -a, bottom}, Vec3{a, -a, bottom},
+                        Vec3{0.0, 0.0, 0.004 - mp.com_from_plate.z}};
+
+    // Motor from stator size and KV.
+    double d_mm = 11.0;
+    double h_mm = 4.0;
+    if (!parseStator(s.motor.stator, d_mm, h_mm)) {
+        note("motor: could not read stator size '" + s.motor.stator + "', using 1104");
+    }
+    const double vol_ratio = d_mm * d_mm * h_mm / kRefStatorVolume;
+    const double kt = 60.0 / (2.0 * kPi * s.motor.kv);  // Nm per A
+    const double km = kRefKm * std::pow(vol_ratio, 0.75);
+    p.motor.kv_rpm_per_v = s.motor.kv;
+    p.motor.mass_kg = s.motor.mass_g / 1000.0;
+    p.motor.resistance_ohm = (kt / km) * (kt / km);
+    p.motor.no_load_current_a = kRefI0PerKkv * s.motor.kv / 1000.0 * std::pow(vol_ratio, 0.8);
+    const double r_bell = d_mm / 2000.0 + 0.0015;
+    p.motor.rotor_inertia = 0.8 * 0.45 * p.motor.mass_kg * r_bell * r_bell;
+    if (const auto* v = advanced(s, "motor_resistance_ohm", 1)) p.motor.resistance_ohm = (*v)[0];
+    if (const auto* v = advanced(s, "motor_no_load_current_a", 1)) p.motor.no_load_current_a = (*v)[0];
+    if (const auto* v = advanced(s, "motor_rotor_inertia", 1)) p.motor.rotor_inertia = (*v)[0];
+    note(fmt("motor: %.3f ohm", p.motor.resistance_ohm) + fmt(", %.2f A no-load", p.motor.no_load_current_a) +
+         fmt(", rotor %.2g kg m^2", p.motor.rotor_inertia));
+
+    // Prop by blade element.
+    BladeGeometry g;
+    g.diameter_m = s.prop.diameter_mm / 1000.0;
+    g.pitch_m = s.prop.pitch_in * 0.0254;
+    g.blades = s.prop.blades;
+    g.chord_root *= s.prop.chord_scale;
+    g.chord_tip *= s.prop.chord_scale;
+    p.prop.diameter_m = g.diameter_m;
+    p.prop.pitch_m = g.pitch_m;
+    p.prop.blades = g.blades;
+    p.prop.mass_kg = s.prop.mass_g / 1000.0;
+    const double prop_r = 0.5 * g.diameter_m;
+    p.prop.inertia = p.prop.mass_kg * prop_r * prop_r / 4.0;
+    p.prop.table = buildPropTable(g);
+    p.prop.ct0 = p.prop.table.ctStatic();
+    p.prop.cp0 = p.prop.table.cpStatic();
+    p.prop.j_zero_thrust = p.prop.table.jZeroThrust();
+    if (const auto* v = advanced(s, "prop_ct_scale", 1)) p.prop.ct_scale = (*v)[0];
+    if (const auto* v = advanced(s, "prop_cp_scale", 1)) p.prop.cp_scale = (*v)[0];
+    if (const auto* v = advanced(s, "prop_inertia", 1)) p.prop.inertia = (*v)[0];
+    // Whoop ducts: about 15 % extra static thrust from lip suction with the usual 0.5 to
+    // 1 mm tip gap. Estimate until fitted; the full duct model is M1.2.
+    p.prop.duct_gain = s.frame.ducts != "none" ? 0.15 : 0.0;
+    if (const auto* v = advanced(s, "duct_gain", 1)) p.prop.duct_gain = (*v)[0];
+    note(fmt("prop: static CT %.4f", p.prop.ct0 * p.prop.ct_scale) + fmt(", CP %.4f", p.prop.cp0 * p.prop.cp_scale) +
+         fmt(", zero thrust at J = %.2f (blade element)", p.prop.j_zero_thrust) +
+         fmt(", duct +%.0f %% static thrust", p.prop.duct_gain * 100.0));
+
+    // Battery.
+    p.battery.cells = s.battery.cells;
+    p.battery.chemistry = chemistryFrom(s.battery.chemistry);
+    p.battery.capacity_mah = s.battery.capacity_mah;
+    p.battery.mass_kg = s.battery.mass_g / 1000.0;
+    p.battery.r_cell_ohm = 11.7 / s.battery.capacity_mah;  // about 18 mOhm for a good 650 mAh cell
+    p.battery.r_wiring_ohm = connectorResistance(s.battery.connector);
+    p.battery.rc_r_ohm_per_cell = 0.55 * p.battery.r_cell_ohm;
+    p.battery.rc_tau_s = 5.0;
+    if (const auto* v = advanced(s, "battery_r_cell_ohm", 1)) p.battery.r_cell_ohm = (*v)[0];
+    if (const auto* v = advanced(s, "battery_r_wiring_ohm", 1)) p.battery.r_wiring_ohm = (*v)[0];
+    if (const auto* v = advanced(s, "battery_rc_r_ohm_per_cell", 1)) p.battery.rc_r_ohm_per_cell = (*v)[0];
+    if (const auto* v = advanced(s, "battery_rc_tau_s", 1)) p.battery.rc_tau_s = (*v)[0];
+    note(fmt("battery: %.1f mOhm per cell", p.battery.r_cell_ohm * 1000.0) +
+         fmt(", %.1f mOhm wiring", p.battery.r_wiring_ohm * 1000.0));
+
+    // Drag scales with frame area; ducts add side area. Estimates until fitted.
+    const double area = (s.frame.size_mm / 93.9) * (s.frame.size_mm / 93.9);
+    const double side = s.frame.ducts != "none" ? 1.0 : 0.7;
+    p.aero.drag_linear = Vec3{0.004 * side, 0.004 * side, 0.006} * area;
+    p.aero.drag_quadratic = Vec3{0.0030 * side, 0.0030 * side, 0.0080} * area;
+    p.aero.rotor_drag_coeff = 2.0e-5 * (s.prop.diameter_mm / 55.88) * (s.prop.blades / 3.0);
+    if (const auto* v = advanced(s, "drag_linear", 3)) p.aero.drag_linear = {(*v)[0], (*v)[1], (*v)[2]};
+    if (const auto* v = advanced(s, "drag_quadratic", 3)) p.aero.drag_quadratic = {(*v)[0], (*v)[1], (*v)[2]};
+    if (const auto* v = advanced(s, "rotor_drag_coeff", 1)) p.aero.rotor_drag_coeff = (*v)[0];
+
+    p.esc.active_braking = true;
+    return p;
+}
+
+}  // namespace fpv
