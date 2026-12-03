@@ -1,19 +1,24 @@
 class_name BetaflightAppPanel
 extends Control
 ## The Betaflight App inside the sim (F2): a bar with a close button over a native web
-## view showing app.betaflight.com, which connects to the simulated flight controller by
+## view showing the Betaflight App, which connects to the simulated flight controller by
 ## itself (?connect=ws://127.0.0.1:5770, through the sim's WebSocket bridge).
 ##
+## Browsers don't let a public https page (app.betaflight.com) open a plain ws:// connection
+## to this computer, so the App is served from http://127.0.0.1:5771 by BetaflightAppProxy,
+## which passes app.betaflight.com's files through (and keeps a copy for offline use).
+##
 ## The web view comes from the Godot WRY add-on (game/addons/godot_wry, class WebView).
-## Without it the App opens in the system browser, still connecting by itself.
+## Without it the App opens in the system browser, from the same local address.
 
 signal closed
 
-const APP_URL := "https://app.betaflight.com/"
+const APP_URL := "http://127.0.0.1:%d/" % BetaflightAppProxy.PORT
 const CONNECT := "ws://127.0.0.1:5770"
 const BAR_HEIGHT := 40
 
 var web: Control  # WRY's WebView, when the add-on is installed
+var proxy := BetaflightAppProxy.new()
 var _bar: PanelContainer
 var _info: Label
 
@@ -30,6 +35,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
+	proxy.start()  # also for a browser opened by hand while the game runs
 	_bar = PanelContainer.new()
 	_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	_bar.custom_minimum_size.y = BAR_HEIGHT
@@ -52,8 +58,13 @@ func _ready() -> void:
 		row.add_child(btn)
 
 
+func _exit_tree() -> void:
+	proxy.stop()
+
+
 ## Shows the App. Returns false when it went to the system browser instead.
 func open() -> bool:
+	proxy.start()
 	if not embedded_available():
 		OS.shell_open(url())
 		return false
