@@ -45,8 +45,12 @@ scripts/run_game.sh --smoke    # headless checks: builder, quick tune, App link,
 On first start a short wizard maps your sticks (F1 runs it again). That is all the sim
 needs: without an arm switch it arms by itself once the throttle has been down for half a
 second (R disarms, and it arms again the same way). Switches are optional (F3): they go
-to Betaflight as plain AUX channels, like a receiver; the wizard asks for the switch on
-AUX1 (channel 5), AUX2 and so on, and Esc ends the list. Which switch arms or selects a
+to Betaflight as plain AUX channels, like a receiver; for each of AUX1 (channel 5), AUX2
+and so on the wizard asks for the switch's low, high and middle position (Space for a
+two-position switch), and Esc ends the list. It learns how the radio reports each
+position: an axis, a push button that toggles, or a combination of held buttons (the DJI
+RC3 reports each 3-position switch as two buttons), so Betaflight sees 1000, 1500 and
+2000 like on the real quad. Which switch arms or selects a
 mode is set in Betaflight (Modes tab, or the drone's `aux` lines); the Pavo20 preset has
 Simon's real modes (AUX2 arms, AUX1 low/middle/high is angle/horizon/acro, so without
 switches it flies angle). A drone without modes of its own arms on AUX1 and flies angle

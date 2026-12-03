@@ -78,6 +78,8 @@ func _initialize() -> void:
 	rc.wizard_start()
 	_check(not rc.wizard_skip() and rc.wizard_active(), "Esc without a saved setup keeps the setup open")
 
+	_switch_tests()
+
 	if fails.is_empty():
 		print("radio_test PASS")
 		quit(0)
@@ -90,3 +92,68 @@ func _initialize() -> void:
 func _check(ok: bool, what: String) -> void:
 	if not ok:
 		fails.append(what)
+
+
+## Raw inputs with the given buttons held and every axis at rest.
+func _sample(held: Array, axis4 := 0.0) -> Dictionary:
+	var s := {}
+	for i in RcInput.AXES:
+		s["a%d" % i] = 0.0
+	s["a4"] = axis4
+	for i in RcInput.BUTTONS:
+		s["b%d" % i] = 1.0 if i in held else 0.0
+	return s
+
+
+func _step_of(rc: RcInput, key: String) -> int:
+	var steps: Array = rc._steps()
+	for i in steps.size():
+		if steps[i][0] == key:
+			return i
+	return -1
+
+
+## The switch setup with recorded positions, like Simon's DJI RC3: its right switch is
+## none / b5 / b6 (up, middle, down), its left one b7 / none / b8.
+func _switch_tests() -> void:
+	var rc := RcInput.new()
+	rc.device = 0
+	rc.device_name = "Radio Test Switches"
+	for f in RcInput.REQUIRED:
+		rc.map[f] = {"kind": "axis", "index": RcInput.REQUIRED.find(f), "rest": 0.0, "full": 1.0, "toggle": false}
+	rc.wizard_start(true)
+	rc._baseline = _sample([])
+	# AUX1 = right switch: low none, high b6, middle b5.
+	rc.wizard_step = _step_of(rc, "aux1:low")
+	_check(rc._switch_confirm("aux1:low", _sample([])) == "", "aux1 low")
+	_check(rc._switch_confirm("aux1:high", _sample([6])) == "", "aux1 high")
+	_check(rc._switch_confirm("aux1:mid", _sample([5])) == "", "aux1 mid")
+	_check(rc.wizard_step == _step_of(rc, "aux2:low"), "on to AUX2 after the middle")
+	# AUX2 = left switch: low b7, high b8, middle none.
+	rc._switch_confirm("aux2:low", _sample([7]))
+	rc._switch_confirm("aux2:high", _sample([8]))
+	rc._switch_confirm("aux2:mid", _sample([]))
+	# AUX3 = a two-position switch on an axis.
+	rc._switch_confirm("aux3:low", _sample([], -1.0))
+	rc._switch_confirm("aux3:high", _sample([], 1.0))
+	_check(rc.wizard_no_middle() == "", "Space: two positions")
+	# AUX4 = a push button pressed and released during the HIGH step.
+	rc._switch_confirm("aux4:low", _sample([]))
+	rc._switch_peak["b11"] = 1.0
+	_check(rc._switch_confirm("aux4:high", _sample([])) == "", "push button accepted")
+	rc.wizard_no_middle()
+	_check(rc.wizard_skip() and not rc.wizard_active(), "Esc ends the switch setup")
+	var m := rc.map
+	_check(m.aux1.kind == "buttons" and m.aux1.table == {"": 1000, "6": 2000, "5": 1500}, "right switch: %s" % [m.get("aux1")])
+	_check(m.aux2.kind == "buttons" and m.aux2.table == {"7": 1000, "8": 2000, "": 1500}, "left switch: %s" % [m.get("aux2")])
+	_check(m.aux3.kind == "axis" and m.aux3.index == 4, "axis switch: %s" % [m.get("aux3")])
+	_check(m.aux4.kind == "button" and m.aux4.toggle and m.aux4.index == 11, "push button: %s" % [m.get("aux4")])
+	_check(RcInput.held_key(m.aux1.buttons, _sample([5])) == "5", "held key")
+	# Saved and loaded again.
+	var path := RcInput.profile_path(rc.device_name)
+	var rc2 := RcInput.new()
+	rc2.device = 0
+	rc2.device_name = rc.device_name
+	_check(rc2.load_map() and rc2.map.aux1.table == m.aux1.table, "switch table saved and loaded")
+	_check(rc2.aux_us("aux2") == 1500, "left switch with nothing held reads middle (no radio here)")
+	DirAccess.remove_absolute(path)

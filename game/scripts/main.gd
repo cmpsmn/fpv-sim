@@ -265,6 +265,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_ENTER, KEY_KP_ENTER:
 			if rc.wizard_active():
 				wizard_error = rc.wizard_confirm()
+		KEY_SPACE:
+			if rc.wizard_active():
+				wizard_error = rc.wizard_no_middle()
 		KEY_ESCAPE:
 			if not rc.wizard_active():
 				get_tree().quit()

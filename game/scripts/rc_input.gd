@@ -25,7 +25,10 @@ const SWITCHES := ["aux1", "aux2", "aux3", "aux4", "aux5", "aux6", "aux7", "aux8
 var device := -1
 var device_name := ""
 ## function -> {kind: "axis"|"button", index: int, rest: float, full: float, toggle: bool}
+## or, for a switch reported as held buttons (the DJI RC3's switches: each position is a
+## combination of buttons), {kind: "buttons", buttons: [int], table: {"5,6": us, ...}}.
 var map := {}
+var _last_us := {}
 
 var _toggle_state := {}
 var _last_on := {}
@@ -85,6 +88,10 @@ func load_map() -> bool:
 	for f in cfg.get_sections():
 		if not (f in REQUIRED or f in SWITCHES):
 			continue  # "arm" and "angle" of older versions: switches are AUX channels now
+		if cfg.get_value(f, "kind", "") == "buttons":
+			map[f] = {"kind": "buttons", "buttons": Array(cfg.get_value(f, "buttons", [])),
+				"table": Dictionary(cfg.get_value(f, "table", {}))}
+			continue
 		map[f] = {
 			"kind": cfg.get_value(f, "kind", "axis"),
 			"index": int(cfg.get_value(f, "index", 0)),
@@ -95,7 +102,7 @@ func load_map() -> bool:
 	# A mapping whose "on" value equals its rest value can never switch (saved by an
 	# older wizard for buttons that read pressed at rest). Ask for the wizard again.
 	for f in map.keys():
-		if absf(float(map[f].full) - float(map[f].rest)) < 0.3:
+		if map[f].kind != "buttons" and absf(float(map[f].full) - float(map[f].rest)) < 0.3:
 			push_warning("radio mapping for %s cannot switch; run the radio setup again" % f)
 			map.clear()
 			return false
@@ -185,9 +192,33 @@ func aux_us(f: String) -> int:
 	if not map.has(f):
 		return 1000
 	var m: Dictionary = map[f]
+	if m.kind == "buttons":
+		# The position whose buttons are held now; between two (a switch in motion) the
+		# last one stays.
+		var key := held_key(m.buttons, _sample_buttons())
+		if m.table.has(key):
+			_last_us[f] = int(m.table[key])
+		return _last_us.get(f, 1000)
 	if m.kind == "button" or m.toggle:
 		return 2000 if _switch_on(f) else 1000
 	return int(round(1000.0 + 1000.0 * clampf(_norm(m), 0.0, 1.0)))
+
+
+func _sample_buttons() -> Dictionary:
+	var s := {}
+	if device >= 0:
+		for i in BUTTONS:
+			s["b%d" % i] = 1.0 if Input.is_joy_button_pressed(device, i) else 0.0
+	return s
+
+
+## "5,6" for buttons 5 and 6 held (of `buttons`), "" for none.
+static func held_key(buttons: Array, sample: Dictionary) -> String:
+	var held := []
+	for b in buttons:
+		if float(sample.get("b%d" % int(b), 0.0)) > 0.5:
+			held.append(str(int(b)))
+	return ",".join(held)
 
 
 ## Releases a momentary arm toggle (used on reset and after the wizard).
@@ -266,13 +297,19 @@ const WIZARD_STEPS := [
 	["yaw", "Hold YAW fully RIGHT, then press Enter."],
 ]
 const SWITCH_REST := ["rest", "Switch setup (optional).\nPut every switch in its OFF position, sticks centred, throttle down.\nThen press Enter. Esc keeps the switches you have."]
-const AUX_HINT := "\n(If the switch has three positions, move it to the far one.)\nPress Esc when you are done; the rest stay unassigned."
+const AUX_STEPS := [
+	["low", "AUX%d (channel %d): put the switch you use for it in its LOW position (the one your\nreal quad's Receiver tab shows near 1000), then press Enter.\nA push button: press it once, then Enter.\nEsc when you are done; the rest stay unassigned."],
+	["high", "AUX%d (channel %d): now its HIGH position (near 2000), then press Enter."],
+	["mid", "AUX%d (channel %d): now its MIDDLE position, then press Enter.\nA switch with two positions: press Space."],
+]
 
 var wizard_step := -1
 var _baseline := {}
 var _peak := {}
 var _new_map := {}
 var _switch_mode := false
+var _samples := {}       # AUX step -> raw inputs at that position
+var _switch_peak := {}   # largest movement of each input during this switch's steps
 
 
 func wizard_active() -> bool:
@@ -285,9 +322,13 @@ func _steps() -> Array:
 		return WIZARD_STEPS
 	var steps := [SWITCH_REST]
 	for i in AUX_COUNT:
-		var first := "Flip the switch you use for AUX%d (channel %d) away from its rest position, or press a button once, then press Enter.\nYour real quad's Modes tab shows which AUX does what.%s" % [
-			i + 1, i + 5, "\nWithout an arm switch the sim arms by itself when the throttle is down." if i == arm_aux else ""]
-		steps.append([SWITCHES[i], first + AUX_HINT])
+		for a in AUX_STEPS:
+			var text: String = a[1] % [i + 1, i + 5]
+			if a[0] == "low":
+				text += "\nYour real quad's Modes tab shows which AUX does what."
+				if i == arm_aux:
+					text += "\nWithout an arm switch the sim arms by itself when the throttle is down."
+			steps.append([SWITCHES[i] + ":" + a[0], text])
 	return steps
 
 
@@ -336,6 +377,8 @@ func wizard_update() -> void:
 		var dev := absf(s[k] - _baseline.get(k, 0.0))
 		if dev > _peak.get(k, 0.0):
 			_peak[k] = dev
+		if dev > _switch_peak.get(k, 0.0):
+			_switch_peak[k] = dev
 
 
 ## Returns an error to show, or "" when the step was accepted.
@@ -346,6 +389,8 @@ func wizard_confirm() -> String:
 		_baseline = s
 		_advance()
 		return ""
+	if key.contains(":"):
+		return _switch_confirm(key, s)
 	var used := {}
 	for f in _new_map:
 		used["%s%d" % ["a" if _new_map[f].kind == "axis" else "b", _new_map[f].index]] = true
@@ -387,6 +432,116 @@ func wizard_confirm() -> String:
 	return ""
 
 
+## Inputs already taken by the sticks or by switches set up before.
+func _used() -> Dictionary:
+	var used := {}
+	for f in _new_map:
+		var m: Dictionary = _new_map[f]
+		if m.kind == "buttons":
+			for b in m.buttons:
+				used["b%d" % int(b)] = true
+		else:
+			used["%s%d" % ["a" if m.kind == "axis" else "b", m.index]] = true
+	return used
+
+
+## One position of a switch. After its last position, works out what the switch is:
+## held buttons whose combination differs per position (the RC3), an axis, or a push
+## button that toggles.
+func _switch_confirm(key: String, s: Dictionary) -> String:
+	var f := key.get_slice(":", 0)
+	var pos := key.get_slice(":", 1)
+	if pos == "low":
+		_samples.clear()
+		_switch_peak.clear()
+	_samples[pos] = s
+	if pos == "low":
+		_advance()
+		return ""
+	var used := _used()
+	var low: Dictionary = _samples["low"]
+	var high: Dictionary = _samples["high"]
+	if pos == "high":
+		# A position that differs from the low one is needed (or a button pressed between).
+		var moved := false
+		for k in s:
+			if not used.has(k) and absf(float(s[k]) - float(low[k])) > 0.3:
+				moved = true
+		if not moved:
+			var pressed := false
+			for k in _switch_peak:
+				if k.begins_with("b") and not used.has(k) and _switch_peak[k] > 0.5:
+					pressed = true
+			if not pressed:
+				return "Nothing changed between LOW and this position. Move the switch, then press Enter."
+		_advance()
+		return ""
+	return _finish_switch(f, used)
+
+
+## Space on the MIDDLE step: a two-position switch. Returns an error to show, or "".
+func wizard_no_middle() -> String:
+	if not wizard_active() or not _steps()[wizard_step][0].ends_with(":mid"):
+		return ""
+	_samples.erase("mid")
+	return _finish_switch(_steps()[wizard_step][0].get_slice(":", 0), _used())
+
+
+func _finish_switch(f: String, used: Dictionary) -> String:
+	var low: Dictionary = _samples["low"]
+	var high: Dictionary = _samples["high"]
+	var positions := [[low, 1000], [high, 2000]]
+	if _samples.has("mid"):
+		positions.append([_samples["mid"], 1500])
+	# Held buttons that differ between the positions.
+	var buttons := []
+	for k in low:
+		if not k.begins_with("b") or used.has(k):
+			continue
+		for p in positions:
+			if absf(float(p[0][k]) - float(low[k])) > 0.5:
+				buttons.append(int(k.substr(1)))
+				break
+	if not buttons.is_empty():
+		var table := {}
+		for p in positions:
+			var hk := held_key(buttons, p[0])
+			if table.has(hk) and table[hk] != p[1]:
+				return "Two positions look the same to the game. Start this switch again with Esc and F3."
+			table[hk] = p[1]
+		_new_map[f] = {"kind": "buttons", "buttons": buttons, "table": table}
+	else:
+		# An axis that moves between LOW and HIGH (a switch reported as an axis, a slider).
+		var best := ""
+		var best_dev := 0.0
+		for k in low:
+			if k.begins_with("a") and not used.has(k):
+				var dev := absf(float(high[k]) - float(low[k]))
+				if dev > best_dev:
+					best_dev = dev
+					best = k
+		if best_dev > 0.3:
+			_new_map[f] = {"kind": "axis", "index": int(best.substr(1)), "rest": low[best],
+				"full": high[best], "toggle": false}
+		else:
+			# A push button pressed and released: each press flips the channel.
+			best = ""
+			best_dev = 0.0
+			for k in _switch_peak:
+				if k.begins_with("b") and not used.has(k) and _switch_peak[k] > best_dev:
+					best_dev = _switch_peak[k]
+					best = k
+			if best_dev < 0.5:
+				return "No movement found. Move the switch, then press Enter."
+			_new_map[f] = {"kind": "button", "index": int(best.substr(1)), "rest": float(low[best]),
+				"full": 1.0 - float(low[best]), "toggle": true}
+	# On to the next AUX channel.
+	while wizard_active() and not _steps()[wizard_step][0].ends_with(":mid"):
+		wizard_step += 1
+	_advance()
+	return ""
+
+
 ## Esc during the setup. Stick setup: back to the old setup if there is one (returns
 ## false when there is none, so the game can't fly). Switch setup: on the rest step keeps the
 ## old switches, on an AUX step keeps what was set up so far.
@@ -401,6 +556,9 @@ func wizard_skip() -> bool:
 	if wizard_step == 0:
 		wizard_step = -1
 		return true
+	# Keep the switches finished so far; a switch half set up is dropped.
+	var f: String = _steps()[wizard_step][0].get_slice(":", 0)
+	_new_map.erase(f)
 	wizard_step = _steps().size() - 1
 	_advance()
 	return true
@@ -412,6 +570,7 @@ func _advance() -> void:
 	if wizard_step >= _steps().size():
 		wizard_step = -1
 		map = _new_map.duplicate(true)
+		_last_us.clear()
 		clear_toggles()
 		save_map()
 
@@ -422,5 +581,8 @@ func describe() -> String:
 	for f in ["roll", "pitch", "throttle", "yaw"] + SWITCHES:
 		if map.has(f):
 			var m: Dictionary = map[f]
-			lines.append("%s: %s %d%s" % [f, m.kind, m.index, " (toggle)" if m.toggle else ""])
+			if m.kind == "buttons":
+				lines.append("%s: buttons %s" % [f, m.table])
+			else:
+				lines.append("%s: %s %d%s" % [f, m.kind, m.index, " (toggle)" if m.toggle else ""])
 	return "\n".join(lines)
