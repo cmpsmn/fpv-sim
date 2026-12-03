@@ -3,6 +3,7 @@ extends SceneTree
 ## angle mode, climbs, and checks the drone leaves the floor and stays level.
 ##
 ##   godot --headless --path game -s res://tests/smoke_test.gd
+##   FPV_SMOKE_DRONE=$PWD/drones/<name> godot ...   (fly a drone folder instead of the preset)
 ## Exits 0 on PASS, 1 on FAIL.
 
 var sim: FpvSim
@@ -19,7 +20,16 @@ func _initialize() -> void:
 	if sitl.is_empty():
 		sitl = ProjectSettings.globalize_path("res://").path_join("../build/sitl/betaflight_SITL").simplify_path()
 	var workdir := OS.get_user_data_dir().path_join("sitl-smoke")
-	if not sim.start(sitl, workdir):
+	# FPV_SMOKE_DRONE=<drone folder>: fly that drone.json and betaflight.txt instead of the
+	# built-in preset, the way the builder hands a drone to the sim.
+	var folder := OS.get_environment("FPV_SMOKE_DRONE")
+	var json := ""
+	var cli := ""
+	if folder != "":
+		json = FileAccess.get_file_as_string(folder.path_join("drone.json"))
+		cli = FileAccess.get_file_as_string(folder.path_join("betaflight.txt"))
+		print("flying ", folder)
+	if not sim.start(sitl, workdir, json, cli):
 		_finish(false, "SITL not found at " + sitl)
 
 

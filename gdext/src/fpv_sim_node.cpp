@@ -14,6 +14,7 @@
 #include <godot_cpp/variant/utility_functions.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
+#include "drone_folder.hpp"
 #include "fpv/collision.hpp"
 #include "fpv/presets.hpp"
 
@@ -22,22 +23,6 @@ using namespace godot;
 namespace fpv::gd {
 
 namespace {
-
-/// Folder name for a drone: lower case letters and digits, other runs become '-'.
-std::string droneFolder(const std::string& name) {
-    std::string out;
-    for (const char c : name) {
-        if (std::isalnum(static_cast<unsigned char>(c))) {
-            out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-        } else if (!out.empty() && out.back() != '-') {
-            out.push_back('-');
-        }
-    }
-    while (!out.empty() && out.back() == '-') {
-        out.pop_back();
-    }
-    return out.empty() ? "drone" : out;
-}
 
 Vector3 toGodot(const fpv::Vec3& v) {
     return {static_cast<real_t>(v.y), static_cast<real_t>(-v.z), static_cast<real_t>(-v.x)};
@@ -71,14 +56,27 @@ String phaseName(fpv::sitl::RunnerPhase p) {
 
 FpvSim::~FpvSim() { stop(); }
 
-bool FpvSim::start(const String& sitl_path, const String& workdir) {
+bool FpvSim::start(const String& sitl_path, const String& workdir, const String& drone_json,
+                   const String& cli_text) {
     stop();
     const std::filesystem::path bin(sitl_path.utf8().get_data());
     if (!std::filesystem::exists(bin)) {
         UtilityFunctions::push_error("FpvSim: SITL binary not found: ", sitl_path);
         return false;
     }
-    const fpv::DroneSpec spec = fpv::pavo20ProII4SSpec();
+    fpv::DroneSpec spec;
+    if (drone_json.is_empty()) {
+        spec = fpv::pavo20ProII4SSpec();
+    } else {
+        std::string error;
+        auto parsed = fpv::parseDroneSpec(drone_json.utf8().get_data(), error);
+        if (!parsed) {
+            UtilityFunctions::push_error("FpvSim: invalid drone: ", String::utf8(error.c_str()));
+            return false;
+        }
+        spec = *parsed;
+        spec.betaflight_cli = fpv::sitlCliLines(cli_text.utf8().get_data());
+    }
     // Each drone keeps its own Betaflight EEPROM, like its own flight controller.
     const std::filesystem::path base(workdir.utf8().get_data());
     const std::filesystem::path dir = base / droneFolder(spec.name);
@@ -202,7 +200,8 @@ void FpvSim::_notification(int what) {
 }
 
 void FpvSim::_bind_methods() {
-    ClassDB::bind_method(D_METHOD("start", "sitl_path", "workdir"), &FpvSim::start);
+    ClassDB::bind_method(D_METHOD("start", "sitl_path", "workdir", "drone_json", "cli_text"), &FpvSim::start,
+                         DEFVAL(String()), DEFVAL(String()));
     ClassDB::bind_method(D_METHOD("stop"), &FpvSim::stop);
     ClassDB::bind_method(D_METHOD("set_channels", "channels"), &FpvSim::set_channels);
     ClassDB::bind_method(D_METHOD("reset_drone"), &FpvSim::reset_drone);

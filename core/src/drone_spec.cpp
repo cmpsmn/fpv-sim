@@ -245,6 +245,49 @@ std::vector<std::string> parseCliLines(const std::string& text) {
     return out;
 }
 
+std::vector<std::string> sitlCliLines(const std::string& text, std::vector<std::string>* dropped) {
+    // Settings that describe the real board rather than the flight: the sim provides the
+    // receiver, sensors, motors and OSD link itself, and arms from the radio setup.
+    static const std::vector<std::string> kHardwarePrefixes = {
+        "serialrx_", "rx_spi_", "spektrum_", "sbus_", "crsf_", "srxl2_", "fport_",
+        "align_", "gyro_1_", "gyro_2_", "gyro_to_use", "acc_hardware", "baro_", "mag_",
+        "acc_calibration", "acc_trim", "acc_roll_trim", "acc_pitch_trim",
+        "motor_pwm_protocol", "motor_output_reordering", "motor_pwm_rate", "dshot_burst",
+        "dshot_bitbang", "dshot_edt",
+        "ibata_", "ibatv_", "vbat_scale", "vbat_divider", "vbat_multiplier", "current_meter",
+        "battery_meter", "adc_", "osd_displayport_device", "displayport_", "vcd_", "max7456_",
+        "vtx_", "pinio_", "blackbox_", "flash_", "sdcard_", "beeper_", "ledstrip_", "led_",
+        "debug_mode", "system_hse_mhz", "cpu_overclock", "mco_", "usb_", "serial_",
+        "rssi_channel", "rssi_src_frame", "rssi_scale", "rssi_offset", "rssi_invert",
+        "rc_smoothing_mode", "tlm_", "frsky_", "hott_", "smartport_", "ibus_", "ltm_",
+        "gps_", "box_user_", "rx_min_usec", "rx_max_usec",
+    };
+    std::vector<std::string> out;
+    for (const std::string& line : parseCliLines(text)) {
+        bool keep = false;
+        if (line.rfind("profile ", 0) == 0 || line.rfind("rateprofile ", 0) == 0) {
+            keep = true;
+        } else if (line.rfind("set ", 0) == 0) {
+            const std::size_t start = line.find_first_not_of(' ', 4);
+            const std::size_t end = line.find_first_of(" =", start);
+            const std::string name = start == std::string::npos ? "" : line.substr(start, end - start);
+            keep = !name.empty();
+            for (const std::string& pre : kHardwarePrefixes) {
+                if (name.rfind(pre, 0) == 0) {
+                    keep = false;
+                    break;
+                }
+            }
+        }
+        if (keep) {
+            out.push_back(line);
+        } else if (dropped) {
+            dropped->push_back(line);
+        }
+    }
+    return out;
+}
+
 double ThrottleMap::curve(double x) const {
     // Both segments have their x control point halfway, so x is linear in t.
     x = clamp(x, 0.0, 1.0);
