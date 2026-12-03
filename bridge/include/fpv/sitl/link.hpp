@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -114,5 +115,49 @@ private:
     std::string transcript_;
     int connect_attempts_ = 0;
 };
+
+/// Minimal MSP v1 client on the SITL's TCP UART. Unlike the CLI it works while armed.
+class MspClient {
+public:
+    MspClient() = default;
+    ~MspClient();
+    MspClient(const MspClient&) = delete;
+    MspClient& operator=(const MspClient&) = delete;
+
+    bool connect(uint16_t port);
+    [[nodiscard]] bool connected() const { return fd_ >= 0; }
+    /// Sends a request without payload.
+    void request(uint8_t cmd);
+    /// Reads what has arrived; complete replies are kept by command (latest wins).
+    void poll();
+    /// Feeds raw bytes to the frame parser (used by poll, exposed for tests).
+    void feed(const uint8_t* data, std::size_t n);
+    /// The latest reply to `cmd`, or nullptr.
+    [[nodiscard]] const std::vector<uint8_t>* reply(uint8_t cmd) const;
+
+    static constexpr uint8_t kAnalog = 110;
+    static constexpr uint8_t kMotorTelemetry = 139;
+
+private:
+    int fd_ = -1;
+    std::vector<uint8_t> buf_;
+    std::map<uint8_t, std::vector<uint8_t>> replies_;
+};
+
+/// MSP_ANALOG: the firmware's battery view.
+struct MspAnalog {
+    double voltage = 0.0;  ///< V
+    double current = 0.0;  ///< A
+    double mah = 0.0;
+};
+bool parseMspAnalog(const std::vector<uint8_t>& payload, MspAnalog& out);
+
+/// MSP_MOTOR_TELEMETRY: RPM per motor as Betaflight decoded it from DShot telemetry.
+struct MspMotorTelemetry {
+    int count = 0;
+    std::array<double, 8> rpm{};
+    std::array<double, 8> invalid_percent{};
+};
+bool parseMspMotorTelemetry(const std::vector<uint8_t>& payload, MspMotorTelemetry& out);
 
 }  // namespace fpv::sitl

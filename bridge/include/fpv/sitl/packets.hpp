@@ -11,7 +11,7 @@ inline constexpr uint16_t kPortState = 9003;   // Sim -> SITL, FdmPacket
 inline constexpr uint16_t kPortRc = 9004;      // Sim -> SITL, RcPacket
 inline constexpr uint16_t kPortUart1 = 5761;
 
-// Sim -> SITL, UDP port 9003. 144 bytes.
+// Sim -> SITL, UDP port 9003. 192 bytes (144 in stock SITL, which still accepts that).
 struct FdmPacket {
     double timestamp;
     double imu_angular_velocity_rpy[3];
@@ -20,6 +20,10 @@ struct FdmPacket {
     double velocity_xyz[3];
     double position_xyz[3];
     double pressure;
+    // fpv-sim extension (third_party/betaflight-patches/0002-sitl-sensors.patch).
+    double battery_voltage;  ///< V
+    double battery_current;  ///< A
+    double motor_rpm[4];     ///< Betaflight motor order
 };
 
 // Sim -> SITL, UDP port 9004. 40 bytes.
@@ -39,7 +43,7 @@ struct ServoPacketRaw {
     float pwm_output_raw[16];
 };
 
-static_assert(sizeof(FdmPacket) == 144);
+static_assert(sizeof(FdmPacket) == 192);
 static_assert(sizeof(RcPacket) == 40);
 static_assert(sizeof(ServoPacket) == 16);
 static_assert(sizeof(ServoPacketRaw) == 68);

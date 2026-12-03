@@ -5,18 +5,22 @@
 // 6-DOF body, full electrical chain, blade-element prop table, the rotor and body
 // aerodynamics of aero.hpp (edgewise flow, ram drag, duct lip moment, ground, ceiling
 // and wall effect, vortex ring state and propwash) and a spring-damper floor contact.
-// Sensor noise and Jolt collisions follow in M1.3.
+// Gyro and accel go through the IMU model (noise, bias, motor vibration, frame
+// resonance). Jolt collisions follow in M1.3.
 
 #include <array>
 #include <string>
 
+#include <memory>
 #include <random>
 #include <vector>
 
 #include "fpv/aero.hpp"
 #include "fpv/battery.hpp"
+#include "fpv/collision.hpp"
 #include "fpv/math.hpp"
 #include "fpv/powertrain.hpp"
+#include "fpv/sensors.hpp"
 
 namespace fpv {
 
@@ -33,6 +37,11 @@ struct ContactParams {
     double damping = 6.0;       ///< N/(m/s) per contact point
     double friction = 0.6;      ///< Coulomb coefficient
     double slip_velocity = 0.02;  ///< m/s, regularises friction near zero speed
+    /// Map collisions (collision.hpp): stiff enough that a 10 m/s hit sinks in about a
+    /// centimetre, damped for the given coefficient of restitution.
+    double collision_stiffness = 1.0e5;  ///< N/m per contact
+    double restitution = 0.35;           ///< PA12 ducts and TPU bumpers
+    double collision_friction = 0.5;
 };
 
 struct DroneParams {
@@ -46,9 +55,13 @@ struct DroneParams {
     BatteryParams battery;
     AeroParams aero;
     ContactParams contact;
+    SensorParams sensors;
     double avionics_current_a = 0.35;  ///< FC, receiver, VTX and camera
-    /// Contact points in body FRD (duct bottoms, battery strap...).
+    /// Contact points in body FRD (duct bottoms, battery strap...) for the plain floor
+    /// used when there is no collision map.
     std::array<Vec3, 5> contact_points{};
+    /// Shape for map collisions; empty means floor contacts only.
+    std::vector<CollisionPart> collision_parts;
 
     [[nodiscard]] double totalMass() const;
 };
@@ -65,7 +78,7 @@ struct RigidState {
     Vec3 rates;             ///< rad/s, body FRD
 };
 
-/// What the flight controller's sensors see. Ideal values for now.
+/// What the flight controller's sensors see (gyro and accel through the IMU model).
 struct SensorReadings {
     Vec3 gyro;              ///< rad/s, body FRD
     Vec3 accel;             ///< specific force, m/s^2, body FRD (reads -g on z when resting level)
@@ -81,6 +94,8 @@ struct Environment {
     Vec3 wind_world;        ///< m/s
     /// Walls and ceilings for the aero surface effects (the floor is always included).
     std::vector<AeroPlane> surfaces;
+    /// Static map for collisions. Without one, the floor at floor_z is the only contact.
+    std::shared_ptr<const CollisionWorld> world;
 };
 
 class Drone {
@@ -102,12 +117,21 @@ public:
     [[nodiscard]] double time() const { return t_; }
     [[nodiscard]] double totalThrust() const { return last_total_thrust_; }
     [[nodiscard]] bool onGround() const { return on_ground_; }
+    /// Lowest point of the drone below the centre of mass when level (body z, m).
+    [[nodiscard]] double lowestPoint() const;
+    /// Contacts with the map in the last step.
+    [[nodiscard]] const std::vector<Contact>& contacts() const { return contacts_; }
+    /// Impacts so far (a contact starting at more than 1 m/s) and the last one's speed.
+    [[nodiscard]] long impacts() const { return impacts_; }
+    [[nodiscard]] double lastImpactSpeed() const { return last_impact_speed_; }
     /// Vortex ring / propwash intensity 0..1 of rotor `i` in the last step.
     [[nodiscard]] double vortexRing(int i) const { return wakes_[static_cast<std::size_t>(i)].intensity(); }
     /// Thrust of rotor `i` in the last step, N.
     [[nodiscard]] double rotorThrust(int i) const { return rotor_thrust_[static_cast<std::size_t>(i)]; }
 
 private:
+    void collideWithMap(Vec3& force_body, Vec3& torque_body);
+
     DroneParams p_;
     Environment env_;
     Battery battery_;
@@ -116,6 +140,11 @@ private:
     std::array<double, kMotorCount> rotor_thrust_{};
     std::vector<AeroPlane> planes_;
     std::mt19937 rng_;
+    ImuModel imu_;
+    std::shared_ptr<const DroneCollider> collider_;
+    std::vector<Contact> contacts_;
+    long impacts_ = 0;
+    double last_impact_speed_ = 0.0;
     RigidState s_;
     SensorReadings sensors_;
     double mass_;

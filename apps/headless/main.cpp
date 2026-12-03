@@ -13,9 +13,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <memory>
 #include <string>
 
 #include "fpv/analysis.hpp"
+#include "fpv/collision.hpp"
 #include "fpv/drone.hpp"
 #include "fpv/presets.hpp"
 #include "fpv/sitl/session.hpp"
@@ -55,6 +57,14 @@ int main(int argc, char** argv) {
     if (!session.linkOk()) {
         std::fprintf(stderr, "cannot bind UDP ports 9001/9002 (another sim running?)\n");
         return 1;
+    }
+    // Fly over a map floor (a 20 m slab, top at z = 0), so takeoff goes through the
+    // collision queries just like in the game.
+    {
+        CollisionBox floor;
+        floor.center = {0.0, 0.0, 0.5};
+        floor.half = {10.0, 10.0, 0.5};
+        session.drone().environment().world = std::make_shared<const CollisionWorld>(std::vector<CollisionBox>{floor});
     }
     std::string error;
 
@@ -146,6 +156,35 @@ int main(int argc, char** argv) {
         }
     }
     const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count();
+
+    // Ask the firmware what it sees while still hovering: motor RPM through bidirectional
+    // DShot telemetry (what the RPM filter runs on) and the battery through its meters.
+    sitl::MspClient msp;
+    sitl::MspAnalog fw_battery;
+    sitl::MspMotorTelemetry fw_motors;
+    bool fw_ok = msp.connect(sitl::kPortUart1);
+    if (fw_ok) {
+        msp.request(sitl::MspClient::kAnalog);
+        msp.request(sitl::MspClient::kMotorTelemetry);
+        for (long n = 0; n < static_cast<long>(0.5 / sitl::LockstepSession::kDt); ++n) {
+            session.step(stick);
+            msp.poll();
+            if (msp.reply(sitl::MspClient::kAnalog) && msp.reply(sitl::MspClient::kMotorTelemetry)) {
+                break;
+            }
+        }
+        fw_ok = msp.reply(sitl::MspClient::kAnalog) && msp.reply(sitl::MspClient::kMotorTelemetry) &&
+                sitl::parseMspAnalog(*msp.reply(sitl::MspClient::kAnalog), fw_battery) &&
+                sitl::parseMspMotorTelemetry(*msp.reply(sitl::MspClient::kMotorTelemetry), fw_motors);
+    }
+    double rpm_err = 1.0;
+    if (fw_ok && fw_motors.count >= kMotorCount) {
+        rpm_err = 0.0;
+        for (int m = 0; m < kMotorCount; ++m) {
+            const double model = drone.sensors().motor_rpm[static_cast<std::size_t>(m)];
+            rpm_err = std::max(rpm_err, std::fabs(fw_motors.rpm[static_cast<std::size_t>(m)] - model) / std::max(model, 1.0));
+        }
+    }
     session.stop();
     const double t = session.time();
     const long steps = session.steps();
@@ -160,7 +199,19 @@ int main(int argc, char** argv) {
     std::printf("mean motor duty in hover %.3f (model analysis %.3f), lowest battery %.2f V, used %.0f mAh\n",
                 hover_duty, stats.hover_throttle, min_v, drone.battery().consumedMah());
 
-    const bool pass = slips == 0 && armed_seen && max_alt_err < 0.25 && max_tilt < 10.0;
+    if (fw_ok) {
+        std::printf("firmware sees: motor RPM %.0f %.0f %.0f %.0f (model %.0f, worst error %.1f %%), "
+                    "battery %.2f V %.2f A %.0f mAh\n",
+                    fw_motors.rpm[0], fw_motors.rpm[1], fw_motors.rpm[2], fw_motors.rpm[3],
+                    drone.sensors().motor_rpm[0], rpm_err * 100.0, fw_battery.voltage, fw_battery.current,
+                    fw_battery.mah);
+    } else {
+        std::printf("firmware telemetry: no MSP reply\n");
+    }
+    const bool rpm_ok = fw_ok && rpm_err < 0.03;
+    const bool battery_ok = fw_ok && std::fabs(fw_battery.voltage - drone.sensors().battery_v) < 0.3 &&
+                            std::fabs(fw_battery.current - drone.sensors().battery_a) < 1.0;
+    const bool pass = slips == 0 && armed_seen && max_alt_err < 0.25 && max_tilt < 10.0 && rpm_ok && battery_ok;
     std::printf("%s\n", pass ? "PASS" : "FAIL");
     return pass ? 0 : 1;
 }

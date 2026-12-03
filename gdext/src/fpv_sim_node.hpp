@@ -10,6 +10,7 @@
 #include <memory>
 
 #include <godot_cpp/classes/node.hpp>
+#include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/string.hpp>
@@ -35,6 +36,10 @@ public:
     void set_aero_planes(const godot::PackedVector3Array& points, const godot::PackedVector3Array& normals);
     /// phase, message, time, position, quaternion, velocity, armed, on_ground, battery_v,
     /// battery_a, used_mah, motors, slips, lag_events.
+    /// Static boxes in Godot world space: centres, half extents in each box's own axes, and
+    /// one Quaternion per box.
+    void set_collision_boxes(const godot::PackedVector3Array& centers, const godot::PackedVector3Array& half_extents,
+                             const godot::Array& rotations);
     godot::Dictionary get_snapshot() const;
 
     void _notification(int what);

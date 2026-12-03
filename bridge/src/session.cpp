@@ -38,12 +38,17 @@ std::vector<std::string> defaultSetupCommands() {
     return {
         "aux 0 0 0 1700 2100 0 0",  // ARM on AUX1
         "aux 1 1 1 1700 2100 0 0",  // ANGLE on AUX2
+        // Battery voltage, current and motor RPM come from the simulator (patched SITL).
+        "set battery_meter = ADC",
+        "set current_meter = ADC",
+        "set motor_pwm_protocol = DSHOT300",
+        "set dshot_bidir = ON",
     };
 }
 
-RigidState LockstepSession::restingAtOrigin() {
+RigidState LockstepSession::restingAtOrigin() const {
     RigidState s;
-    s.position = {0.0, 0.0, -0.015};  // contact points just touching the floor
+    s.position = {0.0, 0.0, -drone_.lowestPoint()};
     return s;
 }
 

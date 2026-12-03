@@ -86,6 +86,11 @@ FdmPacket makeFdmPacket(const Drone& drone, double sim_time) {
     p.position_xyz[1] = s.position.y;
     p.position_xyz[2] = s.position.z;
     p.pressure = r.pressure_pa;
+    p.battery_voltage = r.battery_v;
+    p.battery_current = r.battery_a;
+    for (int i = 0; i < kMotorCount; ++i) {
+        p.motor_rpm[i] = r.motor_rpm[static_cast<std::size_t>(i)];
+    }
     return p;
 }
 
@@ -264,6 +269,126 @@ bool CliSession::poll() {
         }
     }
     return false;
+}
+
+// ---------------------------------------------------------------- MspClient
+
+MspClient::~MspClient() {
+    if (fd_ >= 0) {
+        ::close(fd_);
+    }
+}
+
+bool MspClient::connect(uint16_t port) {
+    fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
+    const sockaddr_in a = localhost(port);
+    if (::connect(fd_, reinterpret_cast<const sockaddr*>(&a), sizeof(a)) != 0) {
+        ::close(fd_);
+        fd_ = -1;
+        return false;
+    }
+    const int one = 1;
+    ::setsockopt(fd_, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+    ::fcntl(fd_, F_SETFL, ::fcntl(fd_, F_GETFL) | O_NONBLOCK);
+    return true;
+}
+
+void MspClient::request(uint8_t cmd) {
+    if (fd_ < 0) {
+        return;
+    }
+    const uint8_t frame[6] = {'$', 'M', '<', 0, cmd, cmd};  // size 0; checksum = size ^ cmd
+    ::send(fd_, frame, sizeof(frame), 0);
+}
+
+void MspClient::poll() {
+    if (fd_ < 0) {
+        return;
+    }
+    uint8_t tmp[1024];
+    while (true) {
+        const ssize_t n = ::recv(fd_, tmp, sizeof(tmp), 0);
+        if (n <= 0) {
+            break;
+        }
+        feed(tmp, static_cast<std::size_t>(n));
+    }
+}
+
+void MspClient::feed(const uint8_t* data, std::size_t n) {
+    buf_.insert(buf_.end(), data, data + n);
+    std::size_t i = 0;
+    while (true) {
+        // Find "$M>" (or "$M!" for an error reply).
+        while (i + 3 <= buf_.size() && !(buf_[i] == '$' && buf_[i + 1] == 'M' && (buf_[i + 2] == '>' || buf_[i + 2] == '!'))) {
+            ++i;
+        }
+        if (i + 5 > buf_.size()) {
+            break;
+        }
+        const uint8_t size = buf_[i + 3];
+        const uint8_t cmd = buf_[i + 4];
+        if (i + 6 + size > buf_.size()) {
+            break;  // incomplete
+        }
+        uint8_t check = size ^ cmd;
+        for (std::size_t k = 0; k < size; ++k) {
+            check ^= buf_[i + 5 + k];
+        }
+        if (check == buf_[i + 5 + size] && buf_[i + 2] == '>') {
+            replies_[cmd] = std::vector<uint8_t>(buf_.begin() + static_cast<long>(i) + 5,
+                                                 buf_.begin() + static_cast<long>(i) + 5 + size);
+            i += 6 + size;
+        } else {
+            i += 1;  // bad checksum or error reply: resync
+        }
+    }
+    buf_.erase(buf_.begin(), buf_.begin() + static_cast<long>(std::min(i, buf_.size())));
+}
+
+const std::vector<uint8_t>* MspClient::reply(uint8_t cmd) const {
+    const auto it = replies_.find(cmd);
+    return it == replies_.end() ? nullptr : &it->second;
+}
+
+namespace {
+
+uint32_t readLe(const std::vector<uint8_t>& p, std::size_t at, int bytes) {
+    uint32_t v = 0;
+    for (int b = 0; b < bytes; ++b) {
+        v |= static_cast<uint32_t>(p[at + static_cast<std::size_t>(b)]) << (8 * b);
+    }
+    return v;
+}
+
+}  // namespace
+
+bool parseMspAnalog(const std::vector<uint8_t>& p, MspAnalog& out) {
+    if (p.size() < 9) {
+        return false;
+    }
+    out.mah = readLe(p, 1, 2);
+    out.current = static_cast<int16_t>(readLe(p, 5, 2)) / 100.0;
+    out.voltage = readLe(p, 7, 2) / 100.0;
+    return true;
+}
+
+bool parseMspMotorTelemetry(const std::vector<uint8_t>& p, MspMotorTelemetry& out) {
+    if (p.empty()) {
+        return false;
+    }
+    constexpr std::size_t kStride = 13;  // rpm u32, invalid u16, temp u8, V u16, I u16, mAh u16
+    const int count = std::min<int>(p[0], 8);
+    if (p.size() < 1 + kStride * static_cast<std::size_t>(count)) {
+        return false;
+    }
+    out.count = count;
+    for (int m = 0; m < count; ++m) {
+        const std::size_t at = 1 + kStride * static_cast<std::size_t>(m);
+        out.rpm[static_cast<std::size_t>(m)] = readLe(p, at, 4);
+        out.invalid_percent[static_cast<std::size_t>(m)] = readLe(p, at + 4, 2) / 100.0;
+    }
+    return true;
 }
 
 }  // namespace fpv::sitl

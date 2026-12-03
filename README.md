@@ -26,8 +26,9 @@ scripts/build_sitl.sh
 build/apps/fpv-headless build/sitl/betaflight_SITL 300
 ```
 
-It prints lockstep slips, altitude and tilt error, hover throttle and battery state, and
-ends with PASS or FAIL.
+It prints lockstep slips, altitude and tilt error, hover throttle and battery state, then
+asks the firmware over MSP what it sees (motor RPM from bidirectional DShot, battery
+voltage and current) and checks that against the model. It ends with PASS or FAIL.
 
 ## Fly it in Godot (Phase 0, M0.4)
 
@@ -48,8 +49,9 @@ Configurator to TCP port 5761 to change rates or PIDs while the game runs.
 
 Keys: R reset the drone, C FPV or chase camera, F1 radio setup, Esc quit.
 
-Phase 0 limits: the drone collides with the floor only (walls, gates and the ceiling are
-visual until Jolt arrives in Phase 1), and there is no prop wash, noise or video latency yet.
+The drone collides with everything solid in the hall: floor, ceiling, walls, gates and
+blocks. The HUD counts hits faster than 1 m/s and shows CONTACT while touching. There is
+no video latency yet.
 
 ## Drones
 
@@ -78,6 +80,31 @@ wake with independent thrust fluctuations. Body drag comes from the frontal, sid
 areas. The HUD shows the propwash intensity. Coefficients marked as estimates in the code
 are fitted from blackbox logs in M1.6.
 
+## Sensors and telemetry
+
+The flight controller does not read the true motion. `core/sensors.hpp` gives it what an
+ICM-42688 class IMU on a whoop frame reads: white noise, turn-on bias and bias walk, the
+motor vibration lines at 1x and the blade-pass rate (scaled with rpm squared, each motor
+with its own phase, so they beat like in a real log), broadband shake, and a frame
+resonance; readings clip at 2000 deg/s and 16 g. `vibration_scale` and
+`frame_resonance_hz` under `advanced` tune it until M1.6 fits it to logs.
+
+`0002-sitl-sensors.patch` gives SITL bidirectional DShot: the sim's motor RPM comes back
+as eRPM telemetry, so Betaflight's RPM filter runs as on the real quad. It also feeds the
+battery voltage and current to the ADC meters. The sim setup turns on DSHOT300 with
+`dshot_bidir`.
+
+## Collisions
+
+`core/collision.hpp` uses Jolt Physics as a query library only. The drone is a compound of
+duct rings (or prop discs and motors), the frame plate, the stack and the battery; the map
+is one static compound of boxes. Each step every overlap becomes up to 4 contact points
+(faces are clipped against each other, so a drone resting on its ducts is stable) and the
+drone model turns them into a stiff spring-damper with set restitution plus Coulomb
+friction. The rigid body stays in our integrator, so runs stay deterministic. The query is
+free in the air and costs a few microseconds per step while touching. The Godot hall
+passes its boxes through `FpvSim.set_collision_boxes`.
+
 ## How lockstep works
 
 `third_party/betaflight-patches/0001-sitl-lockstep.patch` (build flag `SIMULATOR_LOCKSTEP`)
@@ -92,8 +119,8 @@ crashed SITL at boot in about 1 run in 3 on macOS. We intend to offer it upstrea
 
 ## Layout
 
-- `core/` - C++20 physics core, no engine dependency: battery, ESC and motor, prop, rigid body, ground effect, floor contact
-- `bridge/` - Betaflight SITL bridge: lockstep UDP link, process control, CLI over TCP
+- `core/` - C++20 physics core, no engine dependency: battery, ESC and motor, prop, rigid body, aerodynamics, IMU, Jolt collisions
+- `bridge/` - Betaflight SITL bridge: lockstep UDP link, process control, CLI and MSP over TCP
 - `apps/headless/` - headless lockstep test (`fpv-headless`)
 - `input/` - controller input (later)
 - `gdext/` - Godot GDExtension: the `FpvSim` node (sim thread paced to real time)

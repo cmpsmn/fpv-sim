@@ -1,0 +1,309 @@
+diff --git a/src/main/drivers/dshot.c b/src/main/drivers/dshot.c
+index 928a6f8..7e6a814 100644
+--- a/src/main/drivers/dshot.c
++++ b/src/main/drivers/dshot.c
+@@ -34,7 +34,9 @@
+ #ifdef USE_DSHOT
+ 
+ #include "build/debug.h"
++#if !defined(SIMULATOR_BUILD)
+ #include "build/atomic.h"
++#endif
+ 
+ #include "common/filter.h"
+ #include "common/maths.h"
+@@ -116,7 +118,11 @@ FAST_CODE uint16_t prepareDshotPacket(dshotProtocolControl_t *pcb)
+ {
+     uint16_t packet;
+ 
++#if defined(SIMULATOR_BUILD)
++    {  // no DMA interrupt on the simulator
++#else
+     ATOMIC_BLOCK(NVIC_PRIO_DSHOT_DMA) {
++#endif
+         packet = (pcb->value << 1) | (pcb->requestTelemetry ? 1 : 0);
+         pcb->requestTelemetry = false;    // reset telemetry request to make sure it's triggered only once in a row
+     }
+diff --git a/src/main/sensors/current.c b/src/main/sensors/current.c
+index fcec00d..c865378 100644
+--- a/src/main/sensors/current.c
++++ b/src/main/sensors/current.c
+@@ -152,6 +152,15 @@ void currentMeterADCRefresh(int32_t lastUpdateAt)
+     currentMeterADCState.amperage = currentMeterADCToCentiamps(pt1FilterApply(&adciBatFilter, iBatSample));
+ 
+     updateCurrentmAhDrawnState(&currentMeterADCState.mahDrawnState, currentMeterADCState.amperageLatest, lastUpdateAt);
++#elif defined(SIMULATOR_BUILD)
++    // fpv-sim: battery current from the simulator.
++    UNUSED(currentMeterADCToCentiamps);
++    const int32_t centiamps = (int32_t)(simulatorBatteryCurrent * 100.0f + (simulatorBatteryCurrent >= 0.0f ? 0.5f : -0.5f));
++    currentMeterADCState.amperageLatest = centiamps;
++    currentMeterADCState.amperage = (int32_t)pt1FilterApply(&adciBatFilter, centiamps);
++    currentMeterMAhDrawnState_t *mah = &currentMeterADCState.mahDrawnState;
++    mah->mAhDrawnF = mah->mAhDrawnF + (centiamps * lastUpdateAt / (100.0f * 1000 * 3600));
++    mah->mAhDrawn = mah->mAhDrawnF;
+ #else
+     UNUSED(lastUpdateAt);
+     UNUSED(currentMeterADCToCentiamps);
+diff --git a/src/main/sensors/voltage.c b/src/main/sensors/voltage.c
+index 3df6244..94b3366 100644
+--- a/src/main/sensors/voltage.c
++++ b/src/main/sensors/voltage.c
+@@ -189,6 +189,20 @@ void voltageMeterADCRefresh(void)
+         }
+ #endif
+ #else
++#if defined(SIMULATOR_BUILD)
++        // fpv-sim: battery voltage from the simulator.
++        if (i == VOLTAGE_SENSOR_ADC_VBAT) {
++            const uint16_t centivolts = (uint16_t)(simulatorBatteryVoltage * 100.0f + 0.5f);
++            state->voltageDisplayFiltered = (uint16_t)(pt1FilterApply(&state->displayFilter, centivolts) + 0.5f);
++            state->voltageUnfiltered = centivolts;
++#if defined(USE_BATTERY_VOLTAGE_SAG_COMPENSATION)
++            if (isSagCompensationConfigured()) {
++                state->voltageSagFiltered = (uint16_t)(pt1FilterApply(&state->sagFilter, centivolts) + 0.5f);
++            }
++#endif
++            continue;
++        }
++#endif
+         UNUSED(voltageAdcToVoltage);
+         UNUSED(voltageMeterAdcChannelMap);
+ 
+diff --git a/src/platform/SIMULATOR/sitl.c b/src/platform/SIMULATOR/sitl.c
+index d71eee7..ea47c08 100644
+--- a/src/platform/SIMULATOR/sitl.c
++++ b/src/platform/SIMULATOR/sitl.c
+@@ -36,6 +36,7 @@
+ #include "drivers/io.h"
+ #include "drivers/dma.h"
+ #include "drivers/motor_impl.h"
++#include "drivers/dshot.h"
+ #include "drivers/serial.h"
+ #include "drivers/serial_tcp.h"
+ #include "drivers/system.h"
+@@ -76,6 +77,10 @@
+ uint32_t SystemCoreClock;
+ 
+ static fdm_packet fdmPkt;
++
++volatile float simulatorBatteryVoltage = 0.0f;
++volatile float simulatorBatteryCurrent = 0.0f;
++volatile float simulatorMotorRpm[4];
+ static rc_packet rcPkt;
+ static servo_packet pwmPkt;
+ static servo_packet_raw pwmRawPkt;
+@@ -192,6 +197,12 @@ static void updateState(const fdm_packet* pkt)
+ 
+     // temperature in 0.01 C = 25 deg
+     virtualBaroSet(pkt->pressure, 2500);
++
++    simulatorBatteryVoltage = pkt->battery_voltage;
++    simulatorBatteryCurrent = pkt->battery_current;
++    for (int i = 0; i < 4; i++) {
++        simulatorMotorRpm[i] = pkt->motor_rpm[i];
++    }
+ #if !defined(USE_IMU_CALC)
+ #if defined(SET_IMU_FROM_EULER)
+     // set from Euler
+@@ -283,6 +294,11 @@ static void* udpThread(void* data)
+ 
+     while (workerRunning) {
+         n = udpRecv(&stateLink, &fdmPkt, sizeof(fdm_packet), 100);
++        if (n == (int)FDM_PACKET_BASE_SIZE) {
++            // No fpv-sim extension: no battery or RPM data.
++            memset((uint8_t *)&fdmPkt + FDM_PACKET_BASE_SIZE, 0, sizeof(fdm_packet) - FDM_PACKET_BASE_SIZE);
++            n = sizeof(fdm_packet);
++        }
+         if (n == sizeof(fdm_packet)) {
+             if (!fdm_received) {
+                 printf("[SITL] new fdm %d t:%f from %s:%d\n", n, fdmPkt.timestamp, inet_ntoa(stateLink.recv.sin_addr), stateLink.recv.sin_port);
+@@ -783,6 +799,139 @@ bool motorPwmDevInit(motorDevice_t *device, const motorDevConfig_t *motorConfig,
+     return true;
+ }
+ 
++#if defined(USE_DSHOT)
++// fpv-sim: a DShot motor device. Outputs go to the simulator like the PWM device's, and
++// bidirectional telemetry carries the simulator's motor RPM, encoded as a real ESC
++// would (eRPM period, 9-bit mantissa), so Betaflight decodes and filters it as usual.
++bool useDshotTelemetry = false;
++#ifdef USE_DSHOT_TELEMETRY
++dshotTelemetryCycleCounters_t dshotDMAHandlerCycleCounters;
++#endif
++static float dshotValues[MAX_SUPPORTED_MOTORS];
++
++static void sitlDshotWrite(uint8_t index, float value)
++{
++    if (index < MAX_SUPPORTED_MOTORS) {
++        dshotValues[index] = value;
++    }
++    if (index < pwmRawPkt.motorCount) {
++        // 1000..2000 like PWM, without rounding away DShot's resolution.
++        pwmRawPkt.pwm_output_raw[index] =
++            value >= DSHOT_MIN_THROTTLE ? 1000.0f + 1000.0f * (value - DSHOT_MIN_THROTTLE) / (float)DSHOT_RANGE : 1000.0f;
++    }
++}
++
++static void sitlDshotWriteInt(uint8_t index, uint16_t value)
++{
++    sitlDshotWrite(index, (float)value);  // commands (< 48) read as motor stop
++}
++
++static float sitlDshotSpeed(int index)
++{
++    const float v = dshotValues[index];
++    return v >= DSHOT_MIN_THROTTLE ? (v - DSHOT_MIN_THROTTLE) / (float)DSHOT_RANGE : 0.0f;
++}
++
++static void sitlDshotUpdateComplete(void)
++{
++    // Same motor remap as the PWM device.
++    pwmPkt.motor_speed[3] = sitlDshotSpeed(0);
++    pwmPkt.motor_speed[0] = sitlDshotSpeed(1);
++    pwmPkt.motor_speed[1] = sitlDshotSpeed(2);
++    pwmPkt.motor_speed[2] = sitlDshotSpeed(3);
++#if !defined(SIMULATOR_LOCKSTEP)
++    if (pthread_mutex_trylock(&updateLock) != 0) return;
++    udpSend(&pwmLink, &pwmPkt, sizeof(servo_packet));
++    udpSend(&pwmRawLink, &pwmRawPkt, sizeof(servo_packet_raw));
++#endif
++}
++
++#ifdef USE_DSHOT_TELEMETRY
++// GCR eRPM telemetry value: period in us as eee mmmmmmmmm (value = m << e).
++static uint16_t sitlEncodeErpm(float rpm)
++{
++    const float erpm100 = rpm * motorConfig()->motorPoleCount / 2.0f / 100.0f;
++    if (erpm100 < 1.0f) {
++        return 0x0fff;  // stopped
++    }
++    uint32_t period = lrintf(600000.0f / erpm100);
++    unsigned e = 0;
++    while (period > 511 && e < 7) {
++        period >>= 1;
++        e++;
++    }
++    if (period > 511) {
++        period = 511;
++    }
++    if (period == 0) {
++        period = 1;
++    }
++    return (uint16_t)((e << 9) | period);
++}
++#endif
++
++static bool sitlDshotDecodeTelemetry(void)
++{
++#ifdef USE_DSHOT_TELEMETRY
++    if (!useDshotTelemetry) {
++        return true;
++    }
++    for (unsigned i = 0; i < dshotMotorCount && i < 4; i++) {
++        dshotTelemetryState.motorState[i].rawValue = sitlEncodeErpm(simulatorMotorRpm[i]);
++    }
++    dshotTelemetryState.readCount++;
++    dshotTelemetryState.rawValueState = DSHOT_RAW_VALUE_STATE_NOT_PROCESSED;
++#endif
++    return true;
++}
++
++static bool sitlDshotIsMotorIdle(unsigned index)
++{
++    return index >= MAX_SUPPORTED_MOTORS || dshotValues[index] < DSHOT_MIN_THROTTLE;
++}
++
++static void sitlDshotRequestTelemetry(unsigned index)
++{
++    UNUSED(index);
++}
++
++static const motorVTable_t sitlDshotVTable = {
++    .postInit = motorPostInitNull,
++    .convertExternalToMotor = dshotConvertFromExternal,
++    .convertMotorToExternal = dshotConvertToExternal,
++    .enable = pwmEnableMotors,
++    .disable = pwmDisableMotors,
++    .isMotorEnabled = pwmIsMotorEnabled,
++    .decodeTelemetry = sitlDshotDecodeTelemetry,
++    .write = sitlDshotWrite,
++    .writeInt = sitlDshotWriteInt,
++    .updateComplete = sitlDshotUpdateComplete,
++    .shutdown = pwmShutdownPulsesForAllMotors,
++    .requestTelemetry = sitlDshotRequestTelemetry,
++    .isMotorIdle = sitlDshotIsMotorIdle,
++    .getMotorIO = NULL,
++};
++
++bool dshotPwmDevInit(motorDevice_t *device, const motorDevConfig_t *motorConfig)
++{
++    if (!device) {
++        return false;
++    }
++    device->vTable = &sitlDshotVTable;
++    dshotMotorCount = device->count;
++    useDshotTelemetry = motorConfig->useDshotTelemetry;
++    pwmMotorCount = device->count;
++    pwmRawPkt.motorCount = device->count;
++    printf("Initialized DShot motor count %d, bidirectional telemetry %s\n", device->count,
++           useDshotTelemetry ? "on" : "off");
++    for (int motorIndex = 0; motorIndex < MAX_SUPPORTED_MOTORS && motorIndex < device->count; motorIndex++) {
++        pwmMotors[motorIndex].enabled = true;
++        dshotValues[motorIndex] = 0.0f;
++    }
++    return true;
++}
++#endif // USE_DSHOT
++
+ // stack part
+ char _estack;
+ char _Min_Stack_Size;
+diff --git a/src/platform/SIMULATOR/target/SITL/target.h b/src/platform/SIMULATOR/target/SITL/target.h
+index 6e50e7c..8f9a4ec 100644
+--- a/src/platform/SIMULATOR/target/SITL/target.h
++++ b/src/platform/SIMULATOR/target/SITL/target.h
+@@ -22,6 +22,8 @@
+ 
+ #pragma once
+ 
++#include <stddef.h>
++
+ #include <stdbool.h>
+ #include <stddef.h>
+ #include <stdint.h>
+@@ -107,6 +109,14 @@
+ 
+ #ifndef USE_PWM_OUTPUT
+ #define USE_PWM_OUTPUT
++
++// fpv-sim: DShot with bidirectional telemetry, so the RPM filter and dynamic idle run on
++// motor RPM from the simulator (see sitl.c).
++#define USE_DSHOT
++#define USE_DSHOT_TELEMETRY
++
++#define DEFAULT_VOLTAGE_METER_SOURCE VOLTAGE_METER_ADC
++#define DEFAULT_CURRENT_METER_SOURCE CURRENT_METER_ADC
+ #endif
+ 
+ #define USE_BLACKBOX
+@@ -255,8 +265,21 @@ typedef struct {
+     double velocity_xyz[3];             // m/s, earth frame. ENU (Ve, Vn, Vup) for virtual GPS mode (USE_VIRTUAL_GPS)!
+     double position_xyz[3];             // meters, NED from origin. Longitude, Latitude, Altitude (ENU) for virtual GPS mode (USE_VIRTUAL_GPS)!
+     double pressure;
++    // fpv-sim extension. Packets without it (older simulators) are still accepted.
++    double battery_voltage;             // V at the FC's battery input, 0 = not simulated
++    double battery_current;             // A drawn from the battery
++    double motor_rpm[4];                // mechanical RPM, Betaflight motor order
+ } fdm_packet;
+ 
++#define FDM_PACKET_BASE_SIZE offsetof(fdm_packet, battery_voltage)
++
++// fpv-sim: battery and motor telemetry from the latest FDM packet. The battery reaches
++// the voltage and current meters as the "ADC" source, the RPM the bidirectional DShot
++// telemetry (RPM filter, dynamic idle).
++extern volatile float simulatorBatteryVoltage;
++extern volatile float simulatorBatteryCurrent;
++extern volatile float simulatorMotorRpm[4];
++
+ typedef struct {
+     double timestamp;                               // in seconds
+     uint16_t channels[SIMULATOR_MAX_RC_CHANNELS];   // RC channels

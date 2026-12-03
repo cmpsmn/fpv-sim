@@ -31,9 +31,12 @@ double pressureAtAltitude(double h) { return 101325.0 * std::pow(1.0 - 2.25577e-
 }  // namespace
 
 Drone::Drone(const DroneParams& params, double battery_soc)
-    : p_(params), battery_(params.battery, battery_soc), motors_(makeMotors(params)), rng_(params.aero.noise_seed),
+    : p_(params), battery_(params.battery, battery_soc), motors_(makeMotors(params)), rng_(params.aero.noise_seed), imu_(params.sensors),
       mass_(params.totalMass()) {
     sensors_.battery_v = battery_.terminalVoltage(0.0);
+    if (!p_.collision_parts.empty()) {
+        collider_ = std::make_shared<DroneCollider>(p_.collision_parts);
+    }
 }
 
 void Drone::reset(const RigidState& s, double battery_soc) {
@@ -46,11 +49,73 @@ void Drone::reset(const RigidState& s, double battery_soc) {
         w.reset();
     }
     rotor_thrust_ = {};
+    contacts_.clear();
+    impacts_ = 0;
+    last_impact_speed_ = 0.0;
     rng_.seed(p_.aero.noise_seed);
+    imu_.reset();
     bus_current_ = 0.0;
     t_ = 0.0;
     sensors_ = {};
     sensors_.battery_v = battery_.terminalVoltage(0.0);
+}
+
+double Drone::lowestPoint() const {
+    double z = 0.0;
+    for (const Vec3& c : p_.contact_points) {
+        z = std::max(z, c.z);
+    }
+    for (const CollisionPart& c : p_.collision_parts) {
+        z = std::max(z, c.center.z + c.half.z);
+    }
+    return z;
+}
+
+void Drone::collideWithMap(Vec3& force_body, Vec3& torque_body) {
+    const Quat& q = s_.attitude;
+    const bool was_touching = !contacts_.empty();
+    contacts_.clear();
+    collider_->collide(*env_.world, s_.position, q, contacts_);
+    on_ground_ = false;
+    if (contacts_.empty()) {
+        return;
+    }
+    // Spring-damper per contact. The damping gives the restitution with the mass shared
+    // over the touching contacts: zeta = -ln(e) / sqrt(pi^2 + ln(e)^2).
+    const ContactParams& cp = p_.contact;
+    const double k = cp.collision_stiffness;
+    const double ln_e = std::log(clamp(cp.restitution, 0.01, 0.99));
+    const double zeta = -ln_e / std::sqrt(kPi * kPi + ln_e * ln_e);
+    double overlaps = 0.0;
+    for (const Contact& ct : contacts_) {
+        overlaps += ct.weight;
+    }
+    const double c = 2.0 * zeta * std::sqrt(k * mass_ / std::max(overlaps, 1.0));
+    double approach_max = 0.0;
+    for (const Contact& ct : contacts_) {
+        const Vec3 r_world = ct.point - s_.position;
+        const Vec3 v_point = s_.velocity + q.rotate(s_.rates.cross(q.rotateInv(r_world)));
+        const double v_n = v_point.dot(ct.normal);  // < 0 while closing
+        approach_max = std::max(approach_max, -v_n);
+        double normal = ct.weight * (k * ct.depth - c * v_n);
+        if (normal <= 0.0) {
+            continue;  // separating faster than the spring pushes: contacts never pull
+        }
+        const Vec3 v_t = v_point - ct.normal * v_n;
+        const double speed_t = v_t.norm();
+        const double mu = cp.collision_friction * normal / std::max(speed_t, cp.slip_velocity);
+        const Vec3 f_world = ct.normal * normal - v_t * mu;
+        const Vec3 f_body = q.rotateInv(f_world);
+        force_body += f_body;
+        torque_body += q.rotateInv(r_world).cross(f_body);
+        if (ct.normal.z < -0.7) {
+            on_ground_ = true;  // resting on something below
+        }
+    }
+    if (!was_touching && approach_max > 1.0) {
+        ++impacts_;
+        last_impact_speed_ = approach_max;
+    }
 }
 
 void Drone::step(const std::array<double, kMotorCount>& motor_cmd, double dt) {
@@ -170,28 +235,32 @@ void Drone::step(const std::array<double, kMotorCount>& motor_cmd, double dt) {
     const Vec3 v_abs{std::fabs(v.x), std::fabs(v.y), std::fabs(v.z)};
     force_body -= p_.aero.drag_linear.mul(v) + p_.aero.drag_quadratic.mul(v_abs.mul(v));
 
-    // Floor contact: spring-damper per contact point with regularised Coulomb friction.
-    on_ground_ = false;
-    for (const Vec3& c : p_.contact_points) {
-        const Vec3 c_world = s_.position + q.rotate(c);
-        const double pen = c_world.z - env_.floor_z;  // > 0 when below the floor
-        if (pen <= 0.0) {
-            continue;
+    if (env_.world && collider_) {
+        collideWithMap(force_body, torque_body);
+    } else {
+        // Floor contact: spring-damper per contact point with regularised Coulomb friction.
+        on_ground_ = false;
+        for (const Vec3& c : p_.contact_points) {
+            const Vec3 c_world = s_.position + q.rotate(c);
+            const double pen = c_world.z - env_.floor_z;  // > 0 when below the floor
+            if (pen <= 0.0) {
+                continue;
+            }
+            on_ground_ = true;
+            const Vec3 v_c_world = s_.velocity + q.rotate(w.cross(c));
+            // Moving down (v.z > 0) compresses the contact, so damping adds to the push.
+            double normal = p_.contact.stiffness * pen + p_.contact.damping * v_c_world.z;
+            if (normal < 0.0) {
+                normal = 0.0;  // contacts push, never pull
+            }
+            const Vec3 v_t{v_c_world.x, v_c_world.y, 0.0};
+            const double speed_t = v_t.norm();
+            const double mu = p_.contact.friction * normal / std::max(speed_t, p_.contact.slip_velocity);
+            const Vec3 f_world = Vec3{0.0, 0.0, -normal} - v_t * mu;
+            const Vec3 f_body = q.rotateInv(f_world);
+            force_body += f_body;
+            torque_body += c.cross(f_body);
         }
-        on_ground_ = true;
-        const Vec3 v_c_world = s_.velocity + q.rotate(w.cross(c));
-        // Moving down (v.z > 0) compresses the contact, so damping adds to the push.
-        double normal = p_.contact.stiffness * pen + p_.contact.damping * v_c_world.z;
-        if (normal < 0.0) {
-            normal = 0.0;  // contacts push, never pull
-        }
-        const Vec3 v_t{v_c_world.x, v_c_world.y, 0.0};
-        const double speed_t = v_t.norm();
-        const double mu = p_.contact.friction * normal / std::max(speed_t, p_.contact.slip_velocity);
-        const Vec3 f_world = Vec3{0.0, 0.0, -normal} - v_t * mu;
-        const Vec3 f_body = q.rotateInv(f_world);
-        force_body += f_body;
-        torque_body += c.cross(f_body);
     }
 
     // Gyroscopic torque of the spinning rotors.
@@ -214,9 +283,13 @@ void Drone::step(const std::array<double, kMotorCount>& motor_cmd, double dt) {
     battery_.step(bus_current, dt);
     t_ += dt;
 
-    // --- Sensors (ideal for now) ---
-    sensors_.gyro = s_.rates;
-    sensors_.accel = force_body / mass_;  // specific force: everything except gravity
+    // --- Sensors ---
+    std::array<double, kMotorCount> omegas{};
+    for (int i = 0; i < kMotorCount; ++i) {
+        omegas[static_cast<std::size_t>(i)] = motors_[static_cast<std::size_t>(i)].omega();
+    }
+    // Specific force: everything except gravity.
+    imu_.sample(s_.rates, force_body / mass_, omegas, dt, sensors_.gyro, sensors_.accel);
     sensors_.pressure_pa = pressureAtAltitude(-s_.position.z);
     sensors_.battery_v = battery_.terminalVoltage(bus_current_);
     sensors_.battery_a = bus_current_;

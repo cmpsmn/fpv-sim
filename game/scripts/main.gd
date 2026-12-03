@@ -67,6 +67,8 @@ func _ready() -> void:
 	else:
 		var planes := World.aero_planes()
 		sim.set_aero_planes(planes[0], planes[1])
+		var boxes := World.collision_boxes()
+		sim.set_collision_boxes(boxes[0], boxes[1], boxes[2])
 
 
 	# FPV_SCREENSHOT=/path/prefix: save FPV and chase views once flying, then quit (for CI/docs).
@@ -154,7 +156,7 @@ func _update_hud(s: Dictionary) -> void:
 	var ch := rc.channels()
 	var pos: Vector3 = s.position
 	var vel: Vector3 = s.velocity
-	hud.text = "%s  %s  %s\nthrottle %3d%%   alt %.2f m   speed %4.1f km/h\nbattery %.2f V  %4.1f A  %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%\n%s\nR reset   C camera   F1 radio setup   Esc quit" % [
+	hud.text = "%s  %s  %s\nthrottle %3d%%   alt %.2f m   speed %4.1f km/h\nbattery %.2f V  %4.1f A  %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%\n%s   hits %d (last %.1f m/s)%s\nR reset   C camera   F1 radio setup   Esc quit" % [
 		"ARMED" if s.armed else "disarmed",
 		"ANGLE" if ch[5] > 1500 else "ACRO",
 		rc.device_name,
@@ -164,4 +166,5 @@ func _update_hud(s: Dictionary) -> void:
 		s.battery_v, s.battery_a, s.used_mah,
 		s.time, s.slips, s.lag_events, int(s.get("propwash", 0.0) * 100.0),
 		"motors %.2f %.2f %.2f %.2f" % [s.motors[0], s.motors[1], s.motors[2], s.motors[3]],
+		s.get("impacts", 0), s.get("last_impact_speed", 0.0), "   CONTACT" if s.get("contacts", 0) > 0 else "",
 	]
