@@ -39,17 +39,20 @@ Controller 3, which shows up as "DJI Virtual Joystick"). On macOS start it throu
 ```sh
 scripts/build_sitl.sh
 scripts/run_game.sh            # builds the extension (first time fetches godot-cpp) and starts
-scripts/run_game.sh --smoke    # headless check: arm, climb, PASS/FAIL
+scripts/run_game.sh --smoke    # headless checks: builder, then arm and climb, PASS/FAIL
 ```
 
-On first start a short wizard maps your sticks and switches (F1 runs it again). The mapping
-is saved in Godot's user folder (`rc_input.cfg`), Betaflight's EEPROM in `sitl/` next to it.
+On first start a short wizard maps your sticks and switches (F1 runs it again). Each radio
+keeps its own mapping in Godot's user folder (`radios/<name>.cfg`), so the wizard runs once
+per radio; plugging a radio in or out while the game runs switches to it (and disarms).
+Betaflight's EEPROM lives in `sitl/` next to it.
 AUX1 arms and AUX2 switches to angle mode; without AUX2 you fly acro. Connect Betaflight
 Configurator to TCP port 5761 to change rates or PIDs while the game runs.
 
 Keys: R reset the drone (with a fresh pack), C FPV or chase camera, M next map (sports
 hall, living room, warehouse), H debug overlay, Up/Down camera uptilt, Left/Right camera FOV, L
-video latency (0 to 60 ms), F1 radio setup, Esc quit. Camera settings and the map are saved.
+video latency (0 to 60 ms), B drone builder, F1 radio setup, Esc quit. Camera settings, the
+map and the drone are saved.
 
 The FPV view shows Betaflight's own OSD, as HD goggles would: SITL runs the real OSD and
 CMS code and sends them over MSP DisplayPort, so warnings (LOW BATTERY and friends),
@@ -75,6 +78,15 @@ build/apps/fpv-drone-info drones/pavo20-pro-ii-4s/drone.json
 
 prints what was derived and the steady-state stats (thrust-to-weight, hover throttle
 through the drone's Betaflight throttle curve, hover current, flight time).
+
+In the game, B opens the drone builder: pick a drone or start a new one, fill in its parts,
+and the same stats update as you type. Paste your Betaflight CLI `diff all` into the
+settings box: the board, receiver, ports, LEDs, aux modes and other hardware lines are
+left out (`sitlCliLines`), the rest (rates, PIDs, filters, throttle curve, OSD layout) goes
+to SITL. Save writes `drone.json` and `betaflight.txt` to `drones/<name>/` in Godot's user
+folder, the same layout as here, and "Fly this drone" restarts the sim with it. The built-in
+Pavo20 is read only; saving it makes your own copy. Values fitted to logs show in the
+builder, with a button to clear them after you change parts.
 
 ## Aerodynamics
 

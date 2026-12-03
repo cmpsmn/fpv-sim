@@ -102,6 +102,13 @@ std::string droneSpecToJson(const DroneSpec& spec);
 /// Keeps the command lines of a Betaflight CLI file (drops comments and blank lines).
 std::vector<std::string> parseCliLines(const std::string& text);
 
+/// Turns a pasted `diff all` (or any CLI text) into the lines that are safe to apply to
+/// SITL: "set" lines and profile selections. Board, resource, timer, DMA, serial, feature,
+/// aux and LED lines are dropped, and so are settings for hardware the sim replaces
+/// (receiver, board alignment, sensor scales, motor protocol, displayport). `dropped`
+/// (optional) receives every line left out.
+std::vector<std::string> sitlCliLines(const std::string& text, std::vector<std::string>* dropped = nullptr);
+
 /// Betaflight's throttle path from stick to motor output (rateprofile thr_mid/thr_expo,
 /// then motor_idle). Defaults are Betaflight's.
 struct ThrottleMap {

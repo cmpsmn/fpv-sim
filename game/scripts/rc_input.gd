@@ -5,8 +5,12 @@ extends RefCounted
 ## Each function (roll, pitch, ...) maps to one joystick axis or button, with the value at
 ## rest and the value at full deflection captured by the setup wizard. Nothing assumes a
 ## particular axis layout, so any radio that shows up as a joystick works.
+##
+## Each radio keeps its own setup (user://radios/<name>.cfg), so switching between radios,
+## or plugging one in while the game runs, needs the setup only once per radio.
 
-const MAP_PATH := "user://rc_input.cfg"
+const PROFILE_DIR := "user://radios"
+const LEGACY_MAP_PATH := "user://rc_input.cfg"  # the single setup of older versions
 const AXES := 10      # JOY_AXIS_MAX
 const BUTTONS := 40
 const STICKS := ["roll", "pitch", "yaw"]   # centred sticks
@@ -21,6 +25,7 @@ var _toggle_state := {}
 var _last_on := {}
 
 
+## Picks the radio to fly with: the first connected one with a saved setup, else the first.
 func pick_device() -> bool:
 	var pads := Input.get_connected_joypads()
 	if pads.is_empty():
@@ -28,8 +33,22 @@ func pick_device() -> bool:
 		device_name = ""
 		return false
 	device = pads[0]
+	for p in pads:
+		if FileAccess.file_exists(profile_path(Input.get_joy_name(p))):
+			device = p
+			break
 	device_name = Input.get_joy_name(device)
 	return true
+
+
+static func profile_path(joy_name: String) -> String:
+	var safe := ""
+	for c in joy_name.to_lower():
+		safe += c if (c >= "a" and c <= "z") or (c >= "0" and c <= "9") else "-"
+	while safe.contains("--"):
+		safe = safe.replace("--", "-")
+	safe = safe.trim_prefix("-").trim_suffix("-")
+	return PROFILE_DIR.path_join((safe if safe != "" else "radio") + ".cfg")
 
 
 func is_complete() -> bool:
@@ -39,10 +58,20 @@ func is_complete() -> bool:
 	return true
 
 
+## Loads the setup of the current radio. Returns false when it has none (run the wizard).
 func load_map() -> bool:
-	var cfg := ConfigFile.new()
-	if cfg.load(MAP_PATH) != OK:
+	map.clear()
+	if device < 0:
 		return false
+	var cfg := ConfigFile.new()
+	var path := profile_path(device_name)
+	var legacy := false
+	if cfg.load(path) != OK:
+		# The setup of an older version belonged to whichever radio was plugged in; it is
+		# taken over by the first radio that loads it.
+		if cfg.load(LEGACY_MAP_PATH) != OK:
+			return false
+		legacy = true
 	map.clear()
 	for f in cfg.get_sections():
 		map[f] = {
@@ -57,8 +86,15 @@ func load_map() -> bool:
 	for f in map.keys():
 		if absf(float(map[f].full) - float(map[f].rest)) < 0.3:
 			push_warning("radio mapping for %s cannot switch; run the radio setup again" % f)
+			map.clear()
 			return false
-	return is_complete()
+	if not is_complete():
+		map.clear()
+		return false
+	if legacy:
+		save_map()
+		DirAccess.remove_absolute(LEGACY_MAP_PATH)
+	return true
 
 
 func save_map() -> void:
@@ -66,7 +102,8 @@ func save_map() -> void:
 	for f in map:
 		for k in map[f]:
 			cfg.set_value(f, k, map[f][k])
-	cfg.save(MAP_PATH)
+	DirAccess.make_dir_recursive_absolute(PROFILE_DIR)
+	cfg.save(profile_path(device_name))
 
 
 ## All raw inputs of the device: "a0".."a9" for axes, "b0".. for buttons.

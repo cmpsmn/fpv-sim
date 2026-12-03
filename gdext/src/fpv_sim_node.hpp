@@ -26,8 +26,12 @@ public:
     FpvSim() = default;
     ~FpvSim() override;
 
-    /// Starts Betaflight SITL from `sitl_path`, keeping its EEPROM in `workdir`.
-    bool start(const godot::String& sitl_path, const godot::String& workdir);
+    /// Starts Betaflight SITL from `sitl_path`, keeping each drone's EEPROM in its own folder
+    /// under `workdir`. Flies `drone_json` (drone.json text) with `cli_text` (its
+    /// betaflight.txt or a pasted diff, filtered by sitlCliLines), or the built-in Pavo20
+    /// when `drone_json` is empty.
+    bool start(const godot::String& sitl_path, const godot::String& workdir,
+               const godot::String& drone_json = godot::String(), const godot::String& cli_text = godot::String());
     void stop();
     /// 16 RC channels in microseconds, Betaflight AETR order.
     void set_channels(const godot::PackedInt32Array& channels);

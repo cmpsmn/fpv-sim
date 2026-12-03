@@ -4,6 +4,7 @@
 #include <godot_cpp/core/defs.hpp>
 #include <godot_cpp/godot.hpp>
 
+#include "fpv_drone_lab.hpp"
 #include "fpv_sim_node.hpp"
 
 using namespace godot;
@@ -15,6 +16,7 @@ void initializeModule(ModuleInitializationLevel level) {
         return;
     }
     GDREGISTER_CLASS(fpv::gd::FpvSim);
+    GDREGISTER_CLASS(fpv::gd::FpvDroneLab);
 }
 
 void uninitializeModule(ModuleInitializationLevel /*level*/) {}

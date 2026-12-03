@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the Godot extension and start the game (or run its smoke test with --smoke).
 #   scripts/run_game.sh           build, then fly
-#   scripts/run_game.sh --smoke   build, then the headless arm-and-climb test
+#   scripts/run_game.sh --smoke   build, then the headless builder and arm-and-climb tests
 # Needs build/sitl/betaflight_SITL (scripts/build_sitl.sh). Set GODOT to pick a Godot binary.
 set -euo pipefail
 
@@ -43,6 +43,7 @@ if [ "$(uname -s)" = "Darwin" ]; then
 fi
 
 if [ "${1:-}" = "--smoke" ]; then
+    "$GODOT_BIN" --headless --path game -s res://tests/builder_test.gd
     exec "$GODOT_BIN" --headless --path game -s res://tests/smoke_test.gd
 fi
 exec "$GODOT_BIN" --path game

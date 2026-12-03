@@ -3,7 +3,8 @@ extends Node3D
 ## OSD over the FPV view.
 ##
 ## Keys: R reset (fresh battery), C FPV or chase camera, M next map, H debug overlay,
-## Up/Down camera uptilt, Left/Right camera FOV, L video latency, F1 radio setup, Esc quit.
+## Up/Down camera uptilt, Left/Right camera FOV, L video latency, B drone builder,
+## F1 radio setup, Esc quit.
 ## Only letters, arrows and function keys, so it works the same on German and US layouts.
 
 const SETTINGS_PATH := "user://settings.cfg"
@@ -24,6 +25,10 @@ var toast: Label
 var toast_until := 0.0
 var show_debug := true
 var wizard_error := ""
+var builder: DroneBuilder
+var drone_key := ""  # DroneStore key of the drone flying
+var sitl := ""
+var workdir := ""
 
 # Camera settings (saved).
 var uptilt_deg := 25.0
@@ -74,26 +79,79 @@ func _ready() -> void:
 	toast = _label(layer, 20, 5)
 	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	Input.joy_connection_changed.connect(func(_d, _c): rc.pick_device())
+	builder = DroneBuilder.new()
+	builder.visible = false
+	layer.add_child(builder)
+	builder.fly_requested.connect(_on_fly_requested)
+
+	Input.joy_connection_changed.connect(_on_joy_changed)
 	rc.pick_device()
 	if not rc.load_map():
 		rc.wizard_start()
 
 	sim = FpvSim.new()
 	add_child(sim)
-	var sitl := OS.get_environment("FPV_SITL")
+	sitl = OS.get_environment("FPV_SITL")
 	if sitl.is_empty():
 		sitl = ProjectSettings.globalize_path("res://").path_join("../build/sitl/betaflight_SITL").simplify_path()
 	# Each drone gets its own folder (and Betaflight EEPROM) under this one.
-	var workdir := OS.get_user_data_dir().path_join("sitl")
-	if not sim.start(sitl, workdir):
-		banner.text = "Betaflight SITL not found at\n%s\nRun scripts/build_sitl.sh first." % sitl
-	_load_map(map_name)
+	workdir = OS.get_user_data_dir().path_join("sitl")
+	var key: String = settings.get_value("game", "drone", "")
+	var entry := DroneStore.find(OS.get_environment("FPV_DRONE") if OS.get_environment("FPV_DRONE") != "" else key)
+	_fly(entry if not entry.is_empty() else DroneStore.list()[0])
+
+	# FPV_BUILDER=1: open the drone builder on start (for screenshots).
+	if OS.get_environment("FPV_BUILDER") != "":
+		builder.open(drone_key)
 
 	# FPV_SCREENSHOT=/path/prefix: save FPV and chase views once flying, then quit (for CI/docs).
 	var shot := OS.get_environment("FPV_SCREENSHOT")
 	if not shot.is_empty():
 		_screenshots(shot)
+
+
+## (Re)starts the sim with a DroneStore entry and loads the map around it.
+## `use_camera`: take the camera uptilt from the drone file (when switching drones).
+func _fly(entry: Dictionary, use_camera := false) -> void:
+	drone_key = entry.key
+	# The built-in preset flies from the copy compiled into the extension.
+	var ok := sim.start(sitl, workdir, "" if entry.builtin else entry.json, "" if entry.builtin else entry.cli)
+	if not ok:
+		if not FileAccess.file_exists(sitl):
+			banner.text = "Betaflight SITL not found at\n%s\nRun scripts/build_sitl.sh first." % sitl
+		else:
+			_toast("Could not fly %s (see the log)" % entry.name)
+	var data = JSON.parse_string(entry.json)
+	if use_camera and data is Dictionary and data.has("camera"):
+		uptilt_deg = float(data.camera.get("uptilt_deg", uptilt_deg))
+		_apply_camera()
+	settings.set_value("game", "drone", drone_key)
+	settings.save(SETTINGS_PATH)
+	rc.clear_toggles()
+	history.clear()
+	_load_map(map_name)
+
+
+func _on_fly_requested(entry: Dictionary) -> void:
+	builder.visible = false
+	_fly(entry, entry.key != drone_key)
+	_toast("Flying %s" % entry.name)
+
+
+## A radio plugged in or out: use the one with a saved setup, or run the setup for a new one.
+func _on_joy_changed(_device: int, connected: bool) -> void:
+	var before := rc.device_name
+	rc.pick_device()
+	rc.clear_toggles()  # never come back armed
+	if rc.device < 0:
+		_toast("Radio disconnected: %s" % before)
+		return
+	if rc.device_name != before or connected:
+		if rc.load_map():
+			_toast("Radio: %s" % rc.device_name)
+		else:
+			rc.wizard_start()
+			wizard_error = ""
 
 
 func _label(parent: Node, font_size: int, outline: int) -> Label:
@@ -158,6 +216,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	var key: int = event.keycode
 	if event.echo and not key in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]:
 		return
+	if builder.visible:
+		if key == KEY_ESCAPE:
+			builder.visible = false
+		return
 	match key:
 		KEY_ENTER, KEY_KP_ENTER:
 			if rc.wizard_active():
@@ -165,6 +227,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_ESCAPE:
 			if not rc.wizard_skip():
 				get_tree().quit()
+		KEY_B:
+			if not rc.wizard_active():
+				builder.open(drone_key)
 		KEY_F1:
 			rc.pick_device()
 			rc.wizard_start()
@@ -199,9 +264,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(_delta: float) -> void:
-	if rc.wizard_active():
-		rc.wizard_update()
-		sim.set_channels(PackedInt32Array())  # neutral and disarmed while mapping
+	if rc.wizard_active() or builder.visible:
+		if rc.wizard_active():
+			rc.wizard_update()
+		sim.set_channels(PackedInt32Array())  # neutral and disarmed while mapping or building
 	else:
 		sim.set_channels(rc.channels())
 
@@ -211,7 +277,7 @@ func _process(_delta: float) -> void:
 		drone.position = frame[1]
 		drone.quaternion = frame[2]
 		osd.set_rows(frame[3])
-	osd.visible = fpv_cam.current
+	osd.visible = fpv_cam.current and not builder.visible
 	_update_chase_cam()
 	_update_hud(s)
 
@@ -242,7 +308,9 @@ func _update_chase_cam() -> void:
 func _update_hud(s: Dictionary) -> void:
 	var view := get_viewport().get_visible_rect().size
 	var phase: String = s.get("phase", "stopped")
-	if rc.wizard_active():
+	if builder.visible:
+		banner.text = ""
+	elif rc.wizard_active():
 		banner.text = rc.wizard_text() + ("\n\n" + wizard_error if wizard_error != "" else "")
 	elif rc.device < 0:
 		banner.text = "No radio found. Plug in the RC3 (USB joystick mode)."
@@ -256,16 +324,17 @@ func _update_hud(s: Dictionary) -> void:
 	toast.visible = Time.get_ticks_msec() / 1000.0 < toast_until
 	toast.position = Vector2(view.x / 2.0 - toast.size.x / 2.0, view.y * 0.22)
 
-	hud.visible = show_debug or not s.has("position")
+	hud.visible = (show_debug or not s.has("position")) and not builder.visible
 	if not s.has("position"):
 		hud.text = "fpv-sim  |  %s" % phase
 		return
 	var ch := rc.channels()
 	var pos: Vector3 = s.position
 	var vel: Vector3 = s.velocity
-	hud.text = "%s  %s  %s  %s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  H hide  Up/Down tilt  Left/Right FOV  L latency  F1 radio  Esc quit" % [
+	hud.text = "%s  %s  %s  %s  %s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  B builder  H hide  Up/Down tilt  Left/Right FOV  L latency  F1 radio  Esc quit" % [
 		"ARMED" if s.armed else "disarmed",
 		"ANGLE" if ch[5] > 1500 else "ACRO",
+		s.get("drone", ""),
 		World.title(map_name),
 		rc.device_name,
 		pos.y,

@@ -159,3 +159,29 @@ TEST_CASE("CLI file parsing keeps commands only", "[spec]") {
     CHECK(lines[0] == "set a = 1");
     CHECK(lines[1] == "profile 0");
 }
+
+TEST_CASE("A pasted diff keeps flight settings and drops the board", "[spec]") {
+    const std::string diff =
+        "# Betaflight / STM32G47X (S47X) 2025.12.2\n"
+        "board_name BETAFPVG473\nmanufacturer_id BEFH\nmcu_id 0123abcd\nsignature\n"
+        "resource MOTOR 1 B00\ntimer A08 AF6\ndma ADC 1 0\nfeature -RX_PARALLEL_PWM\n"
+        "serial 1 64 115200 57600 0 115200\naux 0 0 0 1700 2100 0 0\nled 0 0,0::C:0\n"
+        "set align_board_yaw = 90\nset serialrx_provider = CRSF\nset motor_pwm_protocol = DSHOT300\n"
+        "set ibata_scale = 245\nset osd_displayport_device = MSP\nset craft_name = PAVO\n"
+        "set motor_poles = 12\nprofile 1\nset p_roll = 60\nrateprofile 0\nset thr_expo = 90\nsave\n";
+    std::vector<std::string> dropped;
+    const auto lines = sitlCliLines(diff, &dropped);
+    const std::vector<std::string> want = {"set craft_name = PAVO", "set motor_poles = 12", "profile 1",
+                                           "set p_roll = 60", "rateprofile 0", "set thr_expo = 90"};
+    CHECK(lines == want);
+    CHECK(dropped.size() == 17);
+    // The shipped preset is already a safe subset.
+    const auto preset = pavo20ProII4SSpec().betaflight_cli;
+    std::string text;
+    for (const auto& l : preset) {
+        text += l + "\n";
+    }
+    std::vector<std::string> preset_dropped;
+    CHECK(sitlCliLines(text, &preset_dropped) == preset);
+    CHECK(preset_dropped.empty());
+}

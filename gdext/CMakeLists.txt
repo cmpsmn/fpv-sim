@@ -11,7 +11,7 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(godot-cpp)
 
-add_library(fpvsim_gdext SHARED src/fpv_sim_node.cpp src/register_types.cpp)
+add_library(fpvsim_gdext SHARED src/fpv_sim_node.cpp src/fpv_drone_lab.cpp src/register_types.cpp)
 target_link_libraries(fpvsim_gdext PRIVATE godot-cpp fpvsitl fpvcore)
 set_target_properties(
     fpvsim_gdext
