@@ -4,7 +4,7 @@ extends Node3D
 ##
 ## Keys: R reset (fresh battery), C FPV or chase camera, M next map, H debug overlay,
 ## Up/Down camera uptilt, Left/Right camera FOV, L video latency, B drone builder,
-## F1 radio setup, Esc quit.
+## T quick tune, F1 radio setup, Esc quit.
 ## Only letters, arrows and function keys, so it works the same on German and US layouts.
 
 const SETTINGS_PATH := "user://settings.cfg"
@@ -26,7 +26,9 @@ var toast_until := 0.0
 var show_debug := true
 var wizard_error := ""
 var builder: DroneBuilder
+var tune: QuickTune
 var drone_key := ""  # DroneStore key of the drone flying
+var drone_entry := {}
 var sitl := ""
 var workdir := ""
 
@@ -83,6 +85,12 @@ func _ready() -> void:
 	builder.visible = false
 	layer.add_child(builder)
 	builder.fly_requested.connect(_on_fly_requested)
+	tune = QuickTune.new()
+	tune.visible = false
+	layer.add_child(tune)
+	tune.apply_requested.connect(func():
+		_fly(drone_entry)
+		_toast("Restarting Betaflight with the new tune"))
 
 	Input.joy_connection_changed.connect(_on_joy_changed)
 	rc.pick_device()
@@ -100,9 +108,11 @@ func _ready() -> void:
 	var entry := DroneStore.find(OS.get_environment("FPV_DRONE") if OS.get_environment("FPV_DRONE") != "" else key)
 	_fly(entry if not entry.is_empty() else DroneStore.list()[0])
 
-	# FPV_BUILDER=1: open the drone builder on start (for screenshots).
+	# FPV_BUILDER=1 / FPV_TUNE=1: open the builder or the tune panel on start (screenshots).
 	if OS.get_environment("FPV_BUILDER") != "":
 		builder.open(drone_key)
+	elif OS.get_environment("FPV_TUNE") != "":
+		tune.open(drone_key, drone_entry.get("cli", ""))
 
 	# FPV_SCREENSHOT=/path/prefix: save FPV and chase views once flying, then quit (for CI/docs).
 	var shot := OS.get_environment("FPV_SCREENSHOT")
@@ -114,8 +124,11 @@ func _ready() -> void:
 ## `use_camera`: take the camera uptilt from the drone file (when switching drones).
 func _fly(entry: Dictionary, use_camera := false) -> void:
 	drone_key = entry.key
-	# The built-in preset flies from the copy compiled into the extension.
-	var ok := sim.start(sitl, workdir, "" if entry.builtin else entry.json, "" if entry.builtin else entry.cli)
+	drone_entry = entry
+	# The built-in preset flies from the copy compiled into the extension, unless tuned.
+	var extra := QuickTune.overlay(entry.key)
+	var own: bool = entry.builtin and extra == ""
+	var ok := sim.start(sitl, workdir, "" if own else entry.json, "" if own else entry.cli + "\n" + extra)
 	if not ok:
 		if not FileAccess.file_exists(sitl):
 			banner.text = "Betaflight SITL not found at\n%s\nRun scripts/build_sitl.sh first." % sitl
@@ -130,6 +143,10 @@ func _fly(entry: Dictionary, use_camera := false) -> void:
 	rc.clear_toggles()
 	history.clear()
 	_load_map(map_name)
+
+
+func _menu_open() -> bool:
+	return builder.visible or tune.visible
 
 
 func _on_fly_requested(entry: Dictionary) -> void:
@@ -216,9 +233,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	var key: int = event.keycode
 	if event.echo and not key in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]:
 		return
-	if builder.visible:
+	if _menu_open():
 		if key == KEY_ESCAPE:
 			builder.visible = false
+			tune.visible = false
 		return
 	match key:
 		KEY_ENTER, KEY_KP_ENTER:
@@ -230,6 +248,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_B:
 			if not rc.wizard_active():
 				builder.open(drone_key)
+		KEY_T:
+			if not rc.wizard_active():
+				tune.open(drone_key, drone_entry.get("cli", ""))
 		KEY_F1:
 			rc.pick_device()
 			rc.wizard_start()
@@ -264,7 +285,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(_delta: float) -> void:
-	if rc.wizard_active() or builder.visible:
+	if rc.wizard_active() or _menu_open():
 		if rc.wizard_active():
 			rc.wizard_update()
 		sim.set_channels(PackedInt32Array())  # neutral and disarmed while mapping or building
@@ -277,7 +298,7 @@ func _process(_delta: float) -> void:
 		drone.position = frame[1]
 		drone.quaternion = frame[2]
 		osd.set_rows(frame[3])
-	osd.visible = fpv_cam.current and not builder.visible
+	osd.visible = fpv_cam.current and not _menu_open()
 	_update_chase_cam()
 	_update_hud(s)
 
@@ -308,7 +329,7 @@ func _update_chase_cam() -> void:
 func _update_hud(s: Dictionary) -> void:
 	var view := get_viewport().get_visible_rect().size
 	var phase: String = s.get("phase", "stopped")
-	if builder.visible:
+	if _menu_open():
 		banner.text = ""
 	elif rc.wizard_active():
 		banner.text = rc.wizard_text() + ("\n\n" + wizard_error if wizard_error != "" else "")
@@ -324,14 +345,14 @@ func _update_hud(s: Dictionary) -> void:
 	toast.visible = Time.get_ticks_msec() / 1000.0 < toast_until
 	toast.position = Vector2(view.x / 2.0 - toast.size.x / 2.0, view.y * 0.22)
 
-	hud.visible = (show_debug or not s.has("position")) and not builder.visible
+	hud.visible = (show_debug or not s.has("position")) and not _menu_open()
 	if not s.has("position"):
 		hud.text = "fpv-sim  |  %s" % phase
 		return
 	var ch := rc.channels()
 	var pos: Vector3 = s.position
 	var vel: Vector3 = s.velocity
-	hud.text = "%s  %s  %s  %s  %s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  B builder  H hide  Up/Down tilt  Left/Right FOV  L latency  F1 radio  Esc quit" % [
+	hud.text = "%s  %s  %s  %s  %s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  B builder  T tune  H hide  Up/Down tilt  Left/Right FOV  L latency  F1 radio  Esc quit" % [
 		"ARMED" if s.armed else "disarmed",
 		"ANGLE" if ch[5] > 1500 else "ACRO",
 		s.get("drone", ""),
