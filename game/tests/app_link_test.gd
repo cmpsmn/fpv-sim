@@ -36,7 +36,7 @@ func _process(_delta: float) -> bool:
 		var code := OS.execute("python3", [probe, "--reboot"], out, true)
 		print("".join(out).strip_edges())
 		if code != 0:
-			return _finish(false, "MSP over WebSocket failed")
+			return _finish(false, "MSP over WebSocket failed; sim: %s" % [sim.get_snapshot()])
 		return false
 	if int(s.get("reboots", 0)) < 1:
 		return _finish(false, "the sim did not see the reboot")

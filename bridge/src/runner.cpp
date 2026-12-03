@@ -168,7 +168,12 @@ void SimRunner::run() {
             target = session_.time();
         }
         while (session_.time() + LockstepSession::kDt <= target && !stop_) {
-            session_.step(rc);
+            // A step that got no answer may mean SITL has exited ("Save and reboot").
+            // Stop here so the check above sees it: otherwise every remaining step of
+            // the batch waits out its timeout, freezing the sim for up to 40 s.
+            if (!session_.step(rc) && !session_.running()) {
+                break;
+            }
         }
         publish(RunnerPhase::Running);
         std::this_thread::sleep_for(std::chrono::microseconds(500));
