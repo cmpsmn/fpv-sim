@@ -59,8 +59,11 @@ TEST_CASE("drone file parses, round-trips and rejects unknown keys", "[spec]") {
     CHECK(b->prop.chord_scale == a.prop.chord_scale);
     CHECK(b->battery.capacity_mah == a.battery.capacity_mah);
 
+    CHECK(b->advanced == a.advanced);
     std::string bad = droneSpecToJson(a);
-    bad.replace(bad.find("\"advanced\": {}"), 14, "\"advanced\": {\"warp_drive\": 1}");
+    const std::string key = "\"advanced\": {";
+    REQUIRE(bad.find(key) != std::string::npos);
+    bad.replace(bad.find(key), key.size(), key + "\"warp_drive\": 1, ");
     CHECK_FALSE(parseDroneSpec(bad, error).has_value());
     CHECK(error.find("warp_drive") != std::string::npos);
 }

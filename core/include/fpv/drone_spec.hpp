@@ -79,6 +79,7 @@ inline const std::vector<std::string> kAdvancedKeys = {
     "motor_resistance_ohm", "motor_no_load_current_a", "motor_rotor_inertia",
     "prop_ct_scale", "prop_cp_scale", "prop_inertia",
     "battery_r_cell_ohm", "battery_r_wiring_ohm", "battery_rc_r_ohm_per_cell", "battery_rc_tau_s",
+    "battery_r_low_soc_gain",
     "inertia_kgm2",           // [x, y, z] about FRD axes
     "rotor_height_mm",        // props above the centre of mass
     "drag_linear", "drag_quadratic",  // [x, y, z]

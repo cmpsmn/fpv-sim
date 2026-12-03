@@ -7,6 +7,10 @@
 //
 // R_cell gives the instant sag on a punch, the RC pair gives the slower sag and the
 // recovery after it, and OCV(SoC) gives the discharge over the flight.
+//
+// Both resistances rise as the pack empties: R(SoC) = R * (1 + g * (1 - SoC)^2). Logs of
+// a 650 mAh 4S LiHV pack show about 15 mOhm per cell full and 35 to 50 mOhm near the
+// 3.5 V warning, so the sag grows over the flight (g about 2).
 
 #include <array>
 
@@ -22,6 +26,7 @@ struct BatteryParams {
     double r_wiring_ohm = 0.005;    ///< leads, connector and PCB traces, whole pack
     double rc_r_ohm_per_cell = 0.008;  ///< polarisation resistance per cell
     double rc_tau_s = 4.0;          ///< polarisation time constant (R_rc * C_rc)
+    double r_low_soc_gain = 0.0;    ///< g in R(SoC) = R * (1 + g * (1 - SoC)^2)
     double mass_kg = 0.012;
 };
 
@@ -34,6 +39,11 @@ public:
 
     /// Terminal voltage if `current_a` were drawn now.
     [[nodiscard]] double terminalVoltage(double current_a) const;
+    /// Terminal voltage after `current_a` has been drawn long enough for the polarisation
+    /// to settle (steady hover, cruise).
+    [[nodiscard]] double steadyVoltage(double current_a) const;
+    /// Resistance multiplier at the present state of charge (1 when full).
+    [[nodiscard]] double resistanceFactor() const;
     /// Open-circuit voltage of the whole pack at the present state of charge.
     [[nodiscard]] double openCircuitVoltage() const;
     [[nodiscard]] double stateOfCharge() const { return soc_; }

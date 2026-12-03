@@ -30,7 +30,7 @@ TEST_CASE("edgewise flow adds thrust and relieves torque at the same rpm", "[aer
     CHECK(hover.thrust_ratio == Approx(1.0));
     CHECK(hover.torque_ratio == Approx(1.0));
     // Duct: v_i = sqrt(T / (rho A)) at the static point.
-    const double t_static = p.prop.ct0 * kAirDensitySeaLevel * std::pow(omega / (2.0 * kPi), 2.0) *
+    const double t_static = p.prop.ct0 * p.prop.ct_scale * kAirDensitySeaLevel * std::pow(omega / (2.0 * kPi), 2.0) *
                             std::pow(p.prop.diameter_m, 4.0);
     CHECK(hover.v_induced == Approx(inducedVelocity(p.prop, true, t_static, kAirDensitySeaLevel)).epsilon(0.02));
 

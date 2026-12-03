@@ -17,8 +17,12 @@ struct OperatingPoint {
 };
 
 /// Steady state of one motor at `duty` on a battery at `soc`, static air, with the
-/// battery sagging under the current of all four motors plus avionics.
-OperatingPoint steadyState(const DroneParams& p, double duty, double soc = 1.0);
+/// battery sagging under the current of all four motors plus avionics. `settled` adds the
+/// polarisation sag of a long pull (hover, cruise); without it, the sag of a short punch.
+OperatingPoint steadyState(const DroneParams& p, double duty, double soc = 1.0, bool settled = true);
+
+/// Loaded cell voltage where the flight time ends (Betaflight's usual warning).
+constexpr double kLowCellVoltage = 3.5;
 
 struct DerivedStats {
     double all_up_mass_kg = 0.0;
@@ -31,7 +35,7 @@ struct DerivedStats {
     double hover_current_a = 0.0; ///< whole quad at 50 % charge
     double hover_rpm = 0.0;
     double max_rpm = 0.0;
-    double flight_time_hover_min = 0.0;  ///< using 80 % of capacity
+    double flight_time_hover_min = 0.0;  ///< full pack to kLowCellVoltage under hover load
 };
 
 /// `throttle` is the Betaflight stick-to-motor mapping used for hover_stick.
