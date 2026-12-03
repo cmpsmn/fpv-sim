@@ -35,7 +35,7 @@ std::array<uint8_t, 20> sha1(const std::string& msg) {
     auto rol = [](uint32_t x, int n) { return (x << n) | (x >> (32 - n)); };
     for (std::size_t off = 0; off < m.size(); off += 64) {
         uint32_t w[80];
-        for (int i = 0; i < 16; ++i) {
+        for (std::size_t i = 0; i < 16; ++i) {
             w[i] = (uint32_t{m[off + 4 * i]} << 24) | (uint32_t{m[off + 4 * i + 1]} << 16) |
                    (uint32_t{m[off + 4 * i + 2]} << 8) | uint32_t{m[off + 4 * i + 3]};
         }
@@ -73,8 +73,8 @@ std::array<uint8_t, 20> sha1(const std::string& msg) {
         h[4] += e;
     }
     std::array<uint8_t, 20> out{};
-    for (int i = 0; i < 5; ++i) {
-        for (int j = 0; j < 4; ++j) {
+    for (std::size_t i = 0; i < 5; ++i) {
+        for (std::size_t j = 0; j < 4; ++j) {
             out[4 * i + j] = static_cast<uint8_t>(h[i] >> (24 - 8 * j));
         }
     }
@@ -323,7 +323,7 @@ void WsBridge::run() {
             fds.push_back({c->ws, POLLIN, 0});
             fds.push_back({c->tcp, POLLIN, 0});  // -1 until the handshake: poll ignores it
         }
-        if (::poll(fds.data(), fds.size(), 50) < 0) {
+        if (::poll(fds.data(), static_cast<nfds_t>(fds.size()), 50) < 0) {
             continue;
         }
         if (fds[0].revents & POLLIN) {

@@ -4,7 +4,8 @@ extends Node3D
 ##
 ## Keys: R reset (fresh battery), C FPV or chase camera, M next map, H debug overlay,
 ## Up/Down camera uptilt, Left/Right camera FOV, L video latency, B drone builder,
-## T quick tune, F2 Betaflight App, F1 radio setup, Esc quit.
+## T quick tune, F2 or A Betaflight App, F1 radio sticks, F3 radio switches, Esc quit.
+## Without an arm switch the drone arms by itself once the throttle is down.
 ## Only letters, arrows and function keys, so it works the same on German and US layouts.
 
 const SETTINGS_PATH := "user://settings.cfg"
@@ -29,6 +30,7 @@ var builder: DroneBuilder
 var tune: QuickTune
 var app: BetaflightAppPanel
 var _seen_reboots := 0
+var _quit_until := 0.0  # Esc pressed once during the radio setup: a second Esc quits
 var drone_key := ""  # DroneStore key of the drone flying
 var drone_entry := {}
 var sitl := ""
@@ -145,6 +147,7 @@ func _fly(entry: Dictionary, use_camera := false) -> void:
 		_apply_camera()
 	settings.set_value("game", "drone", drone_key)
 	settings.save(SETTINGS_PATH)
+	rc.set_arm_from_cli(entry.get("cli", "") + "\n" + extra)
 	rc.clear_toggles()
 	history.clear()
 	_load_map(map_name)
@@ -252,7 +255,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.echo and not key in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]:
 		return
 	if _menu_open():
-		if key == KEY_ESCAPE or (key == KEY_F2 and app.visible):
+		if key == KEY_ESCAPE or (key in [KEY_F2, KEY_A] and app.visible):
 			builder.visible = false
 			tune.visible = false
 			if app.visible:
@@ -263,24 +266,37 @@ func _unhandled_input(event: InputEvent) -> void:
 			if rc.wizard_active():
 				wizard_error = rc.wizard_confirm()
 		KEY_ESCAPE:
-			if not rc.wizard_skip():
+			if not rc.wizard_active():
 				get_tree().quit()
+				return
+			var now := Time.get_ticks_msec() / 1000.0
+			if rc.wizard_skip():
+				wizard_error = ""
+			elif now <= _quit_until:
+				get_tree().quit()
+			else:
+				_quit_until = now + 2.0
+				wizard_error = "The sticks need setting up before you can fly. Press Esc again to quit."
 		KEY_B:
 			if not rc.wizard_active():
 				builder.open(drone_key)
 		KEY_T:
 			if not rc.wizard_active():
 				tune.open(drone_key, drone_entry.get("cli", ""))
-		KEY_F2:
-			if not rc.wizard_active() and not app.open():
+		KEY_F2, KEY_A:
+			# Works during the radio setup too; the setup carries on after the App closes.
+			if not app.open():
 				_toast("Betaflight App opened in your browser; it connects to the sim by itself")
-		KEY_F1:
+		KEY_F1, KEY_F3:
 			rc.pick_device()
-			rc.wizard_start()
+			if key == KEY_F3 and not rc.is_complete():
+				_toast("Set up the sticks first (F1)")
+				return
+			rc.wizard_start(key == KEY_F3)
 			wizard_error = ""
 		KEY_R:
 			sim.reset_drone()
-			rc.clear_toggles()
+			rc.clear_toggles()  # disarms; with auto arm it arms again once the throttle is down
 			history.clear()
 		KEY_C:
 			chase_cam.current = fpv_cam.current
@@ -307,12 +323,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			_toast("Video latency %d ms" % latency_ms)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if rc.wizard_active() or _menu_open():
 		if rc.wizard_active():
 			rc.wizard_update()
 		sim.set_channels(PackedInt32Array())  # neutral and disarmed while mapping or building
 	else:
+		var s0: Dictionary = sim.get_snapshot()
+		var ch0 := rc.channels()
+		rc.auto_arm_update(bool(s0.get("armed", false)) and s0.get("phase", "") == "running", ch0[2], delta)
 		sim.set_channels(rc.channels())
 
 	var s: Dictionary = sim.get_snapshot()
@@ -378,18 +397,21 @@ func _update_hud(s: Dictionary) -> void:
 	if not s.has("position"):
 		hud.text = "fpv-sim  |  %s" % phase
 		return
+	var arm_hint := ""
+	if not s.armed and rc.is_complete() and rc.auto_arm_active():
+		arm_hint = "  (throttle down to arm)"
 	var ch := rc.channels()
 	var aux := []
 	for i in RcInput.AUX_COUNT:
 		if rc.map.has(RcInput.SWITCHES[i]):
 			aux.append("%d:%s" % [i + 1, "hi" if ch[4 + i] > 1700 else ("mid" if ch[4 + i] > 1300 else "lo")])
-	var app_state := "F2 opens the Betaflight App (or connect it to ws://127.0.0.1:5770)"
+	var app_state := "F2 or A opens the Betaflight App (or connect it to ws://127.0.0.1:5770)"
 	if s.get("app_clients", 0) > 0:
 		app_state = "Betaflight App connected"
 	var pos: Vector3 = s.position
 	var vel: Vector3 = s.velocity
-	hud.text = "%s  AUX %s  %s  %s  %s\n%s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  B builder  T tune  F2 Betaflight  H hide  Up/Down tilt  Left/Right FOV  L latency  F1 radio  Esc quit" % [
-		"ARMED" if s.armed else "disarmed",
+	hud.text = "%s%s  AUX %s  %s  %s  %s\n%s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  B builder  T tune  F2/A Betaflight  H hide  Up/Down tilt  Left/Right FOV  L latency  F1 sticks  F3 switches  Esc quit" % [
+		"ARMED" if s.armed else "disarmed", arm_hint,
 		" ".join(aux),
 		s.get("drone", ""),
 		World.title(map_name),
