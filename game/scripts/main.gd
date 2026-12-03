@@ -324,7 +324,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
-	if rc.wizard_active() or _menu_open():
+	if app.visible and not rc.wizard_active():
+		# The App's Receiver and Modes tabs show the radio, as on a real quad. Automatic
+		# arming stays off; Betaflight itself refuses to arm while the App is connected.
+		rc.auto_arm_reset()
+		sim.set_channels(rc.channels())
+	elif rc.wizard_active() or _menu_open():
 		if rc.wizard_active():
 			rc.wizard_update()
 		sim.set_channels(PackedInt32Array())  # neutral and disarmed while mapping or building

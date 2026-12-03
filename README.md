@@ -59,8 +59,9 @@ the game runs switches to it (and disarms).
 The sim runs the real Betaflight firmware, so the Betaflight App sets it up like a real
 quad: receiver, modes, OSD layout, PIDs, rates, filters, motors, CLI. F2 (or A; on a MacBook
 F2 may need fn) opens it inside the game, also during the radio setup, already connected
-(`http://127.0.0.1:5771/?connect=ws://127.0.0.1:5770`); the drone waits on the ground
-while it is open, and after "Save and reboot" the App reconnects.
+(`http://127.0.0.1:5771/?connect=ws://127.0.0.1:5770`); your radio shows in the
+Receiver and Modes tabs, Betaflight doesn't arm while the App is connected (the drone
+waits on the ground), and after "Save and reboot" the App reconnects.
 
 Browsers don't let a public https page such as app.betaflight.com open a plain `ws://`
 connection to your own computer (Chrome's Local Network Access, and WebKit), so the App

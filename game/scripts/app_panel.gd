@@ -48,7 +48,7 @@ func _ready() -> void:
 	_bar.add_child(row)
 	_info = Label.new()
 	_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_info.text = "Betaflight App - connected to the simulated flight controller. The sim waits on the ground while this is open."
+	_info.text = "Betaflight App - connected to the simulated flight controller. Your radio shows in the Receiver and Modes tabs; Betaflight does not arm while this is open."
 	row.add_child(_info)
 	for b in [["Reconnect", reconnect], ["Close (F2)", close]]:
 		var btn := Button.new()
