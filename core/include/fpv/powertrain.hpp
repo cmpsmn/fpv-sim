@@ -98,6 +98,9 @@ public:
     [[nodiscard]] double totalInertia() const { return j_; }
     [[nodiscard]] const MotorParams& params() const { return m_; }
 
+    /// Sets the rotor speed (rad/s), e.g. to start a log replay at the logged rpm.
+    void setOmega(double w) { w_ = w > 0.0 ? w : 0.0; }
+
     void reset() {
         w_ = 0.0;
         i_ = 0.0;

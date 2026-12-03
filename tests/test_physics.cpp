@@ -130,7 +130,9 @@ TEST_CASE("Pavo20 preset derived stats are in the reviewed range", "[presets]") 
     // smooth steady-state estimate has no control activity, so it lasts longer.
     CHECK(s.thrust_to_weight > 4.0);
     CHECK(s.thrust_to_weight < 6.5);
-    CHECK(s.hover_rpm == Approx(26000.0).margin(800.0));
+    // fpv-fit puts pure hover a little below the logs' 26k rpm cruise (which is tilted).
+    CHECK(s.hover_rpm > 24000.0);
+    CHECK(s.hover_rpm < 26500.0);
     CHECK(s.hover_current_a > 3.6);
     CHECK(s.hover_current_a < 4.5);
     // DShot duty in his logs: 0.41 to 0.43 on a full pack, 0.465 at 14.1 V; this is at

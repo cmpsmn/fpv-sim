@@ -6,3 +6,6 @@ endif()
 
 add_executable(fpv-drone-info drone_info/main.cpp)
 target_link_libraries(fpv-drone-info PRIVATE fpvcore fpv_warnings)
+
+add_executable(fpv-fit fit/main.cpp)
+target_link_libraries(fpv-fit PRIVATE fpvcore fpv_warnings)
