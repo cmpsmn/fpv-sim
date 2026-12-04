@@ -11,7 +11,7 @@ extends RefCounted
 ##   AUX5 C1 button.
 ## Over USB the RC3 is a joystick with 5 axes and 24 buttons. Each 3-position switch is
 ## two held buttons, one combination per position (measured on Simon's RC3, 2026-12-03):
-##   left  switch: up b7, middle none, down b8
+##   left  switch: up b8, middle none, down b7 (checked with both switches up, 2026-12-04)
 ##   right switch: up none, middle b5, down b6
 ## and the push buttons are momentary: top-left b3, top-right b4, C1 b1, back bottom-right
 ## b2 (not an AUX channel through the O4, so left free). The back-left wheel sends nothing
@@ -50,9 +50,9 @@ static func mapping(preset: String) -> Dictionary:
 	var m := {}
 	match preset:
 		DJI_RC3:
-			# Up is low (1000), as on EdgeTX radios. The real quad's Receiver tab shows
-			# which end is which; the switch setup (F3) can turn a switch around.
-			m["aux1"] = {"kind": "buttons", "buttons": [7, 8], "table": {"7": 1000, "": 1500, "8": 2000}}
+			# Up is low (1000), as on EdgeTX radios; Simon arms with the right switch down
+			# (AUX2 high). The switch setup (F3) can turn a switch around.
+			m["aux1"] = {"kind": "buttons", "buttons": [7, 8], "table": {"8": 1000, "": 1500, "7": 2000}}
 			m["aux2"] = {"kind": "buttons", "buttons": [5, 6], "table": {"": 1000, "5": 1500, "6": 2000}}
 			# Push buttons: high while pressed, as the O4 sends them.
 			for b in [["aux3", 3], ["aux4", 4], ["aux5", 1]]:
