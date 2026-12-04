@@ -307,9 +307,9 @@ const WIZARD_STEPS := [
 ]
 const SWITCH_REST := ["rest", "Switch setup (optional).\nPut every switch in its OFF position, sticks centred, throttle down.\nThen press Enter. Esc keeps the switches you have."]
 const AUX_STEPS := [
-	["low", "AUX%d (channel %d): put the switch you use for it in its LOW position (the one your\nreal quad's Receiver tab shows near 1000), then press Enter.\nA push button: press it once, then Enter.\nEsc when you are done; the rest stay unassigned."],
-	["high", "AUX%d (channel %d): now its HIGH position (near 2000), then press Enter."],
-	["mid", "AUX%d (channel %d): now its MIDDLE position, then press Enter.\nA switch with two positions: press Space."],
+	["low", "AUX%d (channel %d): put the switch you use for it in its LOW position (the one your\nreal quad's Receiver tab shows near 1000), then press Enter. For a push button, just press Enter.\nEsc when you are done; the rest stay unassigned."],
+	["high", "AUX%d (channel %d): now its HIGH position (near 2000), then press Enter.\nA push button: press and release it, then press Enter."],
+	["mid", "AUX%d (channel %d): now its MIDDLE position, then press Enter.\nNo middle position: press Enter (or Space) without moving it."],
 ]
 
 var wizard_step := -1
@@ -471,7 +471,8 @@ func _used() -> Dictionary:
 
 ## One position of a switch. After its last position, works out what the switch is:
 ## held buttons whose combination differs per position (the RC3), an axis, or a push
-## button that toggles.
+## button (high while pressed). A push button needs no middle step, and a middle that
+## looks like LOW or HIGH means a two-position switch.
 func _switch_confirm(key: String, s: Dictionary) -> String:
 	var f := key.get_slice(":", 0)
 	var pos := key.get_slice(":", 1)
@@ -498,8 +499,20 @@ func _switch_confirm(key: String, s: Dictionary) -> String:
 					pressed = true
 			if not pressed:
 				return "Nothing changed between LOW and this position. Move the switch, then press Enter."
+			# Pressed and released: a push button, which has no middle.
+			_samples.erase("mid")
+			return _finish_switch(f, used)
 		_advance()
 		return ""
+	# A "middle" that looks like LOW or HIGH: the switch has two positions.
+	for other in [low, high]:
+		var same := true
+		for k in s:
+			if not used.has(k) and absf(float(s[k]) - float(other[k])) > 0.3:
+				same = false
+		if same:
+			_samples.erase("mid")
+			break
 	return _finish_switch(f, used)
 
 
@@ -548,7 +561,7 @@ func _finish_switch(f: String, used: Dictionary) -> String:
 			_new_map[f] = {"kind": "axis", "index": int(best.substr(1)), "rest": low[best],
 				"full": high[best], "toggle": false}
 		else:
-			# A push button pressed and released: each press flips the channel.
+			# A push button pressed and released: high while pressed, as a radio sends it.
 			best = ""
 			best_dev = 0.0
 			for k in _switch_peak:
@@ -558,7 +571,7 @@ func _finish_switch(f: String, used: Dictionary) -> String:
 			if best_dev < 0.5:
 				return "No movement found. Move the switch, then press Enter."
 			_new_map[f] = {"kind": "button", "index": int(best.substr(1)), "rest": float(low[best]),
-				"full": 1.0 - float(low[best]), "toggle": true}
+				"full": 1.0 - float(low[best]), "toggle": false}
 	# On to the next AUX channel.
 	while wizard_active() and not _steps()[wizard_step][0].ends_with(":mid"):
 		wizard_step += 1
