@@ -1,6 +1,7 @@
 extends SceneTree
 ## Headless smoke test for the Godot extension: boots Betaflight through FpvSim, arms in
-## angle mode, climbs, and checks the drone leaves the floor and stays level.
+## angle mode, climbs, and checks the drone leaves the floor and stays level. Then a reset
+## (R, a fresh pack) restarts Betaflight, and the drone has to arm and climb again.
 ##
 ##   godot --headless --path game -s res://tests/smoke_test.gd
 ##   FPV_SMOKE_DRONE=$PWD/drones/<name> godot ...   (fly a drone folder instead of the preset)
@@ -12,6 +13,7 @@ var max_alt := 0.0
 var max_tilt := 0.0
 var done := false
 var pavo_modes := true  # the drone uses the Pavo20 preset's mode layout
+var flight := 1  # 2 after the reset
 
 
 func _initialize() -> void:
@@ -62,8 +64,12 @@ func _process(_delta: float) -> bool:
 	if phase == "failed":
 		_finish(false, "sim failed: " + str(s.get("message", "")))
 		return true
+	if flight == 2 and int(s.get("reboots", 0)) < 1:
+		if Time.get_ticks_msec() > 90000:
+			_finish(false, "the reset did not restart Betaflight")
+		return false
 	if phase != "running":
-		if Time.get_ticks_msec() > 60000:
+		if Time.get_ticks_msec() > 90000:
 			_finish(false, "timed out in phase " + phase)
 		return false
 	var t: float = s.time
@@ -86,8 +92,18 @@ func _process(_delta: float) -> bool:
 	if e > 1.0 and e < 3.0:
 		max_tilt = maxf(max_tilt, rad_to_deg(up.angle_to(Vector3.UP)))
 	if e >= 3.0:
-		print("armed=%s max_alt=%.2f m max_tilt=%.2f deg slips=%d lag=%d" % [s.armed, max_alt, max_tilt, s.slips, s.lag_events])
-		_finish(max_alt > 0.3 and max_tilt < 10.0 and int(s.slips) == 0, "")
+		print("flight %d: armed=%s max_alt=%.2f m max_tilt=%.2f deg slips=%d lag=%d" % [flight, s.armed, max_alt, max_tilt, s.slips, s.lag_events])
+		var ok := max_alt > 0.3 and max_tilt < 10.0 and int(s.slips) == 0
+		if not ok or flight == 2:
+			_finish(ok, "")
+			return true
+		# A fresh pack: Betaflight restarts, then the same flight again.
+		flight = 2
+		t0 = 0.0
+		max_alt = 0.0
+		max_tilt = 0.0
+		sim.set_channels(_channels(1000, false))
+		sim.reset_drone()
 	return false
 
 

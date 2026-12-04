@@ -55,7 +55,8 @@ public:
     void stop();
 
     void setRc(const RcChannels& rc);
-    /// Puts the drone back on the floor at the origin with a full battery.
+    /// A fresh pack: the drone back on the pad, full battery, and Betaflight restarted
+    /// (as plugging in a pack powers the flight controller up), so its timer and mAh reset.
     void requestReset();
 
     /// Walls and ceilings for the aero surface effects (world NED; the floor is implicit).

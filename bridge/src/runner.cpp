@@ -143,7 +143,23 @@ void SimRunner::run() {
             sim0 = session_.time();
         }
         if (reset_.exchange(false)) {
+            // A fresh pack: on a real quad plugging it in powers the flight controller up
+            // again, so Betaflight's timers, mAh used and arming state start over.
             session_.resetDrone(session_.restingAtOrigin());
+            session_.stop();
+            ++reboots_;
+            publish(RunnerPhase::Booting, "Fresh pack: Betaflight starts again");
+            if (!session_.reboot(error)) {
+                publish(RunnerPhase::Failed, error);
+                app_bridge_.stop();
+                return;
+            }
+            const double until = session_.time() + kBootFastForward;
+            while (!stop_ && session_.time() < until) {
+                session_.step(neutral);
+            }
+            wall0 = Clock::now();
+            sim0 = session_.time();
         }
         RcChannels rc;
         {
