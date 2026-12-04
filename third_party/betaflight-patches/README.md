@@ -16,3 +16,5 @@ Current patches:
 - `0003-sitl-osd.patch`: OSD, CMS and MSP DisplayPort in SITL (the target removed them).
   CMS menus point `uint8_t` items at enum settings, which are one byte on flight
   controllers but int-sized on the host; that warning is kept from failing the build.
+- `0004-sitl-localhost.patch`: SITL listens on 127.0.0.1 only (MSP TCP ports, RC and
+  state UDP), so the flight controller can't be reached from other computers.

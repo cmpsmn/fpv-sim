@@ -104,10 +104,16 @@ Betaflight's own OSD menu works as on the real quad: disarmed, hold throttle mid
 left and pitch up; the sticks move through it.
 
 Keys: R reset the drone (with a fresh pack), C FPV or chase camera, M next map (sports
-hall, living room, warehouse), H debug overlay, Up/Down camera uptilt, Left/Right camera FOV, L
+hall, living room, warehouse, park, race track), H debug overlay, Up/Down camera uptilt, Left/Right camera FOV, L
 video latency (0 to 60 ms), B drone builder, T quick tune, F2 or A Betaflight App, F1 radio sticks, F3 radio switches, F11 window or full screen (the game starts full
 screen), Esc quit. Camera settings, the
 map and the drone are saved.
+
+The park is about 90 by 70 m of lawn with trees, paths, a stream under a footbridge, a
+pavilion, a playground, a hedge with a gap, a wall with a window and a football goal to
+fly through. The race track has a timed lap: start through the checkered gate, then the
+ladder, the dive gate off the scaffold, the hurdle, the flags and back through the start.
+The HUD shows the next gate, the running time, the last and the best lap.
 
 The FPV view shows Betaflight's own OSD, as HD goggles would: SITL runs the real OSD and
 CMS code and sends them over MSP DisplayPort, so warnings (LOW BATTERY and friends),
