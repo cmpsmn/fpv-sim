@@ -58,8 +58,8 @@ with AUX2 high. Known radios need less or no setup (`game/scripts/radio_presets.
 OpenTX radio (Radiomaster, Jumper, TBS...) in its default USB joystick mode sends its
 channel outputs, CH1-8 as axes, so it flies with the same AETR order and AUX switches as
 on its receiver, with no setup. The DJI FPV Remote Controller 3 gets its switches in the
-order the O4 air unit uses (left 3-position switch AUX1, right AUX2), so only the sticks
-need setting up. The setup screens show the channels Betaflight gets, like its Receiver
+order the O4 air unit uses (left 3-position switch AUX1, right AUX2, top-left button AUX3,
+top-right button AUX4, C1 AUX5), so only the sticks need setting up. The setup screens show the channels Betaflight gets, like its Receiver
 tab. Each radio keeps its own mapping in Godot's user folder
 (`radios/<name>.cfg`), so the wizard runs once per radio; plugging a radio in or out while
 the game runs switches to it (and disarms).

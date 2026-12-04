@@ -13,6 +13,9 @@ extends RefCounted
 ## two held buttons, one combination per position (measured on Simon's RC3, 2026-12-03):
 ##   left  switch: up b7, middle none, down b8
 ##   right switch: up none, middle b5, down b6
+## and the push buttons are momentary: top-left b3, top-right b4, C1 b1 (one of the back
+## buttons is b2; the other back button and the wheel send nothing over USB). Sticks:
+## axes 0-3 roll, pitch, throttle, yaw, each -1..1 (axis 4 never moves).
 ##
 ## EdgeTX / OpenTX radios (Radiomaster, Jumper, TBS, FrSky..., USB 1209:4f54) in the
 ## default "Classic" joystick mode send their mixer's channel outputs: CH1..CH8 as the
@@ -50,6 +53,9 @@ static func mapping(preset: String) -> Dictionary:
 			# which end is which; the switch setup (F3) can turn a switch around.
 			m["aux1"] = {"kind": "buttons", "buttons": [7, 8], "table": {"7": 1000, "": 1500, "8": 2000}}
 			m["aux2"] = {"kind": "buttons", "buttons": [5, 6], "table": {"": 1000, "5": 1500, "6": 2000}}
+			# Push buttons: high while pressed, as the O4 sends them.
+			for b in [["aux3", 3], ["aux4", 4], ["aux5", 1]]:
+				m[b[0]] = {"kind": "button", "index": b[1], "rest": 0.0, "full": 1.0, "toggle": false}
 		EDGETX:
 			var axis := func(i: int, rest: float) -> Dictionary:
 				return {"kind": "axis", "index": i, "rest": rest, "full": 1.0, "toggle": false}
@@ -66,7 +72,7 @@ static func mapping(preset: String) -> Dictionary:
 static func note(preset: String) -> String:
 	match preset:
 		DJI_RC3:
-			return "Switches as on a real quad with the O4: left switch AUX1, right switch AUX2."
+			return "Switches as on a real quad with the O4: left switch AUX1, right switch AUX2, top-left button AUX3, top-right button AUX4, C1 AUX5."
 		EDGETX:
 			return "Channels 1-8 as your radio sends them to the receiver (AETR, AUX1-4 on CH5-8)."
 	return ""

@@ -184,6 +184,7 @@ func _preset_tests() -> void:
 	DirAccess.remove_absolute(path)
 	_check(not rc.load_map(), "RC3 without a stick setup asks for the sticks")
 	_check(rc.map.aux1.kind == "buttons" and rc.map.aux2.table.has("5"), "RC3 switches come from the preset")
+	_check(rc.map.aux3.index == 3 and rc.map.aux4.index == 4 and rc.map.aux5.index == 1 and not rc.map.aux5.toggle, "RC3 buttons: top-left, top-right, C1")
 	for f in RcInput.REQUIRED:
 		rc.map[f] = {"kind": "axis", "index": RcInput.REQUIRED.find(f), "rest": 0.0, "full": 1.0, "toggle": false}
 	rc.map.erase("aux1")
