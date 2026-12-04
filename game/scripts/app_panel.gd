@@ -17,6 +17,9 @@ const APP_URL := "http://127.0.0.1:%d/" % BetaflightAppProxy.PORT
 const CONNECT := "ws://127.0.0.1:5770"
 const BAR_HEIGHT := 40
 
+## Put into the App's page: F2 closes the App, as it does when the game has the keyboard.
+const KEY_SCRIPT := "if (!window.__fpvKeys) { window.__fpvKeys = true; window.addEventListener('keydown', function (e) { if (e.key === 'F2') { e.preventDefault(); e.stopPropagation(); window.ipc.postMessage('close'); } }, true); }"
+
 var web: Control  # WRY's WebView, when the add-on is installed
 var proxy := BetaflightAppProxy.new()
 var _bar: PanelContainer
@@ -79,6 +82,12 @@ func open() -> bool:
 		web.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		web.offset_top = BAR_HEIGHT
 		add_child(web)
+		# The web view takes the keyboard while it has focus, so the game never sees F2.
+		# A small script in the page sends F2 back to the game instead.
+		if web.has_signal("ipc_message"):
+			web.connect("ipc_message", _on_page_message)
+		if web.has_signal("page_load_finished"):
+			web.connect("page_load_finished", func(_u: String) -> void: web.call("eval", KEY_SCRIPT))
 	else:
 		web.call("focus")  # hiding the panel hid the web view with it (visibility_changed)
 	return true
@@ -88,6 +97,11 @@ func open() -> bool:
 func reconnect() -> void:
 	if web != null:
 		web.call("load_url", url())
+
+
+func _on_page_message(message: String) -> void:
+	if message == "close" and visible:
+		close.call_deferred()  # may come in while the web view handles the key
 
 
 func close() -> void:
