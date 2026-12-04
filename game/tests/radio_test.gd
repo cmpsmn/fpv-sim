@@ -142,13 +142,18 @@ func _switch_tests() -> void:
 	rc._switch_confirm("aux4:low", _sample([]))
 	rc._switch_peak["b11"] = 1.0
 	_check(rc._switch_confirm("aux4:high", _sample([])) == "", "push button accepted")
-	rc.wizard_no_middle()
+	_check(rc.wizard_step == _step_of(rc, "aux5:low"), "a push button skips the middle step")
+	# AUX5 = a two-position switch on buttons: Enter on the middle step without moving it.
+	rc._switch_confirm("aux5:low", _sample([]))
+	rc._switch_confirm("aux5:high", _sample([12]))
+	_check(rc._switch_confirm("aux5:mid", _sample([12])) == "", "unmoved middle: two positions")
 	_check(rc.wizard_skip() and not rc.wizard_active(), "Esc ends the switch setup")
 	var m := rc.map
 	_check(m.aux1.kind == "buttons" and m.aux1.table == {"": 1000, "6": 2000, "5": 1500}, "right switch: %s" % [m.get("aux1")])
 	_check(m.aux2.kind == "buttons" and m.aux2.table == {"7": 1000, "8": 2000, "": 1500}, "left switch: %s" % [m.get("aux2")])
 	_check(m.aux3.kind == "axis" and m.aux3.index == 4, "axis switch: %s" % [m.get("aux3")])
-	_check(m.aux4.kind == "button" and m.aux4.toggle and m.aux4.index == 11, "push button: %s" % [m.get("aux4")])
+	_check(m.aux4.kind == "button" and not m.aux4.toggle and m.aux4.index == 11, "push button: %s" % [m.get("aux4")])
+	_check(m.aux5.kind == "buttons" and m.aux5.table == {"": 1000, "12": 2000}, "two-position buttons: %s" % [m.get("aux5")])
 	_check(RcInput.held_key(m.aux1.buttons, _sample([5])) == "5", "held key")
 	# Saved and loaded again.
 	var path := RcInput.profile_path(rc.device_name)
@@ -183,8 +188,8 @@ func _preset_tests() -> void:
 	var backup := FileAccess.get_file_as_bytes(path) if FileAccess.file_exists(path) else PackedByteArray()
 	DirAccess.remove_absolute(path)
 	_check(not rc.load_map(), "RC3 without a stick setup asks for the sticks")
-	_check(rc.map.aux1.kind == "buttons" and rc.map.aux2.table.has("5"), "RC3 switches come from the preset")
-	_check(rc.map.aux3.index == 3 and rc.map.aux4.index == 4 and rc.map.aux5.index == 1 and not rc.map.aux5.toggle, "RC3 buttons: top-left, top-right, C1")
+	_check(rc.map.aux1.kind == "buttons" and rc.map.aux2.table.has("4"), "RC3 switches come from the preset")
+	_check(rc.map.aux3.index == 2 and rc.map.aux4.index == 3 and rc.map.aux5.index == 0 and not rc.map.aux5.toggle, "RC3 buttons: top-left, top-right, C1")
 	for f in RcInput.REQUIRED:
 		rc.map[f] = {"kind": "axis", "index": RcInput.REQUIRED.find(f), "rest": 0.0, "full": 1.0, "toggle": false}
 	rc.map.erase("aux1")
