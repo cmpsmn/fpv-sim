@@ -31,6 +31,7 @@ var tune: QuickTune
 var app: BetaflightAppPanel
 var _seen_reboots := 0
 var _quit_until := 0.0  # Esc pressed once during the radio setup: a second Esc quits
+var laps := LapTimer.new()  # timed laps on maps with gates
 var drone_key := ""  # DroneStore key of the drone flying
 var drone_entry := {}
 var sitl := ""
@@ -210,6 +211,7 @@ func _load_map(new_map: String) -> void:
 	add_child(map_root)
 	var map := World.get_map(map_name)
 	World.build(map_root, map)
+	laps.set_gates(map.get("gates", []))
 	var planes := World.aero_planes(map)
 	sim.set_aero_planes(planes[0], planes[1])
 	var boxes := World.collision_boxes(map)
@@ -301,6 +303,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			rc.wizard_start(key == KEY_F3)
 			wizard_error = ""
 		KEY_R:
+			laps.reset()
 			sim.reset_drone()
 			rc.clear_toggles()  # disarms; with auto arm it arms again once the throttle is down
 			history.clear()
@@ -352,6 +355,9 @@ func _process(delta: float) -> void:
 		if app.visible:
 			app.reconnect()
 	if s.has("position"):
+		var lap := laps.update(s.position, s.time)
+		if lap > 0.0:
+			_toast("Lap %.2f s%s" % [lap, "  BEST" if lap == laps.best_lap else ""])
 		var frame := _delayed(s)
 		drone.position = frame[1]
 		drone.quaternion = frame[2]
@@ -423,7 +429,10 @@ func _update_hud(s: Dictionary) -> void:
 		app_state = "Betaflight App connected"
 	var pos: Vector3 = s.position
 	var vel: Vector3 = s.velocity
-	hud.text = "%s%s  AUX %s  %s  %s  %s\n%s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  B builder  T tune  F2/A Betaflight  H hide  Up/Down tilt  Left/Right FOV  L latency  F1 sticks  F3 switches  F11 window  Esc quit" % [
+	var lap_line := ""
+	if not laps.gates.is_empty():
+		lap_line = "\n" + laps.text(float(s.time))
+	hud.text = "%s%s  AUX %s  %s  %s  %s\n%s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  B builder  T tune  F2/A Betaflight  H hide  Up/Down tilt  Left/Right FOV  L latency  F1 sticks  F3 switches  F11 window  Esc quit" % [
 		"ARMED" if s.armed else "disarmed", arm_hint,
 		" ".join(aux),
 		s.get("drone", ""),
@@ -435,5 +444,6 @@ func _update_hud(s: Dictionary) -> void:
 		s.battery_v, s.battery_a, s.used_mah,
 		s.time, s.slips, s.lag_events, int(s.get("propwash", 0.0) * 100.0),
 		s.get("impacts", 0), s.get("last_impact_speed", 0.0), "   CONTACT" if s.get("contacts", 0) > 0 else "",
+		lap_line,
 		int(uptilt_deg), int(fov_deg), latency_ms,
 	]

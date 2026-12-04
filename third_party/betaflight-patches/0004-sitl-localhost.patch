@@ -1,0 +1,30 @@
+diff --git a/src/main/drivers/serial_tcp.c b/src/main/drivers/serial_tcp.c
+index 31cafdb..7450b1f 100644
+--- a/src/main/drivers/serial_tcp.c
++++ b/src/main/drivers/serial_tcp.c
+@@ -118,7 +118,7 @@ static tcpPort_t* tcpReconfigure(tcpPort_t *s, int id)
+     s->serv = dyad_newStream();
+     dyad_setNoDelay(s->serv, 1);
+     dyad_addListener(s->serv, DYAD_EVENT_ACCEPT, onAccept, s);
+-    const int listenResult = dyad_listenEx(s->serv, NULL, BASE_PORT + id + 1, 10);
++    const int listenResult = dyad_listenEx(s->serv, "127.0.0.1", BASE_PORT + id + 1, 10);
+     simulatorDyadUnlock();
+ 
+     if (listenResult == 0) {
+diff --git a/src/platform/SIMULATOR/sitl.c b/src/platform/SIMULATOR/sitl.c
+index ea47c08..62f55d4 100644
+--- a/src/platform/SIMULATOR/sitl.c
++++ b/src/platform/SIMULATOR/sitl.c
+@@ -446,10 +446,10 @@ void systemInit(void)
+     ret = udpInit(&pwmRawLink, simulator_ip, PORT_PWM_RAW, false);
+     printf("[SITL] init PwmOut UDP link to RF9 %s:%d...%d\n", simulator_ip, PORT_PWM_RAW, ret);
+ 
+-    ret = udpInit(&stateLink, NULL, PORT_STATE, true);
++    ret = udpInit(&stateLink, "127.0.0.1", PORT_STATE, true);
+     printf("[SITL] start UDP server @%d...%d\n", PORT_STATE, ret);
+ 
+-    ret = udpInit(&rcLink, NULL, PORT_RC, true);
++    ret = udpInit(&rcLink, "127.0.0.1", PORT_RC, true);
+     printf("[SITL] start UDP server for RC input @%d...%d\n", PORT_RC, ret);
+ 
+     ret = pthread_create(&udpWorker, NULL, udpThread, NULL);
