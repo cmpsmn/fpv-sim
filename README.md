@@ -100,6 +100,9 @@ controller" in the builder starts it over from Betaflight's defaults plus the dr
 The HUD shows the address and when the App is connected. `tools/applink/msp_ws_probe.py`
 talks MSP through the bridge the same way (used by `game/tests/app_link_test.gd`).
 
+Betaflight's own OSD menu works as on the real quad: disarmed, hold throttle middle, yaw
+left and pitch up; the sticks move through it.
+
 Keys: R reset the drone (with a fresh pack), C FPV or chase camera, M next map (sports
 hall, living room, warehouse), H debug overlay, Up/Down camera uptilt, Left/Right camera FOV, L
 video latency (0 to 60 ms), B drone builder, T quick tune, F2 or A Betaflight App, F1 radio sticks, F3 radio switches, Esc quit. Camera settings, the

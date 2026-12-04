@@ -406,8 +406,10 @@ func _update_hud(s: Dictionary) -> void:
 		hud.text = "fpv-sim  |  %s" % phase
 		return
 	var arm_hint := ""
-	if not s.armed and rc.is_complete() and rc.auto_arm_active():
-		arm_hint = "  (throttle down to arm)"
+	if not s.armed and rc.is_complete():
+		arm_hint = "  (throttle down to arm" if rc.auto_arm_active() else "  ("
+		arm_hint += "; Betaflight menu: throttle middle, yaw left, pitch up)" if rc.auto_arm_active() \
+			else "Betaflight menu: throttle middle, yaw left, pitch up)"
 	var ch := rc.channels()
 	var aux := []
 	for i in RcInput.AUX_COUNT:
