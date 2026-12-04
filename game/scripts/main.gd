@@ -4,7 +4,7 @@ extends Node3D
 ##
 ## Keys: R reset (fresh battery), C FPV or chase camera, M next map, H debug overlay,
 ## Up/Down camera uptilt, Left/Right camera FOV, L video latency, B drone builder,
-## T quick tune, F2 or A Betaflight App, F1 radio sticks, F3 radio switches, Esc quit.
+## T quick tune, F2 or A Betaflight App, F1 radio sticks, F3 radio switches, F11 window/full screen, Esc quit.
 ## Without an arm switch the drone arms by itself once the throttle is down.
 ## Only letters, arrows and function keys, so it works the same on German and US layouts.
 
@@ -290,6 +290,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			# Works during the radio setup too; the setup carries on after the App closes.
 			if not app.open():
 				_toast("Betaflight App opened in your browser; it connects to the sim by itself")
+		KEY_F11:
+			var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 		KEY_F1, KEY_F3:
 			rc.pick_device()
 			if key == KEY_F3 and not rc.is_complete():
@@ -420,7 +423,7 @@ func _update_hud(s: Dictionary) -> void:
 		app_state = "Betaflight App connected"
 	var pos: Vector3 = s.position
 	var vel: Vector3 = s.velocity
-	hud.text = "%s%s  AUX %s  %s  %s  %s\n%s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  B builder  T tune  F2/A Betaflight  H hide  Up/Down tilt  Left/Right FOV  L latency  F1 sticks  F3 switches  Esc quit" % [
+	hud.text = "%s%s  AUX %s  %s  %s  %s\n%s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  B builder  T tune  F2/A Betaflight  H hide  Up/Down tilt  Left/Right FOV  L latency  F1 sticks  F3 switches  F11 window  Esc quit" % [
 		"ARMED" if s.armed else "disarmed", arm_hint,
 		" ".join(aux),
 		s.get("drone", ""),

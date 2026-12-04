@@ -105,7 +105,8 @@ left and pitch up; the sticks move through it.
 
 Keys: R reset the drone (with a fresh pack), C FPV or chase camera, M next map (sports
 hall, living room, warehouse), H debug overlay, Up/Down camera uptilt, Left/Right camera FOV, L
-video latency (0 to 60 ms), B drone builder, T quick tune, F2 or A Betaflight App, F1 radio sticks, F3 radio switches, Esc quit. Camera settings, the
+video latency (0 to 60 ms), B drone builder, T quick tune, F2 or A Betaflight App, F1 radio sticks, F3 radio switches, F11 window or full screen (the game starts full
+screen), Esc quit. Camera settings, the
 map and the drone are saved.
 
 The FPV view shows Betaflight's own OSD, as HD goggles would: SITL runs the real OSD and
