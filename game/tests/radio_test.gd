@@ -79,6 +79,7 @@ func _initialize() -> void:
 	_check(not rc.wizard_skip() and rc.wizard_active(), "Esc without a saved setup keeps the setup open")
 
 	_switch_tests()
+	_preset_tests()
 
 	if fails.is_empty():
 		print("radio_test PASS")
@@ -157,3 +158,40 @@ func _switch_tests() -> void:
 	_check(rc2.load_map() and rc2.map.aux1.table == m.aux1.table, "switch table saved and loaded")
 	_check(rc2.aux_us("aux2") == 1500, "left switch with nothing held reads middle (no radio here)")
 	DirAccess.remove_absolute(path)
+
+
+## Known radios: an EdgeTX radio needs no setup; the RC3 gets its switches as on the O4.
+func _preset_tests() -> void:
+	_check(RadioPresets.identify("DJI Virtual Joystick") == RadioPresets.DJI_RC3, "RC3 by name")
+	_check(RadioPresets.identify("x", {"vendor_id": 0x1209, "product_id": 0x4f54}) == RadioPresets.EDGETX, "EdgeTX by USB id")
+	_check(RadioPresets.identify("Xbox Wireless Controller") == "", "unknown pad")
+
+	var tx := RcInput.new()
+	tx.device = 0
+	tx.device_name = "EdgeTX RadioMaster TX16S Joystick"
+	tx.preset = RadioPresets.identify(tx.device_name)
+	DirAccess.remove_absolute(RcInput.profile_path(tx.device_name))
+	_check(tx.load_map(), "EdgeTX radio flies without any setup")
+	_check(tx.map.aux2.index == 5 and tx.map.throttle.rest == -1.0, "EdgeTX: CH6 is AUX2, throttle low at -1")
+	_check(not FileAccess.file_exists(RcInput.profile_path(tx.device_name)), "a preset alone saves nothing")
+
+	var rc := RcInput.new()
+	rc.device = 0
+	rc.device_name = "DJI Virtual Joystick"
+	rc.preset = RadioPresets.identify(rc.device_name)
+	var path := RcInput.profile_path(rc.device_name)
+	var backup := FileAccess.get_file_as_bytes(path) if FileAccess.file_exists(path) else PackedByteArray()
+	DirAccess.remove_absolute(path)
+	_check(not rc.load_map(), "RC3 without a stick setup asks for the sticks")
+	_check(rc.map.aux1.kind == "buttons" and rc.map.aux2.table.has("5"), "RC3 switches come from the preset")
+	_check(rc.map.aux3.index == 3 and rc.map.aux4.index == 4 and rc.map.aux5.index == 1 and not rc.map.aux5.toggle, "RC3 buttons: top-left, top-right, C1")
+	for f in RcInput.REQUIRED:
+		rc.map[f] = {"kind": "axis", "index": RcInput.REQUIRED.find(f), "rest": 0.0, "full": 1.0, "toggle": false}
+	rc.map.erase("aux1")
+	rc.map.erase("aux2")
+	rc.save_map()
+	_check(rc.load_map() and rc.map.has("aux1"), "RC3: saved sticks plus preset switches")
+	DirAccess.remove_absolute(path)
+	if not backup.is_empty():
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		f.store_buffer(backup)

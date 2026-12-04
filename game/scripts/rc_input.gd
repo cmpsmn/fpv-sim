@@ -24,6 +24,7 @@ const SWITCHES := ["aux1", "aux2", "aux3", "aux4", "aux5", "aux6", "aux7", "aux8
 
 var device := -1
 var device_name := ""
+var preset := ""  # RadioPresets id of the radio, "" when it isn't a known one
 ## function -> {kind: "axis"|"button", index: int, rest: float, full: float, toggle: bool}
 ## or, for a switch reported as held buttons (the DJI RC3's switches: each position is a
 ## combination of buttons), {kind: "buttons", buttons: [int], table: {"5,6": us, ...}}.
@@ -40,6 +41,7 @@ func pick_device() -> bool:
 	if pads.is_empty():
 		device = -1
 		device_name = ""
+		preset = ""
 		return false
 	device = pads[0]
 	for p in pads:
@@ -47,6 +49,7 @@ func pick_device() -> bool:
 			device = p
 			break
 	device_name = Input.get_joy_name(device)
+	preset = RadioPresets.identify(device_name, Input.get_joy_info(device))
 	return true
 
 
@@ -78,41 +81,47 @@ func load_map() -> bool:
 	var cfg := ConfigFile.new()
 	var path := profile_path(device_name)
 	var legacy := false
-	if cfg.load(path) != OK:
+	var loaded := cfg.load(path) == OK
+	if not loaded:
 		# The setup of an older version belonged to whichever radio was plugged in; it is
 		# taken over by the first radio that loads it.
-		if cfg.load(LEGACY_MAP_PATH) != OK:
-			return false
-		legacy = true
-	map.clear()
-	for f in cfg.get_sections():
+		loaded = cfg.load(LEGACY_MAP_PATH) == OK
+		legacy = loaded
+	for f in cfg.get_sections() if loaded else []:
 		if not (f in REQUIRED or f in SWITCHES):
 			continue  # "arm" and "angle" of older versions: switches are AUX channels now
 		if cfg.get_value(f, "kind", "") == "buttons":
 			map[f] = {"kind": "buttons", "buttons": Array(cfg.get_value(f, "buttons", [])),
 				"table": Dictionary(cfg.get_value(f, "table", {}))}
 			continue
-		map[f] = {
+		var m := {
 			"kind": cfg.get_value(f, "kind", "axis"),
 			"index": int(cfg.get_value(f, "index", 0)),
 			"rest": float(cfg.get_value(f, "rest", 0.0)),
 			"full": float(cfg.get_value(f, "full", 1.0)),
 			"toggle": bool(cfg.get_value(f, "toggle", false)),
 		}
-	# A mapping whose "on" value equals its rest value can never switch (saved by an
-	# older wizard for buttons that read pressed at rest). Ask for the wizard again.
-	for f in map.keys():
-		if map[f].kind != "buttons" and absf(float(map[f].full) - float(map[f].rest)) < 0.3:
-			push_warning("radio mapping for %s cannot switch; run the radio setup again" % f)
-			map.clear()
-			return false
+		# A mapping whose "on" value equals its rest value can never switch (saved by an
+		# older wizard for buttons that read pressed at rest): set it up again.
+		if absf(m.full - m.rest) < 0.3:
+			push_warning("radio mapping for %s cannot switch; set it up again" % f)
+			continue
+		map[f] = m
+	_add_preset()
 	if not is_complete():
-		map.clear()
 		return false
 	if legacy:
 		save_map()
 		DirAccess.remove_absolute(LEGACY_MAP_PATH)
 	return true
+
+
+## What the radio's preset knows and the setup doesn't (yet).
+func _add_preset() -> void:
+	var pm := RadioPresets.mapping(preset)
+	for f in pm:
+		if not map.has(f):
+			map[f] = pm[f].duplicate(true)
 
 
 func save_map() -> void:
@@ -348,9 +357,24 @@ func wizard_start(switches := false) -> void:
 func wizard_text() -> String:
 	if not wizard_active():
 		return ""
-	var head := "Radio setup (%d/%d)  -  %s\n\n" % [wizard_step + 1, _steps().size(),
+	var head := "Radio setup (%d/%d)  -  %s\n" % [wizard_step + 1, _steps().size(),
 		device_name if device >= 0 else "NO CONTROLLER SEEN"]
-	return head + _steps()[wizard_step][1] + "\n\n" + live_inputs()
+	if preset != "":
+		head += "Known radio: %s. %s\n" % [RadioPresets.title(preset), RadioPresets.note(preset)]
+	return head + "\n" + _steps()[wizard_step][1] + "\n\n" + live_inputs() + "\n" + channels_text()
+
+
+## The channels Betaflight gets now, as its Receiver tab shows them.
+func channels_text() -> String:
+	if not is_complete():
+		return ""
+	var ch := channels()
+	var names := ["Roll", "Pitch", "Throttle", "Yaw"]
+	var parts := []
+	for i in 4 + AUX_COUNT:
+		if i < 4 or map.has(SWITCHES[i - 4]):
+			parts.append("%s %d" % [names[i] if i < 4 else "AUX%d" % (i - 3), ch[i]])
+	return "Betaflight gets  " + "  ".join(parts)
 
 
 ## Raw axes and pressed buttons, so a mapping problem is visible on screen.
@@ -570,9 +594,10 @@ func _advance() -> void:
 	if wizard_step >= _steps().size():
 		wizard_step = -1
 		map = _new_map.duplicate(true)
+		save_map()  # only what was set up; the preset stays the preset
+		_add_preset()
 		_last_us.clear()
 		clear_toggles()
-		save_map()
 
 
 ## One line per function, for the HUD.

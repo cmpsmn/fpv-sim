@@ -54,7 +54,13 @@ RC3 reports each 3-position switch as two buttons), so Betaflight sees 1000, 150
 mode is set in Betaflight (Modes tab, or the drone's `aux` lines); the Pavo20 preset has
 Simon's real modes (AUX2 arms, AUX1 low/middle/high is angle/horizon/acro, so without
 switches it flies angle). A drone without modes of its own arms on AUX1 and flies angle
-with AUX2 high. Each radio keeps its own mapping in Godot's user folder
+with AUX2 high. Known radios need less or no setup (`game/scripts/radio_presets.gd`): an EdgeTX or
+OpenTX radio (Radiomaster, Jumper, TBS...) in its default USB joystick mode sends its
+channel outputs, CH1-8 as axes, so it flies with the same AETR order and AUX switches as
+on its receiver, with no setup. The DJI FPV Remote Controller 3 gets its switches in the
+order the O4 air unit uses (left 3-position switch AUX1, right AUX2, top-left button AUX3,
+top-right button AUX4, C1 AUX5), so only the sticks need setting up. The setup screens show the channels Betaflight gets, like its Receiver
+tab. Each radio keeps its own mapping in Godot's user folder
 (`radios/<name>.cfg`), so the wizard runs once per radio; plugging a radio in or out while
 the game runs switches to it (and disarms).
 
@@ -94,9 +100,13 @@ controller" in the builder starts it over from Betaflight's defaults plus the dr
 The HUD shows the address and when the App is connected. `tools/applink/msp_ws_probe.py`
 talks MSP through the bridge the same way (used by `game/tests/app_link_test.gd`).
 
+Betaflight's own OSD menu works as on the real quad: disarmed, hold throttle middle, yaw
+left and pitch up; the sticks move through it.
+
 Keys: R reset the drone (with a fresh pack), C FPV or chase camera, M next map (sports
 hall, living room, warehouse), H debug overlay, Up/Down camera uptilt, Left/Right camera FOV, L
-video latency (0 to 60 ms), B drone builder, T quick tune, F2 or A Betaflight App, F1 radio sticks, F3 radio switches, Esc quit. Camera settings, the
+video latency (0 to 60 ms), B drone builder, T quick tune, F2 or A Betaflight App, F1 radio sticks, F3 radio switches, F11 window or full screen (the game starts full
+screen), Esc quit. Camera settings, the
 map and the drone are saved.
 
 The FPV view shows Betaflight's own OSD, as HD goggles would: SITL runs the real OSD and
