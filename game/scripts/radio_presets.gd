@@ -13,9 +13,10 @@ extends RefCounted
 ## two held buttons, one combination per position (measured on Simon's RC3, 2026-12-03):
 ##   left  switch: up b7, middle none, down b8
 ##   right switch: up none, middle b5, down b6
-## and the push buttons are momentary: top-left b3, top-right b4, C1 b1 (one of the back
-## buttons is b2; the other back button and the wheel send nothing over USB). Sticks:
-## axes 0-3 roll, pitch, throttle, yaw, each -1..1 (axis 4 never moves).
+## and the push buttons are momentary: top-left b3, top-right b4, C1 b1, back bottom-right
+## b2 (not an AUX channel through the O4, so left free). The back-left wheel sends nothing
+## over USB. Sticks: axis 0 roll, 1 pitch, 2 throttle (-1 bottom, +1 top), 3 yaw, centres
+## about -0.05; axis 4 and buttons 9-24 are never used (full inventory, 2026-12-04).
 ##
 ## EdgeTX / OpenTX radios (Radiomaster, Jumper, TBS, FrSky..., USB 1209:4f54) in the
 ## default "Classic" joystick mode send their mixer's channel outputs: CH1..CH8 as the
