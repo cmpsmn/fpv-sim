@@ -29,7 +29,7 @@ func _ready() -> void:
 	env.background_mode = Environment.BG_CLEAR_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.55, 0.6, 0.7)
-	env.ambient_light_energy = 0.6
+	env.ambient_light_energy = 0.2
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -37,12 +37,12 @@ func _ready() -> void:
 
 	var key := DirectionalLight3D.new()
 	key.rotation_degrees = Vector3(-55, -30, 0)
-	key.light_energy = 1.4
+	key.light_energy = 0.38
 	key.shadow_enabled = true
 	_vp.add_child(key)
 	var rim := DirectionalLight3D.new()
 	rim.rotation_degrees = Vector3(-20, 150, 0)
-	rim.light_energy = 0.7
+	rim.light_energy = 0.22
 	rim.light_color = Color(0.7, 0.8, 1.0)
 	_vp.add_child(rim)
 
@@ -73,6 +73,12 @@ func _place_camera() -> void:
 func _process(delta: float) -> void:
 	if not is_visible_in_tree() or screen == null:
 		return
+	# FPV_RC3_VIEW=yaw,pitch: hold a view (screenshots).
+	var v := OS.get_environment("FPV_RC3_VIEW")
+	if v != "":
+		_yaw = float(v.get_slice(",", 0))
+		_pitch = float(v.get_slice(",", 1))
+		_idle = -1e9
 	_idle += delta
 	if _idle > 4.0 and not _dragging:
 		_yaw = lerpf(_yaw, 0.0, minf(1.0, delta * 2.0))
