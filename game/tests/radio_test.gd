@@ -80,6 +80,7 @@ func _initialize() -> void:
 
 	_switch_tests()
 	_preset_tests()
+	_hold_tests()
 
 	if fails.is_empty():
 		print("radio_test PASS")
@@ -200,3 +201,57 @@ func _preset_tests() -> void:
 	if not backup.is_empty():
 		var f := FileAccess.open(path, FileAccess.WRITE)
 		f.store_buffer(backup)
+
+
+## The stick setup with both hands on the sticks: holding each stick at full deflection
+## for a moment moves the setup on, with no key pressed (radio screen).
+func _hold_tests() -> void:
+	var rc := RcInput.new()
+	rc.device = 0
+	rc.device_name = "Radio Test Hold"
+	DirAccess.remove_absolute(RcInput.profile_path(rc.device_name))
+	var pose := {"a0": 0.0, "a1": 0.0, "a2": -1.0, "a3": 0.0}
+	rc.fake = pose.duplicate()
+	rc.wizard_start()
+	_check(rc.wizard_key() == "rest" and not rc.wizard_hold(rc.sample_all(), 2.0), "rest step needs Enter")
+	rc.wizard_confirm()
+	# Throttle on its way up doesn't count; held at the top it does.
+	rc.fake.a2 = -0.2
+	rc.wizard_update()
+	_check(not rc.wizard_hold(rc.sample_all(), 0.1), "moving stick: no hold yet")
+	rc.fake.a2 = 1.0
+	rc.wizard_update()
+	var done := false
+	for i in 12:
+		done = done or rc.wizard_hold(rc.sample_all(), 0.1)
+		if done:
+			break
+	_check(done and rc.hold_progress == 0.0, "throttle held at the top confirms")
+	_check(rc.wizard_confirm() == "" and rc.wizard_key() == "roll", "on to roll")
+	# A stick stopped halfway (well short of where it went) doesn't count.
+	rc.fake.a0 = 1.0
+	rc.wizard_update()
+	rc.fake.a0 = 0.6
+	rc.wizard_update()
+	var early := false
+	for i in 12:
+		early = early or rc.wizard_hold(rc.sample_all(), 0.1)
+	_check(not early, "stick backed off from full: no confirm")
+	for f in [["a0", "roll"], ["a1", "pitch"], ["a3", "yaw"]]:
+		rc.fake = pose.duplicate()
+		rc.fake.a2 = 1.0
+		rc.fake[f[0]] = 1.0
+		rc.wizard_update()
+		var ok := false
+		for i in 12:
+			ok = ok or rc.wizard_hold(rc.sample_all(), 0.1)
+			if ok:
+				break
+		_check(ok and rc.wizard_key() == f[1], "%s held confirms" % f[1])
+		rc.wizard_confirm()
+	_check(not rc.wizard_active() and rc.is_complete(), "sticks set up by holding them")
+	_check(rc.map.throttle.index == 2 and rc.map.roll.index == 0 and rc.map.yaw.index == 3, "right axes: %s" % rc.describe())
+	rc.fake = {"a0": 1.0, "a1": -1.0, "a2": 1.0, "a3": 0.0}
+	var v := rc.stick_values()
+	_check(is_equal_approx(v.roll, 1.0) and is_equal_approx(v.pitch, -1.0) and is_equal_approx(v.throttle, 1.0), "stick values for drawing: %s" % v)
+	DirAccess.remove_absolute(RcInput.profile_path(rc.device_name))

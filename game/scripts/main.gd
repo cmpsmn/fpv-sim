@@ -2,9 +2,11 @@ extends Node3D
 ## Front end: fly the drone with a USB radio through Betaflight SITL, with Betaflight's own
 ## OSD over the FPV view.
 ##
-## Keys: R reset (fresh battery), C FPV or chase camera, M next map, H debug overlay,
+## The game opens on its menu (MainMenu): fly, drones, maps, radio, tune, the Betaflight
+## App, settings. Esc in flight pauses (the flight freezes) and brings the menu back.
+## Keys in flight: R reset (fresh battery), C FPV or chase camera, M next map, H debug overlay,
 ## Up/Down camera uptilt, Left/Right camera FOV, L video latency, B drone builder,
-## T quick tune, F2 or A Betaflight App, F1 radio sticks, F3 radio switches, F11 window/full screen, Esc quit.
+## T quick tune, F2 or A Betaflight App, F1 radio sticks, F3 radio switches, F11 window/full screen.
 ## Without an arm switch the drone arms by itself once the throttle is down.
 ## Only letters, arrows and function keys, so it works the same on German and US layouts.
 
@@ -25,12 +27,17 @@ var banner: Label
 var toast: Label
 var toast_until := 0.0
 var show_debug := true
-var wizard_error := ""
+var ui: Control  ## menus and screens, scaled with the window (see _scale_ui)
+var ui_layer: CanvasLayer
+var menu: MainMenu
+var radio: RadioScreen
 var builder: DroneBuilder
 var tune: QuickTune
 var app: BetaflightAppPanel
 var _seen_reboots := 0
-var _quit_until := 0.0  # Esc pressed once during the radio setup: a second Esc quits
+var _has_flown := false  # the menu was left for a flight at least once: Fly reads Resume
+var _closing := false  # closing screens on the way to somewhere else
+var _wait_centre := false  # resuming: the flight stays frozen until the sticks are centred
 var laps := LapTimer.new()  # timed laps on maps with gates
 var drone_key := ""  # DroneStore key of the drone flying
 var drone_entry := {}
@@ -79,31 +86,69 @@ func _ready() -> void:
 	add_child(layer)
 	osd = OsdOverlay.new()
 	layer.add_child(osd)
-	hud = _label(layer, 14, 4)
+
+	# Menus and screens in their own layer, scaled to the window height, so they read the
+	# same on a laptop window and a Retina full screen.
+	ui_layer = CanvasLayer.new()
+	ui_layer.layer = 2
+	add_child(ui_layer)
+	ui = Control.new()
+	ui.theme = UiTheme.get_theme()
+	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_layer.add_child(ui)
+	hud = _label(ui, 14, 4)
 	hud.position = Vector2(12, 8)
-	banner = _label(layer, 22, 6)
+	banner = _label(ui, 22, 6)
 	banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	toast = _label(layer, 20, 5)
+	toast = _label(ui, 20, 5)
 	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	menu = MainMenu.new()
+	menu.visible = false
+	ui.add_child(menu)
+	menu.fly_requested.connect(_on_menu_fly)
+	menu.drones_requested.connect(func(): _show_screen(builder))
+	menu.radio_requested.connect(func(): _open_radio())
+	menu.tune_requested.connect(func(): _show_screen(tune))
+	menu.app_requested.connect(_open_app)
+	menu.quit_requested.connect(func(): get_tree().quit())
+	menu.map_chosen.connect(func(m: String):
+		if m != map_name:
+			_load_map(m)
+		_refresh_menu())
+	menu.setting_changed.connect(_on_setting)
+
+	radio = RadioScreen.new()
+	radio.rc = rc
+	radio.visible = false
+	ui.add_child(radio)
+	radio.closed.connect(func(): _back_to_menu())
 
 	builder = DroneBuilder.new()
 	builder.visible = false
-	layer.add_child(builder)
+	ui.add_child(builder)
 	builder.fly_requested.connect(_on_fly_requested)
 	builder.reset_fc_requested.connect(_on_reset_fc)
+	builder.closed.connect(func(): _back_to_menu())
 	tune = QuickTune.new()
 	tune.visible = false
-	layer.add_child(tune)
+	ui.add_child(tune)
+	tune.closed.connect(func(): _back_to_menu())
 	app = BetaflightAppPanel.new()
-	layer.add_child(app)
+	layer.add_child(app)  # unscaled: the web view sits on the window's own pixels
+	app.closed.connect(func():
+		if not _closing:
+			_back_to_menu())
 	tune.apply_requested.connect(func():
 		_fly(drone_entry)
 		_toast("Restarting Betaflight with the new tune"))
+	get_viewport().size_changed.connect(_scale_ui)
+	_scale_ui()
 
 	Input.joy_connection_changed.connect(_on_joy_changed)
 	rc.pick_device()
-	if not rc.load_map():
-		rc.wizard_start()
+	rc.load_map()
+	_fake_radio(OS.get_environment("FPV_FAKE_RADIO"))
 
 	sim = FpvSim.new()
 	add_child(sim)
@@ -116,13 +161,24 @@ func _ready() -> void:
 	var entry := DroneStore.find(OS.get_environment("FPV_DRONE") if OS.get_environment("FPV_DRONE") != "" else key)
 	_fly(entry if not entry.is_empty() else DroneStore.list()[0])
 
-	# FPV_BUILDER=1 / FPV_TUNE=1: open the builder or the tune panel on start (screenshots).
+	# The game starts on its menu. FPV_BUILDER=1 / FPV_TUNE=1 / FPV_RADIO=1 / FPV_FLY=1:
+	# open the builder, the tune panel or the radio screen, or fly straight away (screenshots).
+	_open_menu()
 	if OS.get_environment("FPV_BUILDER") != "":
-		builder.open(drone_key)
+		_show_screen(builder)
 	elif OS.get_environment("FPV_TUNE") != "":
-		tune.open(drone_key, drone_entry.get("cli", ""))
+		_show_screen(tune)
+	elif OS.get_environment("FPV_RADIO") != "":
+		var w := OS.get_environment("FPV_RADIO")
+		_open_radio(w if w in ["sticks", "switches"] else "")
+	elif OS.get_environment("FPV_MENU") != "":
+		menu.open(OS.get_environment("FPV_MENU"))
+	elif OS.get_environment("FPV_FLY") != "" or OS.get_environment("FPV_SCREENSHOT") != "":
+		_close_screens()
 
 	# FPV_SCREENSHOT=/path/prefix: save FPV and chase views once flying, then quit (for CI/docs).
+	if OS.get_environment("FPV_UI_SHOT") != "":
+		_ui_shot(OS.get_environment("FPV_UI_SHOT"))
 	var shot := OS.get_environment("FPV_SCREENSHOT")
 	if not shot.is_empty():
 		_screenshots(shot)
@@ -167,13 +223,166 @@ func _on_reset_fc(entry: Dictionary) -> void:
 		_fly(drone_entry)
 
 
+## A menu or screen covers the flight (the Betaflight App included).
 func _menu_open() -> bool:
-	return builder.visible or tune.visible or app.visible
+	return menu.visible or radio.visible or builder.visible or tune.visible or app.visible
+
+
+## The flight is frozen: every screen but the Betaflight App, which needs Betaflight
+## running (its Receiver tab shows the radio live).
+func _paused() -> bool:
+	return (menu.visible or radio.visible or builder.visible or tune.visible) and not app.visible
+
+
+func _open_menu(page := "home") -> void:
+	_close_screens(false)
+	_refresh_menu()
+	menu.set_settings({"uptilt_deg": uptilt_deg, "fov_deg": fov_deg, "latency_ms": latency_ms,
+		"fullscreen": DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN,
+		"debug_overlay": show_debug})
+	menu.open(page)
+
+
+## Hides every screen; with `fly` the flight goes on (once the sticks are centred).
+func _close_screens(fly := true) -> void:
+	for c in [menu, radio, builder, tune]:
+		c.visible = false
+	if app.visible:
+		_closing = true
+		app.close()
+		_closing = false
+	if fly:
+		_has_flown = true
+		_wait_centre = true
+
+
+func _show_screen(screen: Control) -> void:
+	_close_screens(false)
+	if screen == builder:
+		builder.open(drone_key)
+	elif screen == tune:
+		tune.open(drone_key, drone_entry.get("cli", ""))
+	else:
+		screen.visible = true
+
+
+## A screen opened from the menu closed: back to the menu.
+func _back_to_menu() -> void:
+	if not (menu.visible or radio.visible or builder.visible or tune.visible):
+		_open_menu()
+
+
+func _open_radio(wizard := "") -> void:
+	_close_screens(false)
+	rc.pick_device()
+	if rc.device >= 0 and rc.map.is_empty():
+		rc.load_map()
+	radio.set_cli(drone_entry.get("cli", "") + "\n" + QuickTune.overlay(drone_key))
+	radio.open(wizard)
+
+
+func _open_app() -> void:
+	if app.open():
+		for c in [menu, radio, builder, tune]:
+			c.visible = false
+	else:
+		_toast("Betaflight App opened in your browser; it connects to the sim by itself")
+
+
+## Fly (or Resume) in the menu: needs the sticks set up first.
+func _on_menu_fly() -> void:
+	if rc.device < 0 or not rc.is_complete():
+		_open_radio("sticks" if rc.device >= 0 else "")
+		return
+	_close_screens()
+
+
+func _on_setting(key: String, value: Variant) -> void:
+	match key:
+		"uptilt_deg":
+			uptilt_deg = value
+		"fov_deg":
+			fov_deg = value
+		"latency_ms":
+			latency_ms = int(value)
+		"fullscreen":
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if value else DisplayServer.WINDOW_MODE_WINDOWED)
+			return
+		"debug_overlay":
+			show_debug = value
+			settings.set_value("game", "debug_overlay", show_debug)
+			settings.save(SETTINGS_PATH)
+			return
+	_apply_camera()
+
+
+## The menu's status cards.
+func _refresh_menu() -> void:
+	var s: Dictionary = sim.get_snapshot() if sim else {}
+	var phase: String = s.get("phase", "stopped")
+	var i := {"drone": drone_entry.get("name", ""), "drone_info": _drone_summary(drone_entry),
+		"map": map_name, "in_flight": _has_flown}
+	if rc.device < 0:
+		i.radio = "No radio"
+		i.radio_info = "Plug in your radio by USB (joystick mode)."
+		i.radio_state = "none"
+	else:
+		i.radio = RadioPresets.title(rc.preset) if rc.preset != "" else rc.device_name
+		if rc.is_complete():
+			var arm := "arms by itself with the throttle down" if rc.auto_arm_active() else "arm switch on AUX%d" % (rc.arm_aux + 1)
+			var sw := 0
+			for f in RcInput.SWITCHES:
+				sw += 1 if rc.map.has(f) else 0
+			i.radio_info = "Sticks set up, %d switch%s; %s." % [sw, "" if sw == 1 else "es", arm]
+			i.radio_state = "ok"
+		else:
+			i.radio_info = "Needs a one-minute stick setup before the first flight."
+			i.radio_state = "setup"
+	match phase:
+		"running":
+			i.fc = "Betaflight running"
+			i.fc_state = "ok"
+		"failed":
+			i.fc = "Betaflight stopped"
+			i.fc_state = "error"
+		_:
+			i.fc = "Betaflight starting"
+			i.fc_state = "busy"
+	i.fc_info = str(s.get("message", "")) if phase == "failed" else \
+		("Betaflight App connected." if int(s.get("app_clients", 0)) > 0 else "Tune it with the Betaflight App, as a real quad (F2).")
+	menu.refresh(i)
+
+
+static func _drone_summary(entry: Dictionary) -> String:
+	var d = JSON.parse_string(entry.get("json", ""))
+	if not d is Dictionary:
+		return ""
+	var parts := []
+	var f: Dictionary = d.get("frame", {})
+	var m: Dictionary = d.get("motor", {})
+	var p: Dictionary = d.get("prop", {})
+	var b: Dictionary = d.get("battery", {})
+	if f.has("size_mm"):
+		parts.append("%d mm%s" % [int(f.size_mm), ", ducted" if str(f.get("ducts", "none")) != "none" else ""])
+	if m.has("kv"):
+		parts.append("%s %d KV" % [m.get("stator", ""), int(m.kv)])
+	if p.has("diameter_mm"):
+		parts.append("%d mm %.1f in props" % [int(p.diameter_mm), float(p.get("pitch_in", 0.0))])
+	if b.has("cells"):
+		parts.append("%dS %d mAh" % [int(b.cells), int(b.get("capacity_mah", 0))])
+	return "  ·  ".join(parts)
+
+
+func _scale_ui() -> void:
+	var view := get_viewport().get_visible_rect().size
+	var k := maxf(0.75, view.y / 720.0)
+	ui_layer.scale = Vector2(k, k)
+	ui.size = view / k
 
 
 func _on_fly_requested(entry: Dictionary) -> void:
-	builder.visible = false
 	_fly(entry, entry.key != drone_key)
+	_close_screens()
 	_toast("Flying %s" % entry.name)
 
 
@@ -184,13 +393,16 @@ func _on_joy_changed(_device: int, connected: bool) -> void:
 	rc.clear_toggles()  # never come back armed
 	if rc.device < 0:
 		_toast("Radio disconnected: %s" % before)
+		if not _menu_open():
+			_open_menu()
 		return
 	if rc.device_name != before or connected:
 		if rc.load_map():
 			_toast("Radio: %s" % (RadioPresets.title(rc.preset) if rc.preset != "" else rc.device_name))
 		else:
-			rc.wizard_start()
-			wizard_error = ""
+			_open_radio("sticks")
+	if menu.visible:
+		_refresh_menu()
 
 
 func _label(parent: Node, font_size: int, outline: int) -> Label:
@@ -238,6 +450,37 @@ func _toast(text: String) -> void:
 	toast_until = Time.get_ticks_msec() / 1000.0 + 1.5
 
 
+## FPV_FAKE_RADIO=ready|setup: an RC3 with its sticks posed, set up or not, for screenshots
+## of the menus without a radio plugged in.
+func _fake_radio(mode: String) -> void:
+	if mode == "":
+		return
+	rc.device = 0
+	rc.device_name = "Stand-in RC3"  # never the real RC3's name: its setup file stays untouched
+	rc.preset = RadioPresets.DJI_RC3
+	rc.fake = {"a0": -0.45, "a1": 0.55, "a2": -0.2, "a3": 0.3, "b5": 1.0, "b7": 1.0}
+	rc.map.clear()
+	if mode == "ready":
+		for f in RcInput.REQUIRED:
+			rc.map[f] = {"kind": "axis", "index": RcInput.REQUIRED.find(f), "toggle": false,
+				"rest": -1.0 if f == "throttle" else 0.0, "full": 1.0}
+	rc._add_preset()
+	if mode == "setup-throttle":
+		# Half way through the stick setup, throttle on its way up.
+		rc.fake = {"a2": -1.0}
+		rc.wizard_start()
+		rc.wizard_confirm()
+		rc.fake = {"a2": 0.85}
+		rc.wizard_update()
+
+
+## FPV_UI_SHOT=/path.png: save the screen a moment after start, then quit (docs, review).
+func _ui_shot(path: String) -> void:
+	await get_tree().create_timer(float(OS.get_environment("FPV_UI_SHOT_DELAY")) if OS.get_environment("FPV_UI_SHOT_DELAY") != "" else 2.5).timeout
+	get_viewport().get_texture().get_image().save_png(path)
+	get_tree().quit()
+
+
 func _screenshots(prefix: String) -> void:
 	while sim.get_snapshot().get("phase", "") != "running":
 		await get_tree().create_timer(0.2).timeout
@@ -256,52 +499,42 @@ func _unhandled_input(event: InputEvent) -> void:
 	var key: int = event.keycode
 	if event.echo and not key in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]:
 		return
-	if _menu_open():
-		if key == KEY_ESCAPE or (key in [KEY_F2, KEY_A] and app.visible):
+	if key == KEY_F11:
+		var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		return
+	if app.visible:
+		if key in [KEY_ESCAPE, KEY_F2, KEY_A]:
+			app.close()  # back to the menu (closed signal)
+		return
+	if radio.visible:
+		radio.handle_key(key)
+		return
+	if builder.visible or tune.visible:
+		if key == KEY_ESCAPE:
 			builder.visible = false
 			tune.visible = false
-			if app.visible:
-				app.close()
+			_open_menu()
+		return
+	if menu.visible:
+		if key == KEY_ESCAPE:
+			menu.back()
+		elif key in [KEY_F2, KEY_A]:
+			_open_app()
+		elif key in [KEY_F1, KEY_F3]:
+			_open_radio("sticks" if key == KEY_F1 else "switches")
 		return
 	match key:
-		KEY_ENTER, KEY_KP_ENTER:
-			if rc.wizard_active():
-				wizard_error = rc.wizard_confirm()
-		KEY_SPACE:
-			if rc.wizard_active():
-				wizard_error = rc.wizard_no_middle()
 		KEY_ESCAPE:
-			if not rc.wizard_active():
-				get_tree().quit()
-				return
-			var now := Time.get_ticks_msec() / 1000.0
-			if rc.wizard_skip():
-				wizard_error = ""
-			elif now <= _quit_until:
-				get_tree().quit()
-			else:
-				_quit_until = now + 2.0
-				wizard_error = "The sticks need setting up before you can fly. Press Esc again to quit."
+			_open_menu()
 		KEY_B:
-			if not rc.wizard_active():
-				builder.open(drone_key)
+			_show_screen(builder)
 		KEY_T:
-			if not rc.wizard_active():
-				tune.open(drone_key, drone_entry.get("cli", ""))
+			_show_screen(tune)
 		KEY_F2, KEY_A:
-			# Works during the radio setup too; the setup carries on after the App closes.
-			if not app.open():
-				_toast("Betaflight App opened in your browser; it connects to the sim by itself")
-		KEY_F11:
-			var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+			_open_app()
 		KEY_F1, KEY_F3:
-			rc.pick_device()
-			if key == KEY_F3 and not rc.is_complete():
-				_toast("Set up the sticks first (F1)")
-				return
-			rc.wizard_start(key == KEY_F3)
-			wizard_error = ""
+			_open_radio("sticks" if key == KEY_F1 else "switches")
 		KEY_R:
 			laps.reset()
 			sim.reset_drone()
@@ -333,18 +566,31 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	var ch0 := rc.channels()
+	# Resuming: wait until roll, pitch and yaw are near the centre, so the stick that picked
+	# Resume doesn't flick the drone over.
+	if _wait_centre and not _menu_open():
+		var centred := true
+		for i in [0, 1, 3]:
+			centred = centred and absi(ch0[i] - 1500) < 120
+		_wait_centre = not centred and rc.is_complete()
+	sim.set_paused(_paused() or _wait_centre)
+	if menu.visible:
+		menu.stick_nav(ch0 if rc.is_complete() else PackedInt32Array(), delta)
+		if Engine.get_process_frames() % 15 == 0:
+			_refresh_menu()
+
 	if app.visible and not rc.wizard_active():
 		# The App's Receiver and Modes tabs show the radio, as on a real quad. Automatic
 		# arming stays off; Betaflight itself refuses to arm while the App is connected.
 		rc.auto_arm_reset()
 		sim.set_channels(rc.channels())
 	elif rc.wizard_active() or _menu_open():
-		if rc.wizard_active():
-			rc.wizard_update()
-		sim.set_channels(PackedInt32Array())  # neutral and disarmed while mapping or building
-	else:
+		# Frozen anyway; neutral and disarmed once it goes on, unless resumed from a pause.
+		if rc.wizard_active() or not _has_flown:
+			sim.set_channels(PackedInt32Array())
+	elif not _wait_centre:
 		var s0: Dictionary = sim.get_snapshot()
-		var ch0 := rc.channels()
 		rc.auto_arm_update(bool(s0.get("armed", false)) and s0.get("phase", "") == "running", ch0[2], delta)
 		sim.set_channels(rc.channels())
 
@@ -391,12 +637,12 @@ func _update_chase_cam() -> void:
 
 
 func _update_hud(s: Dictionary) -> void:
-	var view := get_viewport().get_visible_rect().size
+	var view := ui.size
 	var phase: String = s.get("phase", "stopped")
 	if _menu_open():
 		banner.text = ""
-	elif rc.wizard_active():
-		banner.text = rc.wizard_text() + ("\n\n" + wizard_error if wizard_error != "" else "")
+	elif _wait_centre:
+		banner.text = "Centre the sticks to go on"
 	elif rc.device < 0:
 		banner.text = "No radio found. Plug in the RC3 (USB joystick mode)."
 	elif phase == "failed":
@@ -432,7 +678,7 @@ func _update_hud(s: Dictionary) -> void:
 	var lap_line := ""
 	if not laps.gates.is_empty():
 		lap_line = "\n" + laps.text(float(s.time))
-	hud.text = "%s%s  AUX %s  %s  %s  %s\n%s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  B builder  T tune  F2/A Betaflight  H hide  Up/Down tilt  Left/Right FOV  L latency  F1 sticks  F3 switches  F11 window  Esc quit" % [
+	hud.text = "%s%s  AUX %s  %s  %s  %s\n%s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s%s\ncamera %d° up, %d° FOV, %d ms\nEsc menu  R reset  C camera  M map  H hide  Up/Down tilt  Left/Right FOV  L latency" % [
 		"ARMED" if s.armed else "disarmed", arm_hint,
 		" ".join(aux),
 		s.get("drone", ""),

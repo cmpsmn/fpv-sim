@@ -161,6 +161,14 @@ void SimRunner::run() {
             wall0 = Clock::now();
             sim0 = session_.time();
         }
+        if (paused_) {
+            // Sim time stands still; the wall clock starts over when the flight resumes.
+            wall0 = Clock::now();
+            sim0 = session_.time();
+            publish(RunnerPhase::Running);
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            continue;
+        }
         RcChannels rc;
         {
             std::lock_guard<std::mutex> lock(mutex_);
