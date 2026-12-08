@@ -8,7 +8,8 @@ extends Node3D
 ## top-left button b2, top-right b3, C1 b0, back bottom-right b1).
 ##
 ## Axes: the face points up (+Y), the top edge (switches) away from the viewer (-Z).
-## Sizes are in metres, roughly the real controller's.
+## Sizes in metres from DJI's specs: 165 x 119 x 62 mm (width, front to back with the
+## grips, height with the sticks), grey. Details not in the specs are estimates.
 
 const STICK_TILT_DEG := 24.0
 const SWITCH_DEG := 28.0
@@ -23,8 +24,8 @@ var _labels := {}        ## "left" / "right" switch -> Label3D
 var _glow_mat: StandardMaterial3D
 var _ghost_mat: StandardMaterial3D
 
-var body_mat := _mat(Color(0.075, 0.078, 0.085), 0.62)
-var trim_mat := _mat(Color(0.1, 0.104, 0.112), 0.55)
+var body_mat := _mat(Color(0.25, 0.26, 0.27), 0.6)
+var trim_mat := _mat(Color(0.19, 0.195, 0.205), 0.55)
 var metal_mat := _mat(Color(0.55, 0.57, 0.6), 0.3, 0.8)
 var rubber_mat := _mat(Color(0.03, 0.03, 0.035), 0.9)
 var accent_mat := _mat(Color(1.0, 0.55, 0.12), 0.4)
@@ -53,10 +54,10 @@ func _ready() -> void:
 		_build_gimbal(side)
 		_build_switch(side)
 	# Top-edge buttons, inboard of the switches: top-left (b2) and top-right (b3).
-	_button(2, Vector3(-0.042, 0.0, -0.047), 0.0065, true)
-	_button(3, Vector3(0.042, 0.0, -0.047), 0.0065, true)
+	_button(2, Vector3(-0.036, 0.0, -0.038), 0.006, true)
+	_button(3, Vector3(0.036, 0.0, -0.038), 0.006, true)
 	# Face: C1 below the right gimbal, power in the middle (not a USB button).
-	_button(0, Vector3(0.028, 0.0, 0.03), 0.005, false)
+	_button(0, Vector3(0.022, 0.0, 0.026), 0.0045, false)
 	var power := _cyl(0.005, 0.003, trim_mat)
 	power.position = Vector3(0, 0.0015, 0.012)
 	add_child(power)
@@ -64,7 +65,7 @@ func _ready() -> void:
 	led.position = Vector3(0, 0.001, -0.004)
 	add_child(led)
 	# Back bottom-right button (b1), on the underside of the right grip.
-	_button(1, Vector3(0.07, -0.03, 0.05), 0.005, false, true)
+	_button(1, Vector3(0.056, -0.03, 0.05), 0.005, false, true)
 
 
 # ---------------------------------------------------------------- shapes
@@ -74,7 +75,7 @@ func _build_body() -> void:
 	add_child(csg)
 	# Main slab: a rounded rectangle seen from above, extruded downwards.
 	var slab := CSGPolygon3D.new()
-	slab.polygon = _rounded_rect(0.19, 0.095, 0.03)
+	slab.polygon = _rounded_rect(0.165, 0.074, 0.028)
 	slab.depth = 0.026
 	slab.smooth_faces = true
 	slab.rotation_degrees.x = 90.0  # polygon XY -> XZ, extruded upwards from below
@@ -89,7 +90,7 @@ func _build_body() -> void:
 		grip.sides = 32
 		grip.smooth_faces = true
 		grip.material = body_mat
-		grip.position = Vector3(sx * 0.064, -0.034, 0.036)
+		grip.position = Vector3(sx * 0.056, -0.03, 0.04)
 		grip.rotation_degrees = Vector3(130.0, 0.0, sx * 12.0)  # down and towards you
 		csg.add_child(grip)
 		var cap := CSGSphere3D.new()
@@ -101,14 +102,14 @@ func _build_body() -> void:
 		csg.add_child(cap)
 	# Top bumper where the switches sit.
 	var bumper := CSGBox3D.new()
-	bumper.size = Vector3(0.16, 0.014, 0.012)
-	bumper.position = Vector3(0, -0.008, -0.044)
+	bumper.size = Vector3(0.14, 0.014, 0.01)
+	bumper.position = Vector3(0, -0.008, -0.035)
 	bumper.material = trim_mat
 	csg.add_child(bumper)
 	# A face plate a touch lighter, so the outline reads.
 	var plate := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(0.17, 0.078)
+	pm.size = Vector2(0.148, 0.06)
 	plate.mesh = pm
 	plate.material_override = trim_mat
 	plate.position = Vector3(0, 0.0003, 0.0)
@@ -140,9 +141,9 @@ func _cyl(r: float, h: float, m: Material, sides := 24) -> MeshInstance3D:
 
 func _build_gimbal(side: String) -> void:
 	var sx := -1.0 if side == "left" else 1.0
-	var base := Vector3(sx * 0.055, 0.0, 0.002)
+	var base := Vector3(sx * 0.047, 0.0, 0.002)
 	# Recessed well and the gimbal's boot.
-	var well := _cyl(0.024, 0.002, rubber_mat, 40)
+	var well := _cyl(0.021, 0.002, rubber_mat, 40)
 	well.position = base + Vector3(0, 0.0005, 0)
 	add_child(well)
 	var boot := MeshInstance3D.new()
@@ -156,8 +157,8 @@ func _build_gimbal(side: String) -> void:
 	# Glow ring for the setup: lit when this stick is the one to move.
 	var ring := MeshInstance3D.new()
 	var tm := TorusMesh.new()
-	tm.inner_radius = 0.0245
-	tm.outer_radius = 0.027
+	tm.inner_radius = 0.0215
+	tm.outer_radius = 0.024
 	ring.mesh = tm
 	ring.material_override = _glow_mat
 	ring.position = base + Vector3(0, 0.001, 0)
@@ -185,7 +186,7 @@ func _stick(base: Vector3, shaft_mat: Material, end_mat: Material) -> Node3D:
 
 func _build_switch(side: String) -> void:
 	var sx := -1.0 if side == "left" else 1.0
-	var at := Vector3(sx * 0.07, -0.002, -0.05)
+	var at := Vector3(sx * 0.06, -0.002, -0.04)
 	var housing := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.012, 0.006, 0.008)

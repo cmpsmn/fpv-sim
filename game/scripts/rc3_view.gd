@@ -13,7 +13,7 @@ var _idle := 0.0
 var _dragging := false
 
 const VIEW_PITCH := -48.0   # looking down at the face, from behind the radio as you hold it
-const DIST := 0.36
+const DIST := 0.31
 
 
 func _ready() -> void:
