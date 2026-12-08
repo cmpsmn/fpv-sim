@@ -24,6 +24,7 @@ var arm_aux := 0
 var error := ""
 
 var _radio: RadioView
+var _rc3: Rc3View  ## the DJI RC3 in 3D, shown instead of the drawing for that radio
 var _bars: ChannelBars
 var _raw: RawInputs
 var _device: OptionButton
@@ -137,6 +138,11 @@ func _ready() -> void:
 	_radio.screen = self
 	_radio.custom_minimum_size = Vector2(480, 260)
 	radio_card.add_child(_radio)
+	_rc3 = Rc3View.new()
+	_rc3.screen = self
+	_rc3.custom_minimum_size = Vector2(480, 260)
+	_rc3.visible = false
+	radio_card.add_child(_rc3)
 
 	var raw_card := PanelContainer.new()
 	var raw_sb := UiTheme.card()
@@ -351,7 +357,11 @@ func _process(delta: float) -> void:
 	_switches_btn.disabled = not rc.is_complete()
 	if Time.get_ticks_msec() / 1000.0 > _status_until:
 		_status.text = ""
-	_radio.queue_redraw()
+	var in_3d := rc.device >= 0 and rc.preset == RadioPresets.DJI_RC3
+	_rc3.visible = in_3d
+	_radio.visible = not in_3d
+	if not in_3d:
+		_radio.queue_redraw()
 	_bars.queue_redraw()
 	_raw.queue_redraw()
 
