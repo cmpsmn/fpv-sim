@@ -54,6 +54,16 @@ func _run() -> void:
 	_check(f != null and f.text == "DRONES", "pitch down moves to Drones (focus: %s)" % (f.text if f else "none"))
 	rc.fake.a1 = 0.0
 	await _frames(2)
+	# The radio can't quit: roll right on Quit only says how to.
+	_check(not InputMap.action_get_events("ui_accept").any(func(e): return e is InputEventJoypadButton), "no gamepad buttons on ui_accept")
+	main.menu._quit_btn.grab_focus()
+	await _frames(2)
+	for i in 2:
+		rc.fake.a0 = 1.0
+		await _frames(3)
+		rc.fake.a0 = 0.0
+		await _frames(3)
+	_check(main.menu.visible and main.menu._quit_btn.text.begins_with("QUIT: Enter"), "roll right twice on Quit doesn't quit")
 
 	# Fly: the flight goes on.
 	main.menu.fly_requested.emit()

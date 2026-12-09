@@ -50,6 +50,7 @@ var _nav_ready := false  ## sticks were centred since the menu opened
 
 
 func _ready() -> void:
+	_strip_joypad_ui_events()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = UiTheme.get_theme()
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -426,8 +427,33 @@ func stick_nav(ch: PackedInt32Array, delta: float) -> void:
 	match dir:
 		1: _press_action("ui_up")
 		-1: _press_action("ui_down")
-		2: _press_action("ui_accept")
+		2: _stick_pick()
 		-2: back()
+
+
+## Roll right: presses the selected button. Quit never closes the game from the radio,
+## only from the keyboard or the mouse.
+func _stick_pick() -> void:
+	var f := get_viewport().gui_get_focus_owner()
+	if f == _quit_btn:
+		_quit_btn.text = "QUIT: Enter or click"
+		return
+	if f is BaseButton and not f.disabled:
+		if f.toggle_mode:
+			f.button_pressed = not f.button_pressed if not f.button_group else true
+		f.pressed.emit()
+
+
+## Godot's own UI actions include gamepad buttons and sticks. A radio is a gamepad to Godot
+## (the RC3's C1 is "A", its sticks are the left stick), so it would move through the menus
+## and press buttons by itself. The radio navigates through stick_nav only.
+static func _strip_joypad_ui_events() -> void:
+	for action in InputMap.get_actions():
+		if not String(action).begins_with("ui_"):
+			continue
+		for ev in InputMap.action_get_events(action):
+			if ev is InputEventJoypadButton or ev is InputEventJoypadMotion:
+				InputMap.action_erase_event(action, ev)
 
 
 func _press_action(action: String) -> void:
