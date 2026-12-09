@@ -42,7 +42,20 @@ scripts/run_game.sh            # builds the extension (first time fetches godot-
 scripts/run_game.sh --smoke    # headless checks: builder, quick tune, App link, arm and climb
 ```
 
-On first start a short wizard maps your sticks (F1 runs it again). That is all the sim
+The game opens on its menu, laid out like other FPV sims: Fly, Drones, Maps, Radio, Tune,
+Betaflight App, Settings and Quit, with cards for the drone, map, radio and flight
+controller you fly with. It works with the mouse, the keyboard, or the radio itself (pitch
+moves through the entries, roll right picks, roll left goes back). Esc in flight pauses:
+the flight freezes (physics and Betaflight both stop) and the menu comes back; Resume
+carries on once roll, pitch and yaw are centred.
+
+The Radio screen draws the radio: both gimbals with the sticks where they are, the
+switches, the 12 channels Betaflight gets with the drone's modes shaded on the AUX
+channels (lit when on, as in Betaflight's Modes tab) and the raw USB inputs. The stick
+setup runs there: the stick to move is shown on the radio, and holding it at full
+deflection for a moment moves on by itself, so both hands stay on the sticks.
+
+On first start the stick setup asks for your sticks (F1 runs it again). That is all the sim
 needs: without an arm switch it arms by itself once the throttle has been down for half a
 second (R disarms, and it arms again the same way). Switches are optional (F3): they go
 to Betaflight as plain AUX channels, like a receiver; for each of AUX1 (channel 5), AUX2
@@ -107,7 +120,7 @@ Keys: R reset the drone with a fresh pack (Betaflight starts again, as when you 
 pack, so its timer and mAh start at 0), C FPV or chase camera, M next map (sports
 hall, living room, warehouse, park, race track), H debug overlay, Up/Down camera uptilt, Left/Right camera FOV, L
 video latency (0 to 60 ms), B drone builder, T quick tune, F2 or A Betaflight App (F2 closes it again), F1 radio sticks, F3 radio switches, F11 window or full screen (the game starts full
-screen), Esc quit. Camera settings, the
+screen), Esc menu (pause). Camera settings, the
 map and the drone are saved.
 
 The park is about 90 by 70 m of lawn with trees, paths, a stream under a footbridge, a

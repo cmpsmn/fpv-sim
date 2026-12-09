@@ -31,12 +31,18 @@ var preset := ""  # RadioPresets id of the radio, "" when it isn't a known one
 var map := {}
 var _last_us := {}
 
+## Stand-in inputs for tests and screenshots without a radio: "a0".. and "b0".. as from
+## sample_all. Empty: read the real device.
+var fake := {}
+
 var _toggle_state := {}
 var _last_on := {}
 
 
 ## Picks the radio to fly with: the first connected one with a saved setup, else the first.
 func pick_device() -> bool:
+	if not fake.is_empty():
+		return device >= 0
 	var pads := Input.get_connected_joypads()
 	if pads.is_empty():
 		device = -1
@@ -139,16 +145,28 @@ func sample_all() -> Dictionary:
 	if device < 0:
 		return s
 	for i in AXES:
-		s["a%d" % i] = Input.get_joy_axis(device, i)
+		s["a%d" % i] = axis(i)
 	for i in BUTTONS:
-		s["b%d" % i] = 1.0 if Input.is_joy_button_pressed(device, i) else 0.0
+		s["b%d" % i] = 1.0 if button(i) else 0.0
 	return s
+
+
+func axis(i: int) -> float:
+	if not fake.is_empty():
+		return float(fake.get("a%d" % i, 0.0))
+	return Input.get_joy_axis(device, i)
+
+
+func button(i: int) -> bool:
+	if not fake.is_empty():
+		return float(fake.get("b%d" % i, 0.0)) > 0.5
+	return Input.is_joy_button_pressed(device, i)
 
 
 func _raw(m: Dictionary) -> float:
 	if m.kind == "axis":
-		return Input.get_joy_axis(device, m.index)
-	return 1.0 if Input.is_joy_button_pressed(device, m.index) else 0.0
+		return axis(m.index)
+	return 1.0 if button(m.index) else 0.0
 
 
 ## 0 at rest, 1 at full deflection (can go negative for centred sticks).
@@ -217,7 +235,7 @@ func _sample_buttons() -> Dictionary:
 	var s := {}
 	if device >= 0:
 		for i in BUTTONS:
-			s["b%d" % i] = 1.0 if Input.is_joy_button_pressed(device, i) else 0.0
+			s["b%d" % i] = 1.0 if button(i) else 0.0
 	return s
 
 
@@ -403,6 +421,92 @@ func wizard_update() -> void:
 			_peak[k] = dev
 		if dev > _switch_peak.get(k, 0.0):
 			_switch_peak[k] = dev
+
+
+## The current step's id: "rest", "throttle", "roll", "pitch", "yaw", or for the switch
+## setup "aux2:low" and so on.
+func wizard_key() -> String:
+	return _steps()[wizard_step][0] if wizard_active() else ""
+
+
+func wizard_count() -> int:
+	return _steps().size()
+
+
+func wizard_switch_mode() -> bool:
+	return _switch_mode
+
+
+## The current step's instructions (wizard_text without the header and live values).
+func wizard_hint() -> String:
+	return _steps()[wizard_step][1] if wizard_active() else ""
+
+
+## Stick positions for drawing the radio: roll, pitch and yaw from -1 to 1, throttle from 0
+## (down) to 1. During the stick setup, from what it has found so far. Sticks not known
+## yet are left out.
+func stick_values() -> Dictionary:
+	var src: Dictionary = _new_map if wizard_active() and not _switch_mode else map
+	var v := {}
+	if device < 0:
+		return v
+	for f in REQUIRED:
+		if src.has(f) and src[f].kind != "buttons":
+			var x := _norm(src[f])
+			v[f] = clampf(x, 0.0, 1.0) if f == "throttle" else clampf(x, -1.0, 1.0)
+	# The stick the current step asks for, before it is known: how far the input that moves
+	# most has gone, towards full deflection.
+	var key := wizard_key()
+	if key in REQUIRED and not _switch_mode and not v.has(key) and _hold_input != "":
+		var dev := absf(axis(int(_hold_input.substr(1))) - float(_baseline.get(_hold_input, 0.0)))
+		v[key] = clampf(dev / maxf(dev, float(_peak.get(_hold_input, dev))), 0.0, 1.0)
+	return v
+
+
+# Holding a stick at full deflection for a moment confirms the step by itself, so nobody
+# has to let go of a stick to reach the keyboard.
+const HOLD_S := 0.8          # held this long, steady
+const HOLD_MIN := 0.5        # at least this far from where it rested
+const HOLD_STEADY := 0.04    # moves less than this while held
+var hold_progress := 0.0     ## 0..1, for the screen
+var _hold_input := ""
+var _hold_value := 0.0
+
+
+## Call every frame during the stick setup with the radio's raw inputs. Returns true once
+## a stick has been held at full deflection long enough: then call wizard_confirm.
+func wizard_hold(s: Dictionary, dt: float) -> bool:
+	var key := wizard_key()
+	if not key in REQUIRED or _baseline.is_empty():
+		hold_progress = 0.0
+		return false
+	var used := _used()
+	var best := ""
+	var best_dev := 0.0
+	for k in s:
+		if not k.begins_with("a") or used.has(k):
+			continue
+		var dev := absf(float(s[k]) - float(_baseline.get(k, 0.0)))
+		if dev > best_dev:
+			best_dev = dev
+			best = k
+	# Most of the way the input has gone during this step, so a stick stopped halfway
+	# doesn't count.
+	if best == "" or best_dev < HOLD_MIN or best_dev < 0.9 * float(_peak.get(best, 0.0)):
+		_hold_input = ""
+		hold_progress = 0.0
+		return false
+	if best != _hold_input or absf(float(s[best]) - _hold_value) > HOLD_STEADY:
+		_hold_input = best
+		_hold_value = float(s[best])
+		hold_progress = 0.0
+		return false
+	hold_progress = minf(1.0, hold_progress + dt / HOLD_S)
+	if hold_progress >= 1.0:
+		hold_progress = 0.0
+		_hold_input = ""
+		return true
+	return false
 
 
 ## Returns an error to show, or "" when the step was accepted.
