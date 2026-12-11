@@ -195,6 +195,28 @@ func channels() -> PackedInt32Array:
 	return ch
 
 
+## The sticks as Mode 2 shows them, each -1..1: [left (yaw, throttle), right (roll, pitch)].
+## Before the sticks are set up, a known radio's raw axes (the RC3: 0 roll, 1 pitch,
+## 2 throttle, 3 yaw).
+func stick_view() -> Array:
+	if device < 0:
+		return [Vector2(0, -1), Vector2.ZERO]
+	if is_complete():
+		var ch := channels()
+		var f := func(us: int) -> float: return (us - 1500) / 500.0
+		return [Vector2(f.call(ch[3]), f.call(ch[2])), Vector2(f.call(ch[0]), f.call(ch[1]))]
+	var a := func(i: int) -> float: return Input.get_joy_axis(device, i)
+	return [Vector2(a.call(3), a.call(2)), Vector2(a.call(0), -a.call(1))]
+
+
+## The stick the setup step is about ("throttle", "yaw", "roll", "pitch"), else "".
+func wizard_stick() -> String:
+	if not wizard_active():
+		return ""
+	var key: String = _steps()[wizard_step][0]
+	return key if key in REQUIRED else ""
+
+
 ## One AUX channel: a button is low or high; an axis (two- or three-position switch, or a
 ## slider) goes from 1000 at its rest position to 2000 at the position the wizard saw.
 func aux_us(f: String) -> int:
