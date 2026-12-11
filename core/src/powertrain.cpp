@@ -1,5 +1,6 @@
 #include "fpv/powertrain.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace fpv {
@@ -59,7 +60,10 @@ void MotorEsc::step(double cmd, double v_bus, double load_torque, double dt) {
     // as in crash flip / turtle mode). The model runs in the commanded direction's frame;
     // a rotor still turning the old way is stopped first, as the ESC brakes it.
     const double dir = cmd < 0.0 ? -1.0 : 1.0;
-    duty_ = e_.effectiveDuty(std::fabs(cmd));
+    // A reversed command first brakes the rotor (below); the ramp restarts from zero.
+    const double target = e_.effectiveDuty(std::fabs(cmd));
+    const double from = dir * w_ < 0.0 ? 0.0 : duty_;
+    duty_ = e_.duty_rise_per_s > 0.0 ? std::min(target, from + e_.duty_rise_per_s * dt) : target;
     const double kv = kvRad();
     double wd = dir * w_;
     if (wd < 0.0) {
