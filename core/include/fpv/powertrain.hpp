@@ -39,6 +39,16 @@ struct EscParams {
     /// Simon's Pavo20 logs need about 0.075 (duty x V of 6.6 to 6.8 V at 26k rpm, where
     /// the motor model alone needs 5.6 V).
     double dead_duty = 0.0;
+    /// Most phase current the ESC lets a motor draw, A (0 = no limit). ESC firmware
+    /// (Bluejay's rpm-dependent power ramp, AM32's current limit) caps the duty while the
+    /// rotor is still slow, so a punch-out doesn't draw a spike limited only by the
+    /// winding resistance. A cap on the duty from the rpm needs no memory, so it doesn't
+    /// bend the fast PID corrections around hover the way a duty slew limit does.
+    double current_limit_a = 12.0;
+    /// Most current a braking motor pushes back into the battery, A. On a throttle chop
+    /// the braking current mostly circulates in the windings and FETs (heat); the bus
+    /// capacitors take the rest, so the pack sees only a small charge current.
+    double regen_limit_a = 1.0;
 
     /// Duty the motor windings see for a motor command 0..1.
     [[nodiscard]] double effectiveDuty(double cmd) const {
@@ -94,7 +104,7 @@ public:
 
     [[nodiscard]] double omega() const { return w_; }           ///< rad/s, < 0 spinning reversed
     [[nodiscard]] double phaseCurrent() const { return i_; }    ///< A in the winding
-    [[nodiscard]] double busCurrent() const { return duty_ * i_; }  ///< A drawn from battery
+    [[nodiscard]] double busCurrent() const { return std::max(duty_ * i_, -e_.regen_limit_a); }  ///< A drawn from battery
     [[nodiscard]] double shaftTorque() const { return tau_; }  ///< Nm applied to the rotor
     [[nodiscard]] double totalInertia() const { return j_; }
     [[nodiscard]] const MotorParams& params() const { return m_; }

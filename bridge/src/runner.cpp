@@ -81,6 +81,7 @@ void SimRunner::publish(RunnerPhase phase, const std::string& message) {
     snap_.contacts = static_cast<int>(d.contacts().size());
     snap_.app_clients = app_bridge_.clients();
     snap_.reboots = reboots_;
+    snap_.log_path = log_.path().string();
     snap_.impacts = d.impacts();
     snap_.last_impact_speed = d.lastImpactSpeed();
     if (session_.osd().draws() != snap_.osd_draws) {
@@ -123,6 +124,7 @@ void SimRunner::run() {
     // The Betaflight App in a browser connects through this (ws://127.0.0.1:5770). If the
     // port is taken (a second sim), the App can still use tcp://127.0.0.1:5761 directly.
     app_bridge_.start();
+    log_.open(session_.workdir() / "logs");
 
     auto wall0 = Clock::now();
     double sim0 = session_.time();
@@ -161,6 +163,7 @@ void SimRunner::run() {
             while (!stop_ && session_.time() < until) {
                 session_.step(neutral);
             }
+            log_.open(session_.workdir() / "logs");
             wall0 = Clock::now();
             sim0 = session_.time();
         }
@@ -196,11 +199,13 @@ void SimRunner::run() {
             if (auto_upright_) {
                 upright_.update(session_.drone(), std::fabs(session_.motors().raw[0]) > 1000.5F, LockstepSession::kDt);
             }
+            log_.sample(session_.time(), session_.drone(), session_.motors(), rc, session_.slips());
         }
         publish(RunnerPhase::Running);
         std::this_thread::sleep_for(std::chrono::microseconds(500));
     }
     app_bridge_.stop();
+    log_.close();
     session_.stop();
     publish(RunnerPhase::Stopped);
 }

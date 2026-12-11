@@ -123,6 +123,11 @@ CMS code and sends them over MSP DisplayPort, so warnings (LOW BATTERY and frien
 post-flight stats and the stick menus work, and the Configurator's OSD tab changes it.
 Each drone keeps its own Betaflight EEPROM, in `sitl/<drone>/` under Godot's user folder.
 
+Every pack (each start and each R) writes a flight log, `sitl/<drone>/logs/flight-*.csv`
+(on macOS under `~/Library/Application Support/Godot/app_userdata/fpv-sim/`): 250 rows a
+second with battery voltage and current, motor outputs and rpm, attitude, gyro, position,
+sticks and switches. The newest 10 are kept.
+
 Crash flip (turtle mode) works as on the real quad: arm with the crash flip switch on and
 the motors spin backwards (patch 0005 tells the sim). Without it, a drone lying upside
 down and disarmed for 2 s turns itself over (U switches that off).

@@ -1,5 +1,6 @@
 #include "fpv/powertrain.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace fpv {
@@ -66,6 +67,9 @@ void MotorEsc::step(double cmd, double v_bus, double load_torque, double dt) {
         wd = 0.0;
     }
     const double back_emf = wd / kv;
+    if (e_.current_limit_a > 0.0 && v_bus > 0.0) {
+        duty_ = std::min(duty_, (back_emf + e_.current_limit_a * m_.resistance_ohm) / v_bus);
+    }
     double i = (duty_ * v_bus - back_emf) / m_.resistance_ohm;
     if (!e_.active_braking && i < 0.0) {
         i = 0.0;  // freewheeling: no braking current through the low-side switches

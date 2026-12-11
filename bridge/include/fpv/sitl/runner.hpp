@@ -12,6 +12,7 @@
 #include <string>
 #include <thread>
 
+#include "fpv/sitl/flight_log.hpp"
 #include "fpv/sitl/session.hpp"
 #include "fpv/sitl/ws_bridge.hpp"
 
@@ -40,6 +41,7 @@ struct SimSnapshot {
     long osd_draws = 0;
     int app_clients = 0;  ///< Betaflight App connections through the WebSocket bridge
     long reboots = 0;     ///< times Betaflight rebooted itself (App "Save and reboot")
+    std::string log_path; ///< this pack's flight log CSV (empty when logging failed)
 };
 
 class SimRunner {
@@ -98,6 +100,7 @@ private:
     long lag_events_ = 0;
     long reboots_ = 0;
     WsBridge app_bridge_;
+    FlightLog log_;
 };
 
 }  // namespace fpv::sitl

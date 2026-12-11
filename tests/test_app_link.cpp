@@ -7,11 +7,15 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <filesystem>
+#include <fstream>
 #include <catch2/catch_test_macros.hpp>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "fpv/presets.hpp"
+#include "fpv/sitl/flight_log.hpp"
 #include "fpv/sitl/session.hpp"
 #include "fpv/sitl/ws_bridge.hpp"
 
@@ -167,4 +171,34 @@ TEST_CASE("Default modes only for drones without their own", "[app]") {
     };
     CHECK(has_aux(defaultSetupCommands(true)));
     CHECK_FALSE(has_aux(defaultSetupCommands(false)));
+}
+
+TEST_CASE("The flight log writes a CSV per pack and keeps the newest", "[log]") {
+    const auto dir = std::filesystem::temp_directory_path() / "fpv-flight-log-test";
+    std::filesystem::remove_all(dir);
+    fpv::Drone d(fpv::pavo20ProII4S());
+    fpv::sitl::MotorOutputs m{};
+    const fpv::sitl::RcChannels rc = fpv::sitl::neutralRc();
+    fpv::sitl::FlightLog log;
+    for (int n = 0; n < fpv::sitl::FlightLog::kKeep + 3; ++n) {
+        REQUIRE(log.open(dir));
+    }
+    for (int i = 0; i < 1000; ++i) {
+        log.sample(i / 8000.0, d, m, rc, 0);
+    }
+    const auto path = log.path();
+    log.close();
+    int files = 0;
+    for (const auto& e : std::filesystem::directory_iterator(dir)) {
+        files += e.path().extension() == ".csv" ? 1 : 0;
+    }
+    CHECK(files == fpv::sitl::FlightLog::kKeep);
+    std::ifstream in(path);
+    std::string line;
+    int rows = -1;  // header
+    while (std::getline(in, line)) {
+        ++rows;
+    }
+    CHECK(rows == 32);  // 1000 steps of 1/8000 s = 0.125 s at 250 rows/s, both ends
+    std::filesystem::remove_all(dir);
 }
