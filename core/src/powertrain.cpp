@@ -60,16 +60,16 @@ void MotorEsc::step(double cmd, double v_bus, double load_torque, double dt) {
     // as in crash flip / turtle mode). The model runs in the commanded direction's frame;
     // a rotor still turning the old way is stopped first, as the ESC brakes it.
     const double dir = cmd < 0.0 ? -1.0 : 1.0;
-    // A reversed command first brakes the rotor (below); the ramp restarts from zero.
-    const double target = e_.effectiveDuty(std::fabs(cmd));
-    const double from = dir * w_ < 0.0 ? 0.0 : duty_;
-    duty_ = e_.duty_rise_per_s > 0.0 ? std::min(target, from + e_.duty_rise_per_s * dt) : target;
+    duty_ = e_.effectiveDuty(std::fabs(cmd));
     const double kv = kvRad();
     double wd = dir * w_;
     if (wd < 0.0) {
         wd = 0.0;
     }
     const double back_emf = wd / kv;
+    if (e_.current_limit_a > 0.0 && v_bus > 0.0) {
+        duty_ = std::min(duty_, (back_emf + e_.current_limit_a * m_.resistance_ohm) / v_bus);
+    }
     double i = (duty_ * v_bus - back_emf) / m_.resistance_ohm;
     if (!e_.active_braking && i < 0.0) {
         i = 0.0;  // freewheeling: no braking current through the low-side switches

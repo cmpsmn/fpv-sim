@@ -39,10 +39,12 @@ struct EscParams {
     /// Simon's Pavo20 logs need about 0.075 (duty x V of 6.6 to 6.8 V at 26k rpm, where
     /// the motor model alone needs 5.6 V).
     double dead_duty = 0.0;
-    /// Fastest rise of the duty, per second. ESC firmware (BLHeli_S/Bluejay, AM32) ramps
-    /// the power up instead of stepping it, which keeps a punch-out from drawing a
-    /// current spike limited only by the winding resistance. Falling is not limited.
-    double duty_rise_per_s = 25.0;
+    /// Most phase current the ESC lets a motor draw, A (0 = no limit). ESC firmware
+    /// (Bluejay's rpm-dependent power ramp, AM32's current limit) caps the duty while the
+    /// rotor is still slow, so a punch-out doesn't draw a spike limited only by the
+    /// winding resistance. A cap on the duty from the rpm needs no memory, so it doesn't
+    /// bend the fast PID corrections around hover the way a duty slew limit does.
+    double current_limit_a = 12.0;
     /// Most current a braking motor pushes back into the battery, A. On a throttle chop
     /// the braking current mostly circulates in the windings and FETs (heat); the bus
     /// capacitors take the rest, so the pack sees only a small charge current.

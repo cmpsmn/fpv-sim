@@ -117,10 +117,10 @@ TEST_CASE("motor reaches the no-load speed and brakes actively", "[motor]") {
     CHECK(braked.phaseCurrent() < 0.0);
 }
 
-TEST_CASE("a punch-out ramps the ESC, so the pack sags without a spike", "[motor][drone]") {
+TEST_CASE("a punch-out is current limited by the ESC, so the pack sags without a spike", "[motor][drone]") {
     // Simon (2026-12-11): punch-outs glitched and the cell voltage jumped. Stepping the
     // duty from hover to full drew ~94 A (2.1 V/cell) and the chop pushed ~10 A back
-    // (4.55 V/cell). Real ESCs ramp the power up and the pack barely sees the braking.
+    // (4.55 V/cell). Real ESCs cap the power while the rotor is slow and the pack barely sees the braking.
     Drone d(pavo20ProII4S(), 1.0);
     RigidState s;
     s.position = {0.0, 0.0, -5.0};
