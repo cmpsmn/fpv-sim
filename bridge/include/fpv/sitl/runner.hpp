@@ -70,9 +70,11 @@ public:
 
     [[nodiscard]] SimSnapshot snapshot() const;
 
-    /// Sim time fast-forwarded after boot so Betaflight's arming grace time has passed
-    /// before the pilot gets control.
-    static constexpr double kBootFastForward = 5.0;
+    /// Sim time fast-forwarded after boot, before the pilot gets control.
+    /// The boot grace time is off in the sim (pwr_on_arm_grace 0: a real quad has booted
+    /// while the goggles start), so this only covers the gyro calibration (1.25 s by
+    /// default). It keeps a fresh pack (R) quick.
+    static constexpr double kBootFastForward = 1.5;
 
 private:
     void run();

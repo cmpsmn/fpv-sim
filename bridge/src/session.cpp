@@ -50,6 +50,9 @@ std::vector<std::string> defaultSetupCommands(bool default_modes) {
         "set current_meter = ADC",
         "set motor_pwm_protocol = DSHOT300",
         "set dshot_bidir = ON",
+        // No 5 s arming lockout after power-on: the sim fast-forwards only the gyro
+        // calibration, so a fresh pack (R) is ready in about a second.
+        "set pwr_on_arm_grace = 0",
     };
     cmds.insert(cmds.end(), base.begin(), base.end());
     const std::vector<std::string> osd = osdSetupCommands();
