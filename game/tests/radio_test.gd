@@ -80,6 +80,7 @@ func _initialize() -> void:
 
 	_switch_tests()
 	_preset_tests()
+	_view_tests()
 
 	if fails.is_empty():
 		print("radio_test PASS")
@@ -166,6 +167,27 @@ func _switch_tests() -> void:
 
 
 ## Known radios: an EdgeTX radio needs no setup; the RC3 gets its switches as on the O4.
+## The RC3 model for the setup screen: its own sticks are cut out, the rest stays.
+func _view_tests() -> void:
+	var model := RadioView.build_model()
+	_check(model != null, "RC3 model loads")
+	if model == null:
+		return
+	var mesh: Mesh = null
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		mesh = (mi as MeshInstance3D).mesh
+	var src_scene: Node = (load(RadioView.MODEL) as PackedScene).instantiate()
+	var src: Mesh = (src_scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+	src_scene.free()
+	var before: int = src.surface_get_arrays(0)[Mesh.ARRAY_INDEX].size() / 3
+	var after: int = mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX].size() / 3
+	_check(after < before and after > before * 0.97, "sticks cut out: %d of %d triangles kept" % [after, before])
+	var up := RadioView.tilt(Vector2(0, 1)) * Vector3.UP
+	_check(up.z < -0.3, "stick forward tilts towards the top edge")
+	_check((RadioView.tilt(Vector2(1, 0)) * Vector3.UP).x > 0.3, "stick right tilts right")
+	model.free()
+
+
 func _preset_tests() -> void:
 	_check(RadioPresets.identify("DJI Virtual Joystick") == RadioPresets.DJI_RC3, "RC3 by name")
 	_check(RadioPresets.identify("x", {"vendor_id": 0x1209, "product_id": 0x4f54}) == RadioPresets.EDGETX, "EdgeTX by USB id")

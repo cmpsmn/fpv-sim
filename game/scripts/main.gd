@@ -22,6 +22,7 @@ var chase_cam: Camera3D
 var osd: OsdOverlay
 var hud: Label
 var banner: Label
+var radio_view: RadioView  # the RC3 in 3D during the radio setup
 var toast: Label
 var toast_until := 0.0
 var show_debug := true
@@ -84,6 +85,9 @@ func _ready() -> void:
 	banner = _label(layer, 22, 6)
 	banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast = _label(layer, 20, 5)
+	radio_view = RadioView.new()
+	radio_view.visible = false
+	layer.add_child(radio_view)
 	toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	builder = DroneBuilder.new()
@@ -407,6 +411,13 @@ func _update_hud(s: Dictionary) -> void:
 	else:
 		banner.text = ""
 	banner.position = view / 2.0 - banner.size / 2.0
+	radio_view.visible = rc.wizard_active() and rc.preset == RadioPresets.DJI_RC3 and not _menu_open()
+	if radio_view.visible:
+		var h := view.y * 0.34
+		radio_view.size = Vector2(h * 1.5, h)
+		radio_view.position = Vector2(view.x - radio_view.size.x - 16.0, view.y - h - 16.0)
+		var sv := rc.stick_view()
+		radio_view.show_sticks(sv[0], sv[1], rc.wizard_stick())
 	toast.visible = Time.get_ticks_msec() / 1000.0 < toast_until
 	toast.position = Vector2(view.x / 2.0 - toast.size.x / 2.0, view.y * 0.22)
 

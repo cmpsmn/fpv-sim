@@ -42,7 +42,9 @@ scripts/run_game.sh            # builds the extension (first time fetches godot-
 scripts/run_game.sh --smoke    # headless checks: builder, quick tune, App link, arm and climb
 ```
 
-On first start a short wizard maps your sticks (F1 runs it again). That is all the sim
+On first start a short wizard maps your sticks (F1 runs it again). With the DJI RC3 the
+setup shows the controller in 3D (game/assets/rc3, CC0): its sticks move with yours and the
+one to move glows. That is all the sim
 needs: without an arm switch it arms by itself once the throttle has been down for half a
 second (R disarms, and it arms again the same way). Switches are optional (F3): they go
 to Betaflight as plain AUX channels, like a receiver; for each of AUX1 (channel 5), AUX2
