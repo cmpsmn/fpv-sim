@@ -87,6 +87,7 @@ bool FpvSim::start(const String& sitl_path, const String& workdir, const String&
     }
     drone_name_ = String::utf8(spec.name.c_str());
     runner_ = std::make_unique<fpv::sitl::SimRunner>(fpv::buildDrone(spec), spec.betaflight_cli, bin.string(), dir);
+    runner_->setAutoUpright(auto_upright_);
     runner_->start();
     return true;
 }
@@ -113,6 +114,13 @@ void FpvSim::set_channels(const PackedInt32Array& channels) {
 void FpvSim::reset_drone() {
     if (runner_) {
         runner_->requestReset();
+    }
+}
+
+void FpvSim::set_auto_upright(bool on) {
+    auto_upright_ = on;
+    if (runner_) {
+        runner_->setAutoUpright(on);
     }
 }
 
@@ -207,6 +215,7 @@ void FpvSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("stop"), &FpvSim::stop);
     ClassDB::bind_method(D_METHOD("set_channels", "channels"), &FpvSim::set_channels);
     ClassDB::bind_method(D_METHOD("reset_drone"), &FpvSim::reset_drone);
+    ClassDB::bind_method(D_METHOD("set_auto_upright", "on"), &FpvSim::set_auto_upright);
     ClassDB::bind_method(D_METHOD("set_aero_planes", "points", "normals"), &FpvSim::set_aero_planes);
     ClassDB::bind_method(D_METHOD("set_collision_boxes", "centers", "half_extents", "rotations"),
                          &FpvSim::set_collision_boxes);

@@ -7,6 +7,7 @@
 #include "fpv/collision.hpp"
 #include "fpv/drone.hpp"
 #include "fpv/presets.hpp"
+#include "fpv/upright.hpp"
 
 using Catch::Approx;
 using namespace fpv;
@@ -131,4 +132,75 @@ TEST_CASE("collisions are deterministic", "[collision][drone]") {
     CHECK(a.position.z == b.position.z);
     CHECK(a.attitude.w == b.attitude.w);
     CHECK(a.attitude.x == b.attitude.x);
+}
+
+TEST_CASE("a motor commanded reversed spins backwards; drag doesn't reverse it", "[motor]") {
+    const DroneParams p = pavo20ProII4S();
+    MotorEsc m(p.motor, p.esc, p.prop);
+    for (int i = 0; i < 8000; ++i) {
+        m.step(-0.4, 16.0, 0.0, kDt);
+    }
+    CHECK(m.omega() < -500.0);
+    CHECK(m.shaftTorque() < 0.0);
+    // Back to normal: it stops first, then runs the right way.
+    for (int i = 0; i < 8000; ++i) {
+        m.step(0.4, 16.0, 0.0, kDt);
+    }
+    CHECK(m.omega() > 500.0);
+    for (int i = 0; i < 8000 * 3; ++i) {
+        m.step(0.0, 16.0, 0.001, kDt);
+    }
+    CHECK(m.omega() >= 0.0);
+}
+
+TEST_CASE("crash flip: reversed motors on one side turn an upside-down drone over", "[collision][drone]") {
+    const auto world = makeWorld();
+    Drone d = makeDrone(world, {0.0, 0.0, -0.1});
+    RigidState s = d.state();
+    s.attitude = Quat::fromAxisAngle({1.0, 0.0, 0.0}, kPi);  // on its back
+    d.reset(s, 0.8);
+    for (int i = 0; i < 8000; ++i) {  // settle
+        d.step({0.0, 0.0, 0.0, 0.0}, kDt);
+    }
+    REQUIRE(d.state().attitude.rotate({0.0, 0.0, -1.0}).z > 0.9);  // body up points down
+    // Reversed on the motors of one side (+y body, right), as Betaflight's crash flip does
+    // for a roll: they push that side down, which (upside down) levers the drone over.
+    std::array<double, kMotorCount> cmd{};
+    for (int m = 0; m < kMotorCount; ++m) {
+        cmd[static_cast<std::size_t>(m)] = d.params().rotors[static_cast<std::size_t>(m)].position_body.y > 0.0 ? -0.6 : 0.0;
+    }
+    double min_up = 1.0;
+    for (int i = 0; i < 8000 * 2 && d.state().attitude.rotate({0.0, 0.0, -1.0}).z > -0.3; ++i) {
+        d.step(cmd, kDt);
+        min_up = std::min(min_up, d.state().attitude.rotate({0.0, 0.0, -1.0}).z);
+    }
+    // Past the tipping point (body up now points above the horizon), the rest is gravity.
+    CHECK(d.state().attitude.rotate({0.0, 0.0, -1.0}).z < -0.3);
+}
+
+TEST_CASE("upright assist turns a drone resting on its back over, disarmed only", "[collision][drone]") {
+    const auto world = makeWorld();
+    Drone d = makeDrone(world, {0.0, 0.0, -0.1});
+    RigidState s = d.state();
+    // On its back, nose towards +y (yaw 90 deg).
+    s.attitude = Quat::fromAxisAngle({0.0, 0.0, 1.0}, kPi / 2.0) * Quat::fromAxisAngle({1.0, 0.0, 0.0}, kPi);
+    d.reset(s, 0.8);
+    UprightAssist assist;
+    const std::array<double, kMotorCount> off{};
+    // Armed (crash flip pending): left alone.
+    for (int i = 0; i < 8000 * 3; ++i) {
+        d.step(off, kDt);
+        assist.update(d, true, kDt);
+    }
+    CHECK(-d.state().attitude.rotate({0.0, 0.0, -1.0}).z < -0.9);
+    // Disarmed: after the delay it turns over and lands on its feet, heading kept.
+    for (int i = 0; i < 8000 * 4; ++i) {
+        d.step(off, kDt);
+        assist.update(d, false, kDt);
+    }
+    CHECK(-d.state().attitude.rotate({0.0, 0.0, -1.0}).z > 0.99);
+    const Vec3 fwd = d.state().attitude.rotate({1.0, 0.0, 0.0});
+    CHECK(std::atan2(fwd.y, fwd.x) == Approx(kPi / 2.0).margin(0.1));
+    CHECK(d.state().position.z > -0.05);  // back on the floor, not floating
+    CHECK(d.state().velocity.norm() < 0.05);
 }

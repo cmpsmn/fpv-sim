@@ -18,3 +18,6 @@ Current patches:
   controllers but int-sized on the host; that warning is kept from failing the build.
 - `0004-sitl-localhost.patch`: SITL listens on 127.0.0.1 only (MSP TCP ports, RC and
   state UDP), so the flight controller can't be reached from other computers.
+- `0005-sitl-crashflip-reversed.patch`: while crash flip is active, the motor values go to
+  the sim negative, standing in for the DShot "spin direction reversed" command a real
+  ESC gets, so the sim spins the props backwards.

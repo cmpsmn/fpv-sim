@@ -89,9 +89,10 @@ public:
 
     /// Advance the motor by `dt` with throttle command `cmd` (0..1, already mapped by the
     /// firmware) on a bus at `v_bus` volts, with the prop absorbing `load_torque`.
+    /// `cmd` 0..1, negative to spin the other way (crash flip); `load_torque` >= 0.
     void step(double cmd, double v_bus, double load_torque, double dt);
 
-    [[nodiscard]] double omega() const { return w_; }           ///< rad/s, >= 0
+    [[nodiscard]] double omega() const { return w_; }           ///< rad/s, < 0 spinning reversed
     [[nodiscard]] double phaseCurrent() const { return i_; }    ///< A in the winding
     [[nodiscard]] double busCurrent() const { return duty_ * i_; }  ///< A drawn from battery
     [[nodiscard]] double shaftTorque() const { return tau_; }  ///< Nm applied to the rotor
@@ -99,7 +100,7 @@ public:
     [[nodiscard]] const MotorParams& params() const { return m_; }
 
     /// Sets the rotor speed (rad/s), e.g. to start a log replay at the logged rpm.
-    void setOmega(double w) { w_ = w > 0.0 ? w : 0.0; }
+    void setOmega(double w) { w_ = w; }
 
     void reset() {
         w_ = 0.0;

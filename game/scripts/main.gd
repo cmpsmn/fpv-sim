@@ -111,6 +111,7 @@ func _ready() -> void:
 
 	sim = FpvSim.new()
 	add_child(sim)
+	sim.set_auto_upright(settings.get_value("game", "auto_upright", true))
 	sitl = OS.get_environment("FPV_SITL")
 	if sitl.is_empty():
 		sitl = ProjectSettings.globalize_path("res://").path_join("../build/sitl/betaflight_SITL").simplify_path()
@@ -317,6 +318,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_M:
 			var i := World.MAPS.find(map_name)
 			_load_map(World.MAPS[(i + 1) % World.MAPS.size()])
+		KEY_U:
+			# Turn over by itself after resting upside down, disarmed (crash flip still works).
+			var on: bool = not settings.get_value("game", "auto_upright", true)
+			settings.set_value("game", "auto_upright", on)
+			settings.save(SETTINGS_PATH)
+			sim.set_auto_upright(on)
+			_toast("Auto flip-over %s" % ("on: upside down and disarmed for 2 s, it turns over" if on else "off: use crash flip"))
 		KEY_H:
 			show_debug = not show_debug
 			settings.set_value("game", "debug_overlay", show_debug)
@@ -443,7 +451,7 @@ func _update_hud(s: Dictionary) -> void:
 	var lap_line := ""
 	if not laps.gates.is_empty():
 		lap_line = "\n" + laps.text(float(s.time))
-	hud.text = "%s%s  AUX %s  %s  %s  %s\n%s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  B builder  T tune  F2/A Betaflight  H hide  Up/Down tilt  Left/Right FOV  L latency  F1 sticks  F3 switches  F11 window  Esc quit" % [
+	hud.text = "%s%s  AUX %s  %s  %s  %s\n%s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  B builder  T tune  F2/A Betaflight  U auto flip-over  H hide  Up/Down tilt  Left/Right FOV  L latency  F1 sticks  F3 switches  F11 window  Esc quit" % [
 		"ARMED" if s.armed else "disarmed", arm_hint,
 		" ".join(aux),
 		s.get("drone", ""),

@@ -1,6 +1,7 @@
 #include "fpv/sitl/runner.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <chrono>
 
 namespace fpv::sitl {
@@ -68,7 +69,8 @@ void SimRunner::publish(RunnerPhase phase, const std::string& message) {
     snap_.battery_a = d.sensors().battery_a;
     snap_.used_mah = d.battery().consumedMah();
     // Disarmed, Betaflight outputs exactly the minimum (1000); armed it idles above it.
-    snap_.armed = session_.motors().raw[0] > 1000.5F;
+    // (Negative while crash flip reverses the motors.)
+    snap_.armed = std::fabs(session_.motors().raw[0]) > 1000.5F;
     snap_.on_ground = d.onGround();
     snap_.slips = session_.slips();
     snap_.lag_events = lag_events_;
@@ -146,6 +148,7 @@ void SimRunner::run() {
             // A fresh pack: on a real quad plugging it in powers the flight controller up
             // again, so Betaflight's timers, mAh used and arming state start over.
             session_.resetDrone(session_.restingAtOrigin());
+            upright_.reset();
             session_.stop();
             ++reboots_;
             publish(RunnerPhase::Booting, "Fresh pack: Betaflight starts again");
@@ -189,6 +192,9 @@ void SimRunner::run() {
             // the batch waits out its timeout, freezing the sim for up to 40 s.
             if (!session_.step(rc) && !session_.running()) {
                 break;
+            }
+            if (auto_upright_) {
+                upright_.update(session_.drone(), std::fabs(session_.motors().raw[0]) > 1000.5F, LockstepSession::kDt);
             }
         }
         publish(RunnerPhase::Running);

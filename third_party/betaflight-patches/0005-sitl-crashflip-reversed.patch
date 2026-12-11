@@ -1,0 +1,27 @@
+--- a/src/platform/SIMULATOR/sitl.c
++++ b/src/platform/SIMULATOR/sitl.c
+@@ -53,6 +53,7 @@
+ #include "drivers/accgyro/accgyro_virtual.h"
+ #include "drivers/barometer/barometer_virtual.h"
+ #include "flight/imu.h"
++#include "fc/core.h"
+ 
+ #include "config/feature.h"
+ #include "config/config.h"
+@@ -839,6 +840,16 @@
+     pwmPkt.motor_speed[0] = sitlDshotSpeed(1);
+     pwmPkt.motor_speed[1] = sitlDshotSpeed(2);
+     pwmPkt.motor_speed[2] = sitlDshotSpeed(3);
++    // Crash flip: on a real quad the ESCs got DSHOT_CMD_SPIN_DIRECTION_REVERSED, which
++    // has no wire here. Send the motor values negative so the sim spins them backwards.
++    if (isCrashFlipModeActive()) {
++        for (int i = 0; i < 4; i++) {
++            pwmPkt.motor_speed[i] = -pwmPkt.motor_speed[i];
++        }
++        for (int i = 0; i < pwmRawPkt.motorCount && i < 16; i++) {
++            pwmRawPkt.pwm_output_raw[i] = -pwmRawPkt.pwm_output_raw[i];
++        }
++    }
+ #if !defined(SIMULATOR_LOCKSTEP)
+     if (pthread_mutex_trylock(&updateLock) != 0) return;
+     udpSend(&pwmLink, &pwmPkt, sizeof(servo_packet));
