@@ -40,7 +40,7 @@ private:
 FdmPacket makeFdmPacket(const Drone& drone, double sim_time);
 
 struct MotorOutputs {
-    std::array<double, kMotorCount> cmd{};  ///< 0..1 per motor, Betaflight order
+    std::array<double, kMotorCount> cmd{};  ///< 0..1 per motor, Betaflight order; negative = reversed
     std::array<float, kMotorCount> raw{};   ///< raw firmware values
     uint16_t motor_count = 0;
 };

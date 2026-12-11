@@ -18,3 +18,9 @@ Current patches:
   controllers but int-sized on the host; that warning is kept from failing the build.
 - `0004-sitl-localhost.patch`: SITL listens on 127.0.0.1 only (MSP TCP ports, RC and
   state UDP), so the flight controller can't be reached from other computers.
+- `0005-sitl-crashflip-reversed.patch`: while crash flip is active, the motor values go to
+  the sim negative, standing in for the DShot "spin direction reversed" command a real
+  ESC gets, so the sim spins the props backwards.
+- `0006-sitl-fast-boot.patch`: no 3 s DShot protocol detection wait in SITL (there is no
+  ESC to detect). With `pwr_on_arm_grace 0` from the sim's setup, Betaflight can arm about
+  1.5 s after it starts, so a fresh pack (R) takes about a second.

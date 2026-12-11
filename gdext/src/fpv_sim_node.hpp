@@ -36,6 +36,7 @@ public:
     /// 16 RC channels in microseconds, Betaflight AETR order.
     void set_channels(const godot::PackedInt32Array& channels);
     void reset_drone();
+    void set_auto_upright(bool on);
     /// Inner faces of walls and ceilings (Godot coordinates; normals point into the room).
     void set_aero_planes(const godot::PackedVector3Array& points, const godot::PackedVector3Array& normals);
     /// phase, message, time, position, quaternion, velocity, armed, on_ground, battery_v,
@@ -54,6 +55,7 @@ protected:
 private:
     godot::String drone_name_;
     std::unique_ptr<fpv::sitl::SimRunner> runner_;
+    bool auto_upright_ = true;
 };
 
 }  // namespace fpv::gd

@@ -4,6 +4,8 @@
 // wall clock. The physics thread owns the clock; the renderer only reads snapshots, so a
 // slow frame never changes the flight.
 
+#include "fpv/upright.hpp"
+
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -58,6 +60,8 @@ public:
     /// A fresh pack: the drone back on the pad, full battery, and Betaflight restarted
     /// (as plugging in a pack powers the flight controller up), so its timer and mAh reset.
     void requestReset();
+    /// Turn the drone the right way up after it rests tipped over, disarmed (default on).
+    void setAutoUpright(bool on) { auto_upright_ = on; }
 
     /// Walls and ceilings for the aero surface effects (world NED; the floor is implicit).
     void setSurfaces(std::vector<AeroPlane> planes);
@@ -66,9 +70,11 @@ public:
 
     [[nodiscard]] SimSnapshot snapshot() const;
 
-    /// Sim time fast-forwarded after boot so Betaflight's arming grace time has passed
-    /// before the pilot gets control.
-    static constexpr double kBootFastForward = 5.0;
+    /// Sim time fast-forwarded after boot, before the pilot gets control.
+    /// The boot grace time is off in the sim (pwr_on_arm_grace 0: a real quad has booted
+    /// while the goggles start), so this only covers the gyro calibration (1.25 s by
+    /// default). It keeps a fresh pack (R) quick.
+    static constexpr double kBootFastForward = 1.5;
 
 private:
     void run();
@@ -79,6 +85,8 @@ private:
     std::thread thread_;
     std::atomic<bool> stop_{false};
     std::atomic<bool> reset_{false};
+    std::atomic<bool> auto_upright_{true};
+    UprightAssist upright_;
 
     mutable std::mutex mutex_;
     RcChannels rc_ = neutralRc();

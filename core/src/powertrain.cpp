@@ -55,32 +55,41 @@ MotorEsc::MotorEsc(const MotorParams& m, const EscParams& e, const PropParams& p
     : m_(m), e_(e), j_(m.rotor_inertia + prop.inertia) {}
 
 void MotorEsc::step(double cmd, double v_bus, double load_torque, double dt) {
-    duty_ = e_.effectiveDuty(cmd);
+    // A negative command spins the motor the other way (DShot "spin direction reversed",
+    // as in crash flip / turtle mode). The model runs in the commanded direction's frame;
+    // a rotor still turning the old way is stopped first, as the ESC brakes it.
+    const double dir = cmd < 0.0 ? -1.0 : 1.0;
+    duty_ = e_.effectiveDuty(std::fabs(cmd));
     const double kv = kvRad();
-    const double back_emf = w_ / kv;
+    double wd = dir * w_;
+    if (wd < 0.0) {
+        wd = 0.0;
+    }
+    const double back_emf = wd / kv;
     double i = (duty_ * v_bus - back_emf) / m_.resistance_ohm;
     if (!e_.active_braking && i < 0.0) {
         i = 0.0;  // freewheeling: no braking current through the low-side switches
     }
     i_ = i;
-    const double friction = (w_ > 0.0 ? m_.no_load_current_a : 0.0) / kv;
-    tau_ = i / kv - friction;
+    const double friction = (wd > 0.0 ? m_.no_load_current_a : 0.0) / kv;
+    tau_ = dir * (i / kv - friction);
 
     // The electrical time constant (L/R, tens of microseconds) is far below the step,
     // so current is quasi-static. The mechanical pole -dt/(J R Kv^2) is stiff enough at
     // high Kv to matter, so integrate the back-EMF term implicitly for stability.
+    // `load_torque` is the aero drag torque's size; it always opposes the rotation.
     const double k_emf = 1.0 / (kv * kv * m_.resistance_ohm);  // d(tau)/dw
     double w = 0.0;
     if (e_.active_braking || i > 0.0) {
         const double drive = duty_ * v_bus / (kv * m_.resistance_ohm) - friction - load_torque;
-        w = (w_ * j_ + dt * drive) / (j_ + dt * k_emf);
+        w = (wd * j_ + dt * drive) / (j_ + dt * k_emf);
     } else {
-        w = w_ + dt * (-friction - load_torque) / j_;
+        w = wd + dt * (-friction - load_torque) / j_;
     }
     if (w < 0.0) {
-        w = 0.0;  // no reversing in normal flight; 3D and turtle mode come later
+        w = 0.0;  // drag and friction stop the rotor, they don't reverse it
     }
-    w_ = w;
+    w_ = dir * w;
 }
 
 }  // namespace fpv

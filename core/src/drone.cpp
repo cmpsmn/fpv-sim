@@ -20,6 +20,11 @@ std::array<RotorLayout, kMotorCount> quadXLayout(double diagonal_m, double rotor
 
 namespace {
 
+// A prop spun backwards (crash flip) runs its airfoils from the trailing edge: about half
+// the thrust for the same rpm, while its drag torque stays about the same.
+constexpr double kReversedThrust = 0.5;
+constexpr double kReversedTorque = 1.0;
+
 std::array<MotorEsc, kMotorCount> makeMotors(const DroneParams& p) {
     return {MotorEsc(p.motor, p.esc, p.prop), MotorEsc(p.motor, p.esc, p.prop),
             MotorEsc(p.motor, p.esc, p.prop), MotorEsc(p.motor, p.esc, p.prop)};
@@ -149,7 +154,10 @@ void Drone::step(const std::array<double, kMotorCount>& motor_cmd, double dt) {
         const auto idx = static_cast<std::size_t>(i);
         const RotorLayout& r = p_.rotors[idx];
         MotorEsc& m = motors_[idx];
-        const double n = m.omega() / (2.0 * kPi);
+        // Reversed (crash flip): the prop blows upward, with the airfoil running backwards.
+        const bool reversed = m.omega() < 0.0;
+        const double w_abs = std::fabs(m.omega());
+        const double n = w_abs / (2.0 * kPi);
 
         // Air velocity at the rotor (body translation plus rotation about the CoM).
         const Vec3 v_rotor = v_air_body + w.cross(r.position_body);
@@ -159,14 +167,14 @@ void Drone::step(const std::array<double, kMotorCount>& motor_cmd, double dt) {
         const Vec3 v_inplane{v_rotor.x, v_rotor.y, 0.0};
         const double v_edge = v_inplane.norm();
 
-        const PropForces pf = propForces(p_.prop, m.omega(), v_axial, rho);
-        double thrust = pf.thrust_n;
-        double load_torque = pf.torque_nm;
+        const PropForces pf = propForces(p_.prop, w_abs, reversed ? -v_axial : v_axial, rho);
+        double thrust = pf.thrust_n * (reversed ? kReversedThrust : 1.0);
+        double load_torque = pf.torque_nm * (reversed ? kReversedTorque : 1.0);
 
         // Edgewise flow: translational lift and torque relief.
         double v_induced = 0.0;
         if (aero.translational_lift) {
-            const EdgewiseResult ew = edgewiseFlow(p_.prop, aero.ducted, m.omega(), v_axial, v_edge);
+            const EdgewiseResult ew = edgewiseFlow(p_.prop, aero.ducted, w_abs, reversed ? -v_axial : v_axial, v_edge);
             thrust *= ew.thrust_ratio;
             load_torque *= ew.torque_ratio;
             v_induced = ew.v_induced > 0.0 ? ew.v_induced : inducedVelocity(p_.prop, aero.ducted, thrust, rho);
@@ -176,8 +184,11 @@ void Drone::step(const std::array<double, kMotorCount>& motor_cmd, double dt) {
 
         // Ground, ceiling and wall effect.
         const Vec3 rotor_world = s_.position + q.rotate(r.position_body);
-        const SurfaceResult sr = surfaceEffect(aero, radius, rotor_world, up_world, thrust, planes_);
-        thrust *= sr.thrust_gain;
+        // (Reversed, the rotor blows the other way: no ground cushion or wake to fly into.)
+        const SurfaceResult sr = reversed ? SurfaceResult{} : surfaceEffect(aero, radius, rotor_world, up_world, thrust, planes_);
+        if (!reversed) {
+            thrust *= sr.thrust_gain;
+        }
 
         // Vortex ring state and propwash: the rotor pushes air along -axis; moving along
         // that (lagged) wake at about the induced velocity re-ingests it.
@@ -185,7 +196,7 @@ void Drone::step(const std::array<double, kMotorCount>& motor_cmd, double dt) {
         const Vec3 v_rotor_air_world = v_air_world + q.rotate(w.cross(r.position_body));
         const double vrs = wake.update(aero, -up_world, v_induced, v_rotor_air_world, dt);
         const double xi = wake.noise(aero, rng_, dt);
-        if (aero.vortex_ring && vrs > 0.0) {
+        if (aero.vortex_ring && vrs > 0.0 && !reversed) {
             const double fluct = aero.vrs_thrust_noise * vrs * xi;
             thrust *= std::max(0.0, (1.0 - aero.vrs_thrust_loss * vrs) * (1.0 + fluct));
             load_torque *= std::max(0.0, 1.0 + 0.5 * fluct);
@@ -193,7 +204,7 @@ void Drone::step(const std::array<double, kMotorCount>& motor_cmd, double dt) {
         rotor_thrust_[idx] = thrust;
         total_thrust += thrust;
 
-        const Vec3 thrust_vec{0.0, 0.0, -thrust};
+        const Vec3 thrust_vec{0.0, 0.0, reversed ? thrust : -thrust};
         force_body += thrust_vec;
         torque_body += r.position_body.cross(thrust_vec);
 
@@ -286,7 +297,7 @@ void Drone::step(const std::array<double, kMotorCount>& motor_cmd, double dt) {
     // --- Sensors ---
     std::array<double, kMotorCount> omegas{};
     for (int i = 0; i < kMotorCount; ++i) {
-        omegas[static_cast<std::size_t>(i)] = motors_[static_cast<std::size_t>(i)].omega();
+        omegas[static_cast<std::size_t>(i)] = std::fabs(motors_[static_cast<std::size_t>(i)].omega());
     }
     // Specific force: everything except gravity.
     imu_.sample(s_.rates, force_body / mass_, omegas, dt, sensors_.gyro, sensors_.accel);
@@ -294,7 +305,7 @@ void Drone::step(const std::array<double, kMotorCount>& motor_cmd, double dt) {
     sensors_.battery_v = battery_.terminalVoltage(bus_current_);
     sensors_.battery_a = bus_current_;
     for (int i = 0; i < kMotorCount; ++i) {
-        sensors_.motor_rpm[static_cast<std::size_t>(i)] = radSToRpm(motors_[static_cast<std::size_t>(i)].omega());
+        sensors_.motor_rpm[static_cast<std::size_t>(i)] = radSToRpm(std::fabs(motors_[static_cast<std::size_t>(i)].omega()));
     }
 }
 
