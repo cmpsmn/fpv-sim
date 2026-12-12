@@ -90,6 +90,16 @@ void SimRunner::publish(RunnerPhase phase, const std::string& message) {
     }
 }
 
+void SimRunner::waitForBattery(const RcChannels& neutral) {
+    // Betaflight sets the cell count once the voltage has read steady for about a second
+    // at rest; armed under load it never does, and the OSD shows 0.00 V per cell all
+    // flight. A real quad has long done this by the time the goggles show a picture.
+    const double until = session_.time() + kBatteryWaitMax;
+    while (!stop_ && session_.time() < until && session_.batteryCells() <= 0) {
+        session_.step(neutral);
+    }
+}
+
 void SimRunner::run() {
     std::string error;
     if (!session_.linkOk()) {
@@ -120,6 +130,7 @@ void SimRunner::run() {
             publish(RunnerPhase::Booting);
         }
     }
+    waitForBattery(neutral);
 
     // The Betaflight App in a browser connects through this (ws://127.0.0.1:5770). If the
     // port is taken (a second sim), the App can still use tcp://127.0.0.1:5761 directly.
@@ -163,6 +174,7 @@ void SimRunner::run() {
             while (!stop_ && session_.time() < until) {
                 session_.step(neutral);
             }
+            waitForBattery(neutral);
             log_.open(session_.workdir() / "logs");
             wall0 = Clock::now();
             sim0 = session_.time();

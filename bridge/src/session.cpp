@@ -139,6 +139,8 @@ LockstepSession::LockstepSession(const DroneParams& params, std::string sitl_bin
     osd_link_.on_frame = [this](uint8_t cmd, const uint8_t* p, std::size_t n) {
         if (cmd == OsdScreen::kMspDisplayPort) {
             osd_.apply(p, n);
+        } else if (cmd == kMspBatteryState && n >= 1) {
+            battery_cells_ = p[0];
         }
     };
     drone_.reset(restingAtOrigin(), 1.0);
@@ -155,6 +157,7 @@ bool LockstepSession::boot(std::string& error, bool keep_drone) {
     }
     osd_link_.close();
     osd_ = OsdScreen();
+    battery_cells_ = -1;
     if (!proc_->start(sitl_bin_, workdir_.string(), (workdir_ / "sitl.log").string())) {
         error = "failed to start SITL: " + sitl_bin_;
         return false;
@@ -245,6 +248,14 @@ bool LockstepSession::step(const RcChannels& rc, int timeout_ms) {
         osd_link_.poll();
     }
     return ok;
+}
+
+int LockstepSession::batteryCells() {
+    if (osd_link_.connected() && steps_ - battery_asked_ >= 800) {
+        battery_asked_ = steps_;
+        osd_link_.request(kMspBatteryState);
+    }
+    return battery_cells_;
 }
 
 void LockstepSession::resetDrone(const RigidState& s) { drone_.reset(s, 1.0); }
