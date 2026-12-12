@@ -74,6 +74,9 @@ public:
     [[nodiscard]] double time() const { return t_; }
     [[nodiscard]] long steps() const { return steps_; }
     [[nodiscard]] long slips() const { return slips_; }
+    /// Betaflight's battery cell count (MSP_BATTERY_STATE over the OSD link), asked again
+    /// every 0.1 s of sim time. -1 until it answers; 0 while it hasn't detected the pack.
+    int batteryCells();
     [[nodiscard]] Drone& drone() { return drone_; }
     [[nodiscard]] const Drone& drone() const { return drone_; }
     [[nodiscard]] const MotorOutputs& motors() const { return motors_; }
@@ -100,6 +103,9 @@ private:
     long slips_ = 0;
     std::string cli_transcript_;
     MspClient osd_link_;
+    static constexpr uint8_t kMspBatteryState = 130;
+    int battery_cells_ = -1;
+    long battery_asked_ = -100000;
     OsdScreen osd_;
 };
 

@@ -77,10 +77,13 @@ public:
     /// while the goggles start), so this only covers the gyro calibration (1.25 s by
     /// default). It keeps a fresh pack (R) quick.
     static constexpr double kBootFastForward = 1.5;
+    /// Longest extra fast-forward at rest until Betaflight has detected the pack.
+    static constexpr double kBatteryWaitMax = 4.0;
 
 private:
     void run();
     void publish(RunnerPhase phase, const std::string& message = {});
+    void waitForBattery(const RcChannels& neutral);
 
     LockstepSession session_;
     std::vector<std::string> drone_cli_;
