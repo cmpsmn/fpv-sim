@@ -176,7 +176,7 @@ TEST_CASE("Default modes only for drones without their own", "[app]") {
 TEST_CASE("The flight log writes a CSV per pack and keeps the newest", "[log]") {
     const auto dir = std::filesystem::temp_directory_path() / "fpv-flight-log-test";
     std::filesystem::remove_all(dir);
-    fpv::Drone d(fpv::pavo20ProII4S());
+    fpv::Drone d(fpv::pavo20ProII4SIdeal());
     fpv::sitl::MotorOutputs m{};
     const fpv::sitl::RcChannels rc = fpv::sitl::neutralRc();
     fpv::sitl::FlightLog log;

@@ -46,6 +46,12 @@ void SimRunner::setCollisionWorld(std::shared_ptr<const CollisionWorld> world) {
     world_dirty_ = true;
 }
 
+void SimRunner::setAtmosphere(const Atmosphere& a) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    atmosphere_ = a;
+    atmosphere_dirty_ = true;
+}
+
 void SimRunner::setSurfaces(std::vector<AeroPlane> planes) {
     std::lock_guard<std::mutex> lock(mutex_);
     surfaces_ = std::move(planes);
@@ -75,9 +81,15 @@ void SimRunner::publish(RunnerPhase phase, const std::string& message) {
     snap_.slips = session_.slips();
     snap_.lag_events = lag_events_;
     snap_.propwash = 0.0;
+    snap_.motor_temp_c = 0.0;
+    snap_.prop_damage = 0.0;
     for (int i = 0; i < kMotorCount; ++i) {
         snap_.propwash = std::max(snap_.propwash, d.vortexRing(i));
+        snap_.motor_temp_c = std::max(snap_.motor_temp_c, d.motor(i).temperature());
+        snap_.prop_damage = std::max(snap_.prop_damage, d.propDamage(i));
     }
+    snap_.gust = d.gust().norm();
+    snap_.battery_temp_c = d.battery().temperature();
     snap_.contacts = static_cast<int>(d.contacts().size());
     snap_.app_clients = app_bridge_.clients();
     snap_.reboots = reboots_;
@@ -190,6 +202,10 @@ void SimRunner::run() {
             if (world_dirty_) {
                 session_.drone().environment().world = world_;
                 world_dirty_ = false;
+            }
+            if (atmosphere_dirty_) {
+                session_.drone().setAtmosphere(atmosphere_);
+                atmosphere_dirty_ = false;
             }
         }
         const double wall = std::chrono::duration<double>(Clock::now() - wall0).count();

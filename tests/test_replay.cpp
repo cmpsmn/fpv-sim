@@ -36,9 +36,9 @@ FlightLog synthetic(const DroneParams& p, double duty, double seconds) {
             s.duty[i] = duty;
             s.rpm[i] = radSToRpm(m[i].omega());
             bus += m[i].busCurrent();
-            thrust += propForces(p.prop, m[i].omega(), 0.0, kAirDensitySeaLevel).thrust_n;
+            thrust += propForces(p.prop, m[i].omega(), 0.0, airDensity(21.0, 0.0)).thrust_n;
             for (int j = 0; j < 8; ++j) {
-                m[i].step(duty, v, propForces(p.prop, m[i].omega(), 0.0, kAirDensitySeaLevel).torque_nm, dt / 8);
+                m[i].step(duty, v, propForces(p.prop, m[i].omega(), 0.0, airDensity(21.0, 0.0)).torque_nm, dt / 8);
             }
         }
         s.current = bus;
@@ -51,7 +51,7 @@ FlightLog synthetic(const DroneParams& p, double duty, double seconds) {
 }  // namespace
 
 TEST_CASE("replay of the model's own log matches it", "[replay]") {
-    const DroneParams p = pavo20ProII4S();
+    const DroneParams p = pavo20ProII4SIdeal();
     const FlightLog log = synthetic(p, 0.45, 3.0);
     const ThrustCheck t = checkThrust(p, {log});
     CHECK(t.model_over_measured == Approx(1.0).epsilon(1e-6));
@@ -68,7 +68,7 @@ TEST_CASE("replay of the model's own log matches it", "[replay]") {
 }
 
 TEST_CASE("fitting recovers the prop power scale from a log", "[replay]") {
-    const DroneParams truth = pavo20ProII4S();
+    const DroneParams truth = pavo20ProII4SIdeal();
     const FlightLog log = decimate(synthetic(truth, 0.45, 3.0), 10);
     DroneParams guess = truth;
     auto cost = [&](const std::vector<double>& x) {

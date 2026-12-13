@@ -109,7 +109,7 @@ TEST_CASE("spinning motors put lines at 1x and blade pass in the gyro", "[sensor
 }
 
 TEST_CASE("drone sensors: quiet on the floor, shaking in a hover", "[sensors][drone]") {
-    const DroneParams p = pavo20ProII4S();
+    const DroneParams p = pavo20ProII4SIdeal();
     REQUIRE(p.sensors.reference_rpm > 15000.0);
     Drone d(p, 0.8);
     RigidState s;

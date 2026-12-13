@@ -46,6 +46,9 @@ public:
     void set_collision_boxes(const godot::PackedVector3Array& centers, const godot::PackedVector3Array& half_extents,
                              const godot::Array& rotations);
     godot::Dictionary get_snapshot() const;
+    /// Keys (all optional): temperature_c, elevation_m, room_volume_m3 (0 outdoors),
+    /// turbulence_ms, turbulence_length_m.
+    void set_atmosphere(const godot::Dictionary& air);
 
     void _notification(int what);
 

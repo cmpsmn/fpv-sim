@@ -97,6 +97,25 @@ bool CollisionWorld::rayCast(const Vec3& origin, const Vec3& dir, double max_dis
     return true;
 }
 
+bool CollisionWorld::rayCast(const Vec3& origin, const Vec3& dir, double max_dist, double& dist, Vec3& normal) const {
+    if (!impl_->shape) {
+        return false;
+    }
+    const JPH::Vec3 com = impl_->shape->GetCenterOfMass();
+    JPH::RayCast ray{toJ(origin) - com, toJ(dir * max_dist)};
+    JPH::RayCastResult hit;
+    if (!impl_->shape->CastRay(ray, JPH::SubShapeIDCreator(), hit)) {
+        return false;
+    }
+    dist = static_cast<double>(hit.mFraction) * max_dist;
+    const JPH::Vec3 n = impl_->shape->GetSurfaceNormal(hit.mSubShapeID2, ray.GetPointOnRay(hit.mFraction));
+    normal = fromJ(n.NormalizedOr(JPH::Vec3::sAxisZ()));
+    if (normal.dot(dir) > 0.0) {
+        normal = normal * -1.0;  // face the ray
+    }
+    return true;
+}
+
 // ---------------------------------------------------------------- drone
 
 struct DroneCollider::Impl {

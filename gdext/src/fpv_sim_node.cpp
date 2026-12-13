@@ -162,6 +162,19 @@ void FpvSim::set_collision_boxes(const PackedVector3Array& centers, const Packed
     runner_->setCollisionWorld(boxes.empty() ? nullptr : std::make_shared<const fpv::CollisionWorld>(boxes));
 }
 
+void FpvSim::set_atmosphere(const Dictionary& air) {
+    if (!runner_) {
+        return;
+    }
+    fpv::Atmosphere a;
+    a.temperature_c = air.get("temperature_c", a.temperature_c);
+    a.elevation_m = air.get("elevation_m", a.elevation_m);
+    a.room_volume_m3 = air.get("room_volume_m3", a.room_volume_m3);
+    a.turbulence_ms = air.get("turbulence_ms", a.turbulence_ms);
+    a.turbulence_length_m = air.get("turbulence_length_m", a.turbulence_length_m);
+    runner_->setAtmosphere(a);
+}
+
 Dictionary FpvSim::get_snapshot() const {
     Dictionary d;
     if (!runner_) {
@@ -189,6 +202,10 @@ Dictionary FpvSim::get_snapshot() const {
     d["slips"] = static_cast<int64_t>(s.slips);
     d["lag_events"] = static_cast<int64_t>(s.lag_events);
     d["propwash"] = s.propwash;
+    d["gust"] = s.gust;
+    d["motor_temp_c"] = s.motor_temp_c;
+    d["battery_temp_c"] = s.battery_temp_c;
+    d["prop_damage"] = s.prop_damage;
     d["contacts"] = s.contacts;
     d["impacts"] = static_cast<int64_t>(s.impacts);
     d["last_impact_speed"] = s.last_impact_speed;
@@ -221,6 +238,7 @@ void FpvSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_collision_boxes", "centers", "half_extents", "rotations"),
                          &FpvSim::set_collision_boxes);
     ClassDB::bind_method(D_METHOD("get_snapshot"), &FpvSim::get_snapshot);
+    ClassDB::bind_method(D_METHOD("set_atmosphere", "air"), &FpvSim::set_atmosphere);
 }
 
 }  // namespace fpv::gd

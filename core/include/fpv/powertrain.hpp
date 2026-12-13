@@ -25,11 +25,33 @@
 namespace fpv {
 
 struct MotorParams {
-    double kv_rpm_per_v = 5500.0;
-    double resistance_ohm = 0.45;      ///< phase-to-phase winding resistance
-    double no_load_current_a = 0.35;   ///< at about 10 V, models iron and bearing losses
+    double kv_rpm_per_v = 5500.0;      ///< at reference_temp_c
+    double resistance_ohm = 0.45;      ///< phase-to-phase winding resistance at reference_temp_c
+    double no_load_current_a = 0.35;   ///< at 10 V (Kv x 10 V rpm), models iron and bearing losses
     double rotor_inertia = 5.0e-8;     ///< bell + magnets, kg m^2
     double mass_kg = 0.0053;
+
+    /// Speed-dependent losses. Iron losses (eddy currents, hysteresis) grow with speed, bearing
+    /// friction hardly does: I0(w) = I0 * (1 - s + s * w / w10), w10 = the no-load speed at 10 V.
+    double no_load_speed_share = 0.6;
+
+    /// Winding inductance. At tens of thousands of rpm the electrical frequency (pole pairs x
+    /// rotation rate) makes the winding's reactance comparable to its resistance, which caps
+    /// current and power at the top end. The ESC's timing advance cancels part of it.
+    double inductance_h = 0.0;         ///< phase-to-phase, 0 = ignore
+    int pole_pairs = 6;                ///< 12 magnets on a typical small outrunner
+    double reactance_share = 0.5;      ///< part of the reactance left after timing advance
+
+    /// Heat. One thermal node per motor: copper and iron losses heat it, the prop's airflow
+    /// cools it. Copper resistance rises 0.39 %/K and NdFeB magnet flux falls about 0.12 %/K,
+    /// so a hot motor needs more current for the same torque and spins a little faster per volt.
+    bool thermal = true;
+    double heat_capacity_j_per_k = 2.4;   ///< about 0.45 J/(g K) times the motor mass
+    double cooling_still_w_per_k = 0.02;  ///< natural convection, prop stopped
+    double cooling_flow_w_per_k = 0.08;   ///< extra cooling at 30k rpm, linear in speed
+    double copper_tempco = 0.00393;       ///< 1/K
+    double magnet_tempco = -0.0012;       ///< 1/K, flux (so Kt) change
+    double reference_temp_c = 25.0;
 };
 
 struct EscParams {
@@ -49,6 +71,11 @@ struct EscParams {
     /// the braking current mostly circulates in the windings and FETs (heat); the bus
     /// capacitors take the rest, so the pack sees only a small charge current.
     double regen_limit_a = 1.0;
+    /// Time from the flight controller's motor command to the motor's duty changing: DShot
+    /// frame, ESC processing and the PWM period. Applied by the drone model.
+    double command_delay_s = 1.0e-4;
+    /// Age of the bidirectional DShot eRPM the flight controller receives.
+    double telemetry_delay_s = 2.5e-4;
 
     /// Duty the motor windings see for a motor command 0..1.
     [[nodiscard]] double effectiveDuty(double cmd) const {
@@ -117,10 +144,23 @@ public:
         i_ = 0.0;
         tau_ = 0.0;
         duty_ = 0.0;
+        temp_c_ = ambient_c_;
     }
 
-    /// Kv in rad/s per volt.
-    [[nodiscard]] double kvRad() const { return rpmToRadS(m_.kv_rpm_per_v); }
+    /// Kv in rad/s per volt at the present winding temperature.
+    [[nodiscard]] double kvRad() const;
+    /// Winding resistance at the present temperature.
+    [[nodiscard]] double resistance() const;
+    /// No-load current at speed `w` rad/s.
+    [[nodiscard]] double noLoadCurrent(double w) const;
+
+    [[nodiscard]] double temperature() const { return temp_c_; }
+    /// Air temperature around the motor; also the starting temperature after reset().
+    void setAmbient(double c) {
+        ambient_c_ = c;
+        temp_c_ = c;
+    }
+    void setTemperature(double c) { temp_c_ = c; }
 
 private:
     MotorParams m_;
@@ -130,6 +170,8 @@ private:
     double i_ = 0.0;
     double tau_ = 0.0;
     double duty_ = 0.0;
+    double temp_c_ = 25.0;
+    double ambient_c_ = 25.0;
 };
 
 }  // namespace fpv

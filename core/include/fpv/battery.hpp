@@ -28,6 +28,18 @@ struct BatteryParams {
     double rc_tau_s = 4.0;          ///< polarisation time constant (R_rc * C_rc)
     double r_low_soc_gain = 0.0;    ///< g in R(SoC) = R * (1 + g * (1 - SoC)^2)
     double mass_kg = 0.012;
+
+    /// Pack temperature. Internal resistance falls as the pack warms
+    /// (R(T) = R(25 C) * exp(k * (25 - T))), so a cold pack sags more for its first
+    /// minute and a pack warmed by a hard flight sags less. One thermal node: I^2 R heats
+    /// it, the airflow over the pack cools it.
+    bool thermal = true;
+    double start_temp_c = 25.0;          ///< pack temperature when plugged in (room temperature)
+    double ambient_c = 25.0;             ///< air temperature
+    double r_temp_coeff = 0.028;         ///< 1/K, about doubling from 25 C to 0 C
+    double reference_temp_c = 25.0;      ///< temperature the resistances are given at
+    double specific_heat_j_per_gk = 1.0; ///< LiPo cells about 1 J/(g K)
+    double cooling_w_per_k = 0.05;       ///< in flight
 };
 
 class Battery {
@@ -48,6 +60,15 @@ public:
     [[nodiscard]] double openCircuitVoltage() const;
     [[nodiscard]] double stateOfCharge() const { return soc_; }
     [[nodiscard]] double consumedMah() const { return consumed_mah_; }
+    [[nodiscard]] double temperature() const { return temp_c_; }
+    /// Sets the air temperature (and the pack's, for a pack not used yet).
+    void setAmbient(double c, bool also_pack) {
+        p_.ambient_c = c;
+        if (also_pack) {
+            p_.start_temp_c = c;
+            temp_c_ = c;
+        }
+    }
     [[nodiscard]] const BatteryParams& params() const { return p_; }
 
     /// Open-circuit voltage of one cell at state of charge `soc` (0..1).
@@ -58,6 +79,7 @@ private:
     double soc_;
     double v_rc_ = 0.0;
     double consumed_mah_ = 0.0;
+    double temp_c_ = 25.0;
 };
 
 }  // namespace fpv

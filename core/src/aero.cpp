@@ -91,35 +91,54 @@ EdgewiseResult edgewiseFlow(const PropParams& p, bool ducted, double omega, doub
     return out;
 }
 
+double groundEffectGain(const AeroParams& a, double radius, double h) {
+    h = std::max(h, 0.05 * radius);
+    const double r2 = radius * radius;
+    double k = (radius / (4.0 * h)) * (radius / (4.0 * h));
+    const double d = a.rotor_spacing_side_m;
+    const double b = a.rotor_spacing_diag_m;
+    if (d > 0.0 && b > 0.0) {
+        const double h2 = 4.0 * h * h;
+        k += r2 * h / std::pow(d * d + h2, 1.5) + 0.5 * r2 * h / std::pow(2.0 * d * d + h2, 1.5) +
+             2.0 * r2 * h / std::pow(b * b + h2, 1.5) * a.ground_effect_kb;
+    }
+    const double raw = k < 0.97 ? 1.0 / (1.0 - k) : a.ground_effect_max_gain;
+    return std::min(raw, a.ground_effect_max_gain);
+}
+
 SurfaceResult surfaceEffect(const AeroParams& a, double radius, const Vec3& rotor_world, const Vec3& axis_world,
                             double thrust, const std::vector<AeroPlane>& planes) {
     SurfaceResult out;
     const double range = a.surface_range_radii * radius;
     for (const AeroPlane& pl : planes) {
         const double dist = (rotor_world - pl.point).dot(pl.normal);
-        if (dist <= 0.0 || dist > range) {
+        if (dist <= 0.0 || dist > range || pl.weight <= 0.0) {
             continue;  // behind the surface (inside a wall) or too far to matter
+        }
+        const double wgt = std::min(pl.weight, 1.0);
+        {
+            const double p = 1.5 * radius / std::max(dist, 1.5 * radius);
+            const double prox = wgt * p * p;
+            out.proximity = 1.0 - (1.0 - out.proximity) * (1.0 - prox);
         }
         // c > 0: the thrust axis points away from the surface, so the wake blows onto it
         // (ground). c < 0: the intake faces it (ceiling). |c| small: it is beside the disc.
         const double c = axis_world.dot(pl.normal);
         if (a.ground_effect && c > 0.2) {
             const double h = dist / c;  // along the wake
-            const double kk = radius / (4.0 * h);
-            const double raw = kk < 0.97 ? 1.0 / (1.0 - kk * kk) : a.ground_effect_max_gain;
-            const double gain = std::min(raw, a.ground_effect_max_gain);
-            out.thrust_gain *= 1.0 + (gain - 1.0) * smoothstep(0.2, 0.7, c);
+            const double gain = groundEffectGain(a, radius, h);
+            out.thrust_gain *= 1.0 + (gain - 1.0) * smoothstep(0.2, 0.7, c) * wgt;
         }
         if (a.ceiling_effect && c < -0.2) {
             const double h = dist / -c;  // along the intake
             const double kk = a.ceiling_effect_coeff * (radius / h) * (radius / h);
             const double raw = kk < 0.97 ? 1.0 / (1.0 - kk) : a.ceiling_effect_max_gain;
             const double gain = std::min(raw, a.ceiling_effect_max_gain);
-            out.thrust_gain *= 1.0 + (gain - 1.0) * smoothstep(0.2, 0.7, -c);
+            out.thrust_gain *= 1.0 + (gain - 1.0) * smoothstep(0.2, 0.7, -c) * wgt;
         }
         if (a.wall_effect && thrust > 0.0) {
             const double side = std::sqrt(std::max(0.0, 1.0 - c * c));
-            const double weight = smoothstep(0.3, 0.8, side);
+            const double weight = smoothstep(0.3, 0.8, side) * wgt;
             if (weight > 0.0) {
                 const double d = std::max(dist, 0.5 * radius);
                 const double pull = a.wall_effect_coeff * thrust * (radius / d) * (radius / d) * weight;

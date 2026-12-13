@@ -39,6 +39,10 @@ struct FlightLog {
     std::vector<LogSample> samples;
 };
 
+/// Air the logs were flown in (default 21 C at sea level, the game's default too): sets the
+/// air density of the replays and the starting temperature of motors and battery.
+void setReplayAtmosphere(double temperature_c, double elevation_m);
+
 /// Reads one CSV written by bbl_decode.py --csv. Returns false with `error` set.
 bool loadLogCsv(const std::string& path, FlightLog& log, std::string& error);
 
