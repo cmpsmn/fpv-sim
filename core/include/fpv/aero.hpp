@@ -29,7 +29,9 @@
 // Everything is per rotor and in closed form (a short fixed-point loop at most), so the
 // 8 kHz loop stays cheap. Coefficients marked "estimate" are fitted from logs later.
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <random>
 #include <vector>
@@ -64,7 +66,14 @@ struct AeroParams {
     bool translational_lift = true;
 
     bool ground_effect = true;
-    double ground_effect_max_gain = 1.35;
+    double ground_effect_max_gain = 1.5;
+    /// Multirotor ground effect (Sanchez-Cuevas, Heredia and Ollero 2017): besides each
+    /// rotor's own image (Cheeseman-Bennett), the wakes of the neighbours meet under the
+    /// frame and push up on it, so the cushion is stronger and reaches further. Needs the
+    /// motor spacing; with spacing 0 the single-rotor formula is used.
+    double rotor_spacing_side_m = 0.0;  ///< d: motor to its neighbour along a side
+    double rotor_spacing_diag_m = 0.0;  ///< b: motor to the opposite motor
+    double ground_effect_kb = 2.0;      ///< body (fountain) factor, fitted per frame
     /// Ceiling: gain = 1 / (1 - k (R/h)^2). Small-rotor experiments show a stronger and
     /// longer-reaching effect than ground effect at the same distance (estimate).
     bool ceiling_effect = true;
@@ -75,6 +84,19 @@ struct AeroParams {
     double wall_effect_coeff = 0.04;
     /// Surfaces further than this many rotor radii are ignored.
     double surface_range_radii = 12.0;
+    /// Map surfaces are found by ray casts from each rotor at this rate (furniture, edges,
+    /// partial cover); the infinite planes are used only without a collision map.
+    double surface_ray_hz = 500.0;
+    /// Low-pass on each rotor's surface thrust gain, so ray updates and edges blend in.
+    double surface_smooth_tau_s = 0.005;
+    /// Turbulence near surfaces: the wake bouncing off a floor, wall or ceiling comes back
+    /// as gusts, so a quad close to a surface shakes far more than in free air (flight tests
+    /// measured over 20 times the acceleration variance). Standard deviations at full
+    /// proximity (about 1.5 rotor radii), as shares of the rotor's thrust.
+    bool surface_turbulence = true;
+    double surface_turb_thrust = 0.06;
+    double surface_turb_side = 0.04;
+    double surface_turb_tau_s = 0.025;
 
     /// Vortex ring state / propwash.
     bool vortex_ring = true;
@@ -85,7 +107,30 @@ struct AeroParams {
     /// Sideways speed, in induced velocities, at which the rotor leaves its wake.
     double vrs_escape_ratio = 0.8;
 
+    /// Wake particles: the quad drops a puff of its downwash every interval; the puffs drift
+    /// with the induced velocity, spread and slow down. A rotor that meets an older puff
+    /// (diving back through the air it pushed down, a tight orbit, an S-turn) sees its
+    /// velocity as extra inflow and its turbulence as propwash.
+    bool wake_particles = true;
+    double wake_emit_interval_s = 0.01;
+    double wake_life_s = 1.5;
+    double wake_slow_tau_s = 0.6;     ///< the puff's velocity decays to the ambient air
+    double wake_spread_m_per_s = 0.4; ///< radius growth by turbulent mixing
+    double wake_min_age_s = 0.1;      ///< younger puffs belong to the rotor's own wake (RotorWake)
+    double wake_turbulence = 0.15;    ///< thrust fluctuation (std) in a puff as strong as the induced velocity
+    double wake_field_hz = 1000.0;    ///< how often each rotor samples the puffs
+
     uint32_t noise_seed = 1;
+};
+
+/// First-order (Ornstein-Uhlenbeck) noise: unit variance, correlation time tau.
+struct OuNoise {
+    double x = 0.0;
+    double step(double tau, double gauss, double dt) {
+        const double k = std::min(dt / std::max(tau, 1e-6), 1.0);
+        x += -x * k + std::sqrt(2.0 * k) * gauss;
+        return x;
+    }
 };
 
 /// A flat surface for ground, ceiling and wall effects. World NED; the normal points
@@ -93,6 +138,8 @@ struct AeroParams {
 struct AeroPlane {
     Vec3 point;
     Vec3 normal{0.0, 0.0, -1.0};
+    /// Share of the rotor the surface covers (ray casts: a rotor half over a table edge).
+    double weight = 1.0;
 };
 
 /// Edgewise-flow correction for one prop, relative to the axial table at the same rpm.
@@ -112,8 +159,13 @@ double inducedVelocity(const PropParams& p, bool ducted, double thrust, double a
 /// Combined effect of nearby surfaces on one rotor.
 struct SurfaceResult {
     double thrust_gain = 1.0;
-    Vec3 force_world;  ///< wall pull
+    Vec3 force_world;        ///< wall pull
+    double proximity = 0.0;  ///< 0..1, how close the nearest surfaces are (for turbulence)
 };
+
+/// Thrust ratio in ground effect at height `h` along the wake (Cheeseman-Bennett, plus the
+/// multirotor terms when the spacing is set), capped at the maximum gain.
+double groundEffectGain(const AeroParams& a, double radius, double h);
 
 /// `axis_world` is the rotor's thrust direction (unit, world).
 SurfaceResult surfaceEffect(const AeroParams& a, double radius, const Vec3& rotor_world, const Vec3& axis_world,

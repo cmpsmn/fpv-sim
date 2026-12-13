@@ -46,6 +46,18 @@ struct SensorParams {
     double frame_resonance_gain = 3.0;
     int blades = 3;
 
+    /// Static errors of a real board, drawn once per build from the seed (standard deviations).
+    double gyro_scale_error = 0.005;       ///< per axis, relative
+    double misalignment_deg = 0.7;         ///< IMU mounting, per axis
+    double accel_bias = 0.05;              ///< m/s^2 per axis (about 5 mg): what is left after the usual calibration
+    /// Battery sensing as the FC sees it: divider and shunt tolerances, offset and ADC noise.
+    double voltage_scale_error = 0.01;
+    double voltage_noise_v = 0.01;
+    double current_scale_error = 0.03;
+    double current_offset_a = 0.08;
+    double current_noise_a = 0.05;
+    double battery_sense_tau_s = 0.002;    ///< ADC input filter
+
     uint32_t seed = 7;
 };
 
@@ -76,6 +88,12 @@ public:
                 Vec3& gyro, Vec3& accel);
 
     [[nodiscard]] const Vec3& gyroBias() const { return bias_; }
+
+    /// Per-motor vibration multiplier (prop and bell imbalance, a damaged prop).
+    void setMotorVibrationScale(int i, double s) { vib_scale_[static_cast<std::size_t>(i) & 3U] = s; }
+    /// Battery voltage and current as the FC's ADC reads them.
+    double batteryVoltage(double v_true, double dt);
+    double batteryCurrent(double a_true, double dt);
     [[nodiscard]] const SensorParams& params() const { return p_; }
 
 private:
@@ -94,6 +112,13 @@ private:
 
     std::array<Biquad, 3> gyro_frame_{}, accel_frame_{};
     double fs_ = 0.0;
+    std::array<double, 4> vib_scale_{1.0, 1.0, 1.0, 1.0};
+    Vec3 gyro_scale_{1.0, 1.0, 1.0};
+    Vec3 misalign_;  ///< small rotation (rad) from body to sensor axes
+    Vec3 accel_bias_;
+    double v_scale_ = 1.0, a_scale_ = 1.0, a_offset_ = 0.0;
+    double v_filt_ = -1.0, a_filt_ = 0.0;
+    std::mt19937 static_rng_;
 };
 
 }  // namespace fpv

@@ -221,6 +221,8 @@ func _load_map(new_map: String) -> void:
 	sim.set_aero_planes(planes[0], planes[1])
 	var boxes := World.collision_boxes(map)
 	sim.set_collision_boxes(boxes[0], boxes[1], boxes[2])
+	sim.set_atmosphere(World.atmosphere(map, settings.get_value("air", "temperature_c", 21.0),
+			settings.get_value("air", "elevation_m", 0.0)))
 	sim.reset_drone()
 	rc.clear_toggles()
 	history.clear()
@@ -451,7 +453,7 @@ func _update_hud(s: Dictionary) -> void:
 	var lap_line := ""
 	if not laps.gates.is_empty():
 		lap_line = "\n" + laps.text(float(s.time))
-	hud.text = "%s%s  AUX %s  %s  %s  %s\n%s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s%s\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  B builder  T tune  F2/A Betaflight  U auto flip-over  H hide  Up/Down tilt  Left/Right FOV  L latency  F1 sticks  F3 switches  F11 window  Esc quit" % [
+	hud.text = "%s%s  AUX %s  %s  %s  %s\n%s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s%s\nair %.2f m/s   motors %d °C   pack %d °C   prop damage %d%%\ncamera %d° up, %d° FOV, %d ms\nR reset  C camera  M map  B builder  T tune  F2/A Betaflight  U auto flip-over  H hide  Up/Down tilt  Left/Right FOV  L latency  F1 sticks  F3 switches  F11 window  Esc quit" % [
 		"ARMED" if s.armed else "disarmed", arm_hint,
 		" ".join(aux),
 		s.get("drone", ""),
@@ -464,5 +466,7 @@ func _update_hud(s: Dictionary) -> void:
 		s.time, s.slips, s.lag_events, int(s.get("propwash", 0.0) * 100.0),
 		s.get("impacts", 0), s.get("last_impact_speed", 0.0), "   CONTACT" if s.get("contacts", 0) > 0 else "",
 		lap_line,
+		s.get("gust", 0.0), int(s.get("motor_temp_c", 0.0)), int(s.get("battery_temp_c", 0.0)),
+		int(s.get("prop_damage", 0.0) * 100.0),
 		int(uptilt_deg), int(fov_deg), latency_ms,
 	]

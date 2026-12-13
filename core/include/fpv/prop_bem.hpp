@@ -36,9 +36,19 @@ struct AirfoilParams {
     double cd_k = 0.060;          ///< Cd = cd0 + k (Cl - cl_min_drag)^2
     double cl_min_drag = 0.2;
     double cd_stall = 1.2;        ///< flat-plate drag coefficient used past stall
+    /// Reynolds-number effect on profile drag: cd0 * (re_ref / Re)^re_exponent, with Re of
+    /// the section chord and relative speed. Small props run at Re 10k to 50k, where the
+    /// laminar boundary layer makes drag grow fast as Re falls (Deters, Ananda and Selig
+    /// 2014; Brandt and Selig 2011). 0 disables it.
+    double re_ref = 40000.0;
+    double re_exponent = 0.5;
+    double kinematic_viscosity = 1.5e-5;  ///< m^2/s, air at about 20 C
 };
 
-/// C_T and C_P sampled on a uniform advance-ratio grid.
+/// C_T and C_P sampled on a uniform advance-ratio grid at a reference speed, plus static
+/// Reynolds-number factors over rotor speed: C(J, n) = C_ref(J) * f(n). Separable is a good
+/// approximation for the small Reynolds range of one prop, and keeps the per-step cost at
+/// two lookups.
 struct PropTable {
     static constexpr int kPoints = 85;
     static constexpr double kJMin = -3.0;
@@ -46,6 +56,16 @@ struct PropTable {
     std::array<double, kPoints> ct{};
     std::array<double, kPoints> cp{};
     bool valid = false;
+
+    static constexpr int kSpeeds = 10;
+    /// Rotor speeds (rev/s) of the Reynolds factors; the grid is built at `ref_speed`.
+    static constexpr std::array<double, kSpeeds> kSpeedGrid{50.0, 100.0, 150.0, 200.0, 300.0,
+                                                           400.0, 500.0, 650.0, 800.0, 1000.0};
+    double ref_speed = 500.0;
+    std::array<double, kSpeeds> re_ct{1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+    std::array<double, kSpeeds> re_cp{1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+    /// Static C_T and C_P at speed n (rev/s) relative to the reference speed.
+    void reynoldsFactors(double n, double& f_ct, double& f_cp) const;
 
     /// Linear interpolation; clamps J to the grid.
     void lookup(double j, double& ct_out, double& cp_out) const;

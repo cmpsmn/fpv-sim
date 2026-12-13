@@ -27,10 +27,18 @@ double liftCoefficient(const AirfoilParams& af, double alpha) {
     return cl;
 }
 
-double dragCoefficient(const AirfoilParams& af, double alpha, double cl) {
+double reynoldsDragFactor(const AirfoilParams& af, double re) {
+    if (af.re_exponent <= 0.0 || af.re_ref <= 0.0 || re <= 0.0) {
+        return 1.0;
+    }
+    return clamp(std::pow(af.re_ref / re, af.re_exponent), 0.6, 3.0);
+}
+
+double dragCoefficient(const AirfoilParams& af, double alpha, double cl, double re) {
     const double a0 = af.zero_lift_deg * kPi / 180.0;
     const double raw = af.lift_slope * (alpha - a0);
-    const double attached = af.cd0 + af.cd_k * (cl - af.cl_min_drag) * (cl - af.cl_min_drag);
+    const double attached =
+        af.cd0 * reynoldsDragFactor(af, re) + af.cd_k * (cl - af.cl_min_drag) * (cl - af.cl_min_drag);
     if (raw > af.cl_max || raw < af.cl_min) {
         const double s = std::sin(alpha);
         return std::max(attached, af.cd_stall * s * s + af.cd0);
@@ -50,8 +58,9 @@ void elementLoads(const BladeGeometry& g, const AirfoilParams& af, const Element
     const double phi = std::atan2(va, vt);
     const double alpha = e.theta - phi;
     const double cl = liftCoefficient(af, alpha);
-    const double cd = dragCoefficient(af, alpha, cl);
-    const double q = 0.5 * rho * (va * va + vt * vt) * e.chord * e.dr;
+    const double w = std::sqrt(va * va + vt * vt);
+    const double cd = dragCoefficient(af, alpha, cl, w * e.chord / af.kinematic_viscosity);
+    const double q = 0.5 * rho * w * w * e.chord * e.dr;
     const double lift = q * cl;
     const double drag = q * cd;
     const double c = std::cos(phi);
@@ -132,7 +141,43 @@ PropTable buildPropTable(const BladeGeometry& g, const AirfoilParams& af) {
         t.cp[static_cast<std::size_t>(i)] = 2.0 * kPi * torque / (n2d4 * d);
     }
     t.valid = true;
+    t.ref_speed = n;
+
+    // Reynolds factors: static thrust and torque over speed, relative to the reference.
+    double t_ref = 0.0;
+    double q_ref = 0.0;
+    bemPoint(g, af, omega, 0.0, rho, t_ref, q_ref);
+    for (int k = 0; k < PropTable::kSpeeds; ++k) {
+        const double nk = PropTable::kSpeedGrid[static_cast<std::size_t>(k)];
+        double tk = 0.0;
+        double qk = 0.0;
+        bemPoint(g, af, 2.0 * kPi * nk, 0.0, rho, tk, qk);
+        const double s2 = (n / nk) * (n / nk);  // coefficients scale out n^2
+        t.re_ct[static_cast<std::size_t>(k)] = t_ref > 0.0 ? tk * s2 / t_ref : 1.0;
+        t.re_cp[static_cast<std::size_t>(k)] = q_ref > 0.0 ? qk * s2 / q_ref : 1.0;
+    }
     return t;
+}
+
+void PropTable::reynoldsFactors(double n, double& f_ct, double& f_cp) const {
+    const auto& g = kSpeedGrid;
+    if (n <= g.front()) {
+        f_ct = re_ct.front();
+        f_cp = re_cp.front();
+        return;
+    }
+    if (n >= g.back()) {
+        f_ct = re_ct.back();
+        f_cp = re_cp.back();
+        return;
+    }
+    std::size_t i = 1;
+    while (g[i] < n) {
+        ++i;
+    }
+    const double f = (n - g[i - 1]) / (g[i] - g[i - 1]);
+    f_ct = re_ct[i - 1] + f * (re_ct[i] - re_ct[i - 1]);
+    f_cp = re_cp[i - 1] + f * (re_cp[i] - re_cp[i - 1]);
 }
 
 double PropTable::interp(const std::array<double, kPoints>& a, double j) {

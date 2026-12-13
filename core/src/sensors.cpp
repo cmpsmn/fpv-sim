@@ -60,6 +60,20 @@ void ImuModel::reset() {
         blade_phase_[i] = angle(rng_);
     }
     bias_ = gaussVec() * p_.gyro_bias_turn_on;
+    // Static errors: their own generator, so they stay the same for a build whatever else
+    // draws from the noise stream.
+    static_rng_.seed(p_.seed * 2654435761U + 12345U);
+    auto sg = [&]() { return normal_(static_rng_); };
+    gyro_scale_ = {1.0 + p_.gyro_scale_error * sg(), 1.0 + p_.gyro_scale_error * sg(), 1.0 + p_.gyro_scale_error * sg()};
+    const double mis = p_.misalignment_deg * kPi / 180.0;
+    misalign_ = {mis * sg(), mis * sg(), mis * sg()};
+    accel_bias_ = {p_.accel_bias * sg(), p_.accel_bias * sg(), p_.accel_bias * sg()};
+    v_scale_ = 1.0 + p_.voltage_scale_error * sg();
+    a_scale_ = 1.0 + p_.current_scale_error * sg();
+    a_offset_ = p_.current_offset_a * sg();
+    v_filt_ = -1.0;
+    a_filt_ = 0.0;
+    normal_.reset();
     for (auto& f : gyro_frame_) {
         f.reset();
     }
@@ -97,8 +111,9 @@ void ImuModel::sample(const Vec3& gyro_true, const Vec3& accel_true, const std::
         const double w = motor_omega[i];
         phase_[i] = std::fmod(phase_[i] + w * dt, 2.0 * kPi);
         blade_phase_[i] = std::fmod(blade_phase_[i] + p_.blades * w * dt, 2.0 * kPi);
-        const double s = (w / w_ref) * (w / w_ref);
-        mean_load += 0.25 * s;
+        const double load = (w / w_ref) * (w / w_ref);
+        mean_load += 0.25 * load;
+        const double s = load * vib_scale_[i];
         const double s1 = std::sin(phase_[i]) * s;
         const double sb = std::sin(blade_phase_[i]) * s;
         vib_gyro += gyro_dir_1x_[i] * (p_.gyro_vib_1x * s1) + gyro_dir_blade_[i] * (p_.gyro_vib_blade * sb);
@@ -116,14 +131,38 @@ void ImuModel::sample(const Vec3& gyro_true, const Vec3& accel_true, const std::
     bias_ += gaussVec() * (p_.gyro_bias_walk * std::sqrt(dt));
     const double g_sigma = p_.gyro_noise_density * std::sqrt(0.5 * fs);
     const double a_sigma = p_.accel_noise_density * std::sqrt(0.5 * fs);
-    gyro = gyro_true + bias_ + g_frame + gaussVec() * g_sigma;
-    accel = accel_true + a_frame + gaussVec() * a_sigma;
+    // Mounting misalignment (small rotation) and scale errors.
+    const Vec3 g_sensor = gyro_true + misalign_.cross(gyro_true);
+    const Vec3 a_sensor = accel_true + misalign_.cross(accel_true);
+    gyro = g_sensor.mul(gyro_scale_) + bias_ + g_frame + gaussVec() * g_sigma;
+    accel = a_sensor + accel_bias_ + a_frame + gaussVec() * a_sigma;
 
     auto clip = [](Vec3 v, double r) {
         return Vec3{clamp(v.x, -r, r), clamp(v.y, -r, r), clamp(v.z, -r, r)};
     };
     gyro = clip(gyro, p_.gyro_range);
     accel = clip(accel, p_.accel_range);
+}
+
+double ImuModel::batteryVoltage(double v_true, double dt) {
+    if (!p_.enabled) {
+        return v_true;
+    }
+    const double v = v_true * v_scale_ + p_.voltage_noise_v * gauss();
+    if (v_filt_ < 0.0) {
+        v_filt_ = v;
+    }
+    v_filt_ += (v - v_filt_) * std::min(dt / p_.battery_sense_tau_s, 1.0);
+    return v_filt_;
+}
+
+double ImuModel::batteryCurrent(double a_true, double dt) {
+    if (!p_.enabled) {
+        return a_true;
+    }
+    const double a = a_true * a_scale_ + a_offset_ + p_.current_noise_a * gauss();
+    a_filt_ += (a - a_filt_) * std::min(dt / p_.battery_sense_tau_s, 1.0);
+    return a_filt_;
 }
 
 }  // namespace fpv

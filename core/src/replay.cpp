@@ -14,7 +14,8 @@ namespace fpv {
 
 namespace {
 
-constexpr double kRho = kAirDensitySeaLevel;
+double kRho = airDensity(21.0, 0.0);
+double kReplayTempC = 21.0;
 
 std::vector<std::string> splitCsv(const std::string& line) {
     std::vector<std::string> out;
@@ -67,6 +68,11 @@ std::vector<double> zeroPhase(const std::vector<double>& x, const std::vector<do
 }
 
 }  // namespace
+
+void setReplayAtmosphere(double temperature_c, double elevation_m) {
+    kRho = airDensity(temperature_c, elevation_m);
+    kReplayTempC = temperature_c;
+}
 
 bool loadLogCsv(const std::string& path, FlightLog& log, std::string& error) {
     std::ifstream f(path);
@@ -171,6 +177,9 @@ PowertrainCheck checkPowertrain(const DroneParams& p, const std::vector<FlightLo
     for (const FlightLog& log : logs) {
         std::array<MotorEsc, kMotorCount> motors{MotorEsc(p.motor, p.esc, p.prop), MotorEsc(p.motor, p.esc, p.prop),
                                                  MotorEsc(p.motor, p.esc, p.prop), MotorEsc(p.motor, p.esc, p.prop)};
+        for (MotorEsc& m : motors) {
+            m.setAmbient(kReplayTempC);
+        }
         double started = -1.0;
         const auto& ss = log.samples;
         for (std::size_t k = 0; k + 1 < ss.size(); ++k) {
@@ -234,7 +243,9 @@ BatteryCheck checkBattery(const DroneParams& p, const std::vector<FlightLog>& lo
             continue;
         }
         // Start from the first frame: its voltage under its (small) current.
-        const BatteryParams& bp = p.battery;
+        BatteryParams bp = p.battery;
+        bp.start_temp_c = kReplayTempC;
+        bp.ambient_c = kReplayTempC;
         const double i0 = current_scale * ss[0].current;
         double v_cell = ss[0].vbat / bp.cells;
         double soc = socForCellVoltage(bp.chemistry, v_cell);

@@ -26,7 +26,7 @@ std::shared_ptr<const CollisionWorld> makeWorld(std::vector<CollisionBox> extra 
 }
 
 Drone makeDrone(const std::shared_ptr<const CollisionWorld>& world, const Vec3& pos) {
-    Drone d(pavo20ProII4S(), 0.8);
+    Drone d(pavo20ProII4SIdeal(), 0.8);
     RigidState s;
     s.position = pos;
     d.reset(s, 0.8);
@@ -45,7 +45,7 @@ TEST_CASE("map queries: ray cast and contacts", "[collision]") {
     CHECK(dist == Approx(2.0).margin(0.01));
     CHECK_FALSE(world->rayCast({0.0, 0.0, -2.0}, {0.0, 0.0, -1.0}, 10.0, dist));
 
-    const DroneParams p = pavo20ProII4S();
+    const DroneParams p = pavo20ProII4SIdeal();
     REQUIRE(!p.collision_parts.empty());
     DroneCollider collider(p.collision_parts);
     std::vector<Contact> contacts;
@@ -135,7 +135,7 @@ TEST_CASE("collisions are deterministic", "[collision][drone]") {
 }
 
 TEST_CASE("a motor commanded reversed spins backwards; drag doesn't reverse it", "[motor]") {
-    const DroneParams p = pavo20ProII4S();
+    const DroneParams p = pavo20ProII4SIdeal();
     MotorEsc m(p.motor, p.esc, p.prop);
     for (int i = 0; i < 8000; ++i) {
         m.step(-0.4, 16.0, 0.0, kDt);

@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <nlohmann/json.hpp>
+#include <random>
 
 #include "fpv/analysis.hpp"
 #include "fpv/prop_bem.hpp"
@@ -134,6 +135,7 @@ std::optional<DroneSpec> parseDroneSpec(const std::string& json_text, std::strin
             read(f, "size_mm", s.frame.size_mm);
             read(f, "layout", s.frame.layout);
             read(f, "ducts", s.frame.ducts);
+            read(f, "duct_tip_gap_mm", s.frame.duct_tip_gap_mm);
         }
         if (j.contains("weight")) {
             read(j["weight"], "dry_g", s.weight.dry_g);
@@ -144,6 +146,7 @@ std::optional<DroneSpec> parseDroneSpec(const std::string& json_text, std::strin
             read(m, "stator", s.motor.stator);
             read(m, "kv", s.motor.kv);
             read(m, "mass_g", s.motor.mass_g);
+            read(m, "poles", s.motor.poles);
         }
         if (j.contains("prop")) {
             const json& p = j["prop"];
@@ -204,9 +207,12 @@ std::string droneSpecToJson(const DroneSpec& s) {
     json j;
     j["schema"] = s.schema;
     j["name"] = s.name;
-    j["frame"] = {{"size_mm", s.frame.size_mm}, {"layout", s.frame.layout}, {"ducts", s.frame.ducts}};
+    j["frame"] = {{"size_mm", s.frame.size_mm},
+                  {"layout", s.frame.layout},
+                  {"ducts", s.frame.ducts},
+                  {"duct_tip_gap_mm", s.frame.duct_tip_gap_mm}};
     j["weight"] = {{"dry_g", s.weight.dry_g}, {"avionics_g", s.weight.avionics_g}};
-    j["motor"] = {{"stator", s.motor.stator}, {"kv", s.motor.kv}, {"mass_g", s.motor.mass_g}};
+    j["motor"] = {{"stator", s.motor.stator}, {"kv", s.motor.kv}, {"mass_g", s.motor.mass_g}, {"poles", s.motor.poles}};
     j["prop"] = {{"diameter_mm", s.prop.diameter_mm}, {"pitch_in", s.prop.pitch_in},
                  {"blades", s.prop.blades}, {"mass_g", s.prop.mass_g},
                  {"chord_scale", s.prop.chord_scale}};
@@ -444,6 +450,90 @@ MassProperties estimateMassProperties(const DroneSpec& s) {
     return mp;
 }
 
+// ---------------------------------------------------------------- build variation
+
+namespace {
+
+/// Part-to-part spread of a real build, drawn from the build seed: motor Kv and resistance,
+/// prop thrust and torque, prop and bell imbalance, motor tilt, centre of mass offset and
+/// the IMU's static errors. The means of the scales stay at 1, so the fitted averages hold.
+template <typename Note>
+void applyBuildVariation(const DroneSpec& s, DroneParams& p, Note&& note) {
+    double seed = 1.0;
+    double scale = 1.0;
+    if (const auto* v = advanced(s, "build_seed", 1)) seed = (*v)[0];
+    if (const auto* v = advanced(s, "variation_scale", 1)) scale = (*v)[0];
+    const auto seed_u = static_cast<uint32_t>(std::max(0.0, seed));
+    p.sensors.seed = seed_u * 7919U + 7U;
+    p.aero.noise_seed = seed_u * 104729U + 1U;
+    Vec3 com_offset;
+    if (scale > 0.0) {
+        std::mt19937 rng(seed_u);
+        std::normal_distribution<double> g(0.0, 1.0);
+        std::array<double, kMotorCount> kv{}, r{}, ct{}, cp{};
+        for (int i = 0; i < kMotorCount; ++i) {
+            const auto k = static_cast<std::size_t>(i);
+            kv[k] = 0.02 * scale * g(rng);
+            r[k] = 0.05 * scale * g(rng);
+            ct[k] = 0.03 * scale * g(rng);
+            cp[k] = 0.7 * ct[k] + 0.02 * scale * g(rng);  // a prop that pulls more also takes more torque
+            RotorVariation& rv = p.rotor_variation[k];
+            rv.vibration_scale = std::exp(0.35 * scale * g(rng));
+            const double tilt = 0.5 * kPi / 180.0 * scale;
+            rv.tilt_x = clamp(tilt * g(rng), -3.0 * tilt, 3.0 * tilt);
+            rv.tilt_y = clamp(tilt * g(rng), -3.0 * tilt, 3.0 * tilt);
+        }
+        auto centred = [](std::array<double, kMotorCount>& a) {
+            const double m = (a[0] + a[1] + a[2] + a[3]) / 4.0;
+            for (double& x : a) {
+                x -= m;
+            }
+        };
+        centred(kv);
+        centred(r);
+        centred(ct);
+        centred(cp);
+        for (int i = 0; i < kMotorCount; ++i) {
+            const auto k = static_cast<std::size_t>(i);
+            RotorVariation& rv = p.rotor_variation[k];
+            rv.kv_scale = 1.0 + kv[k];
+            rv.resistance_scale = 1.0 + r[k];
+            rv.ct_scale = 1.0 + ct[k];
+            rv.cp_scale = 1.0 + cp[k];
+        }
+        // Battery strap and camera: a few mm off centre, mostly along the pack.
+        com_offset = {0.002 * scale * g(rng), 0.0012 * scale * g(rng), 0.0};
+    } else {
+        p.sensors.gyro_scale_error = 0.0;
+        p.sensors.misalignment_deg = 0.0;
+        p.sensors.accel_bias = 0.0;
+        p.sensors.voltage_scale_error = 0.0;
+        p.sensors.current_scale_error = 0.0;
+        p.sensors.current_offset_a = 0.0;
+    }
+    if (const auto* v = advanced(s, "com_offset_mm", 3)) {
+        com_offset += Vec3{(*v)[0], (*v)[1], (*v)[2]} * 0.001;
+    }
+    if (com_offset.norm() > 0.0) {
+        // Everything is placed relative to the centre of mass: move it all the other way.
+        for (RotorLayout& rl : p.rotors) {
+            rl.position_body -= com_offset;
+        }
+        for (Vec3& c : p.contact_points) {
+            c -= com_offset;
+        }
+        for (CollisionPart& c : p.collision_parts) {
+            c.center -= com_offset;
+        }
+    }
+    char buf[200];
+    std::snprintf(buf, sizeof(buf), "build %u: parts spread x%.2f, centre of mass off by %.1f, %.1f mm", seed_u, scale,
+                  com_offset.x * 1000.0, com_offset.y * 1000.0);
+    note(std::string(buf));
+}
+
+}  // namespace
+
 // ---------------------------------------------------------------- builder
 
 DroneParams buildDrone(const DroneSpec& s, std::vector<std::string>* notes) {
@@ -530,6 +620,11 @@ DroneParams buildDrone(const DroneSpec& s, std::vector<std::string>* notes) {
     if (const auto* v = advanced(s, "motor_resistance_ohm", 1)) p.motor.resistance_ohm = (*v)[0];
     if (const auto* v = advanced(s, "motor_no_load_current_a", 1)) p.motor.no_load_current_a = (*v)[0];
     if (const auto* v = advanced(s, "motor_rotor_inertia", 1)) p.motor.rotor_inertia = (*v)[0];
+    p.motor.pole_pairs = std::max(1, s.motor.poles / 2);
+    p.motor.inductance_h = 60e-6 * p.motor.resistance_ohm;  // typical L/R of small outrunners
+    if (const auto* v = advanced(s, "motor_inductance_uh", 1)) p.motor.inductance_h = (*v)[0] * 1e-6;
+    if (const auto* v = advanced(s, "motor_no_load_speed_share", 1)) p.motor.no_load_speed_share = (*v)[0];
+    p.motor.heat_capacity_j_per_k = 0.45 * s.motor.mass_g;
     note(fmt("motor: %.3f ohm", p.motor.resistance_ohm) + fmt(", %.2f A no-load", p.motor.no_load_current_a) +
          fmt(", rotor %.2g kg m^2", p.motor.rotor_inertia));
 
@@ -557,7 +652,9 @@ DroneParams buildDrone(const DroneSpec& s, std::vector<std::string>* notes) {
     if (const auto* v = advanced(s, "prop_inertia", 1)) p.prop.inertia = (*v)[0];
     // Whoop ducts: about 15 % extra static thrust from lip suction with the usual 0.5 to
     // 1 mm tip gap. Estimate until fitted. Edgewise duct effects are in the aero params.
-    p.prop.duct_gain = s.frame.ducts != "none" ? 0.15 : 0.0;
+    // Lip suction falls off fast as the tip gap grows (tip leakage): about +15 % at the usual
+    // 0.75 mm, +22 % with no gap, +5 % at 3 mm.
+    p.prop.duct_gain = s.frame.ducts != "none" ? 0.22 * std::exp(-std::max(s.frame.duct_tip_gap_mm, 0.0) / 2.0) : 0.0;
     if (const auto* v = advanced(s, "duct_gain", 1)) p.prop.duct_gain = (*v)[0];
     note(fmt("prop: static CT %.4f", p.prop.ct0 * p.prop.ct_scale) + fmt(", CP %.4f", p.prop.cp0 * p.prop.cp_scale) +
          fmt(", zero thrust at J = %.2f (blade element)", p.prop.j_zero_thrust) +
@@ -616,6 +713,8 @@ DroneParams buildDrone(const DroneSpec& s, std::vector<std::string>* notes) {
         p.aero.ram_drag_factor = ducted ? 1.0 : 0.5;
         p.aero.lip_moment_coeff = ducted ? 0.3 : 0.1;
         p.aero.rotor_drag_coeff = 2.0e-5 * (s.prop.diameter_mm / 55.88) * (s.prop.blades / 3.0);
+        p.aero.rotor_spacing_side_m = side_span;
+        p.aero.rotor_spacing_diag_m = diag;
         note(fmt3("body drag areas: front %.1f, side %.1f, top %.1f cm^2", front * 1e4, lateral * 1e4, top * 1e4));
     }
     if (const auto* v = advanced(s, "drag_linear", 3)) p.aero.drag_linear = {(*v)[0], (*v)[1], (*v)[2]};
@@ -627,10 +726,12 @@ DroneParams buildDrone(const DroneSpec& s, std::vector<std::string>* notes) {
     if (const auto* v = advanced(s, "vrs_thrust_noise", 1)) p.aero.vrs_thrust_noise = (*v)[0];
     if (const auto* v = advanced(s, "ceiling_effect_coeff", 1)) p.aero.ceiling_effect_coeff = (*v)[0];
     if (const auto* v = advanced(s, "wall_effect_coeff", 1)) p.aero.wall_effect_coeff = (*v)[0];
+    if (const auto* v = advanced(s, "ground_effect_kb", 1)) p.aero.ground_effect_kb = (*v)[0];
 
     p.esc.active_braking = true;
     p.esc.dead_duty = 0.075;  // fitted to Simon's Pavo20 logs (validation/pavo20/2026-12-03)
     if (const auto* v = advanced(s, "esc_dead_duty", 1)) p.esc.dead_duty = (*v)[0];
+    if (const auto* v = advanced(s, "esc_command_delay_us", 1)) p.esc.command_delay_s = (*v)[0] * 1e-6;
 
     // IMU: vibration amplitudes are given at hover rpm.
     p.sensors.blades = s.prop.blades;
@@ -645,6 +746,8 @@ DroneParams buildDrone(const DroneSpec& s, std::vector<std::string>* notes) {
         p.sensors.accel_vib_broadband *= k;
     }
     if (const auto* v = advanced(s, "frame_resonance_hz", 1)) p.sensors.frame_resonance_hz = (*v)[0];
+
+    applyBuildVariation(s, p, note);
     return p;
 }
 

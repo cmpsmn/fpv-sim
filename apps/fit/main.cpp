@@ -6,6 +6,8 @@
 // Replays the logs through the drone's model (fpv/replay.hpp), prints how well it
 // matches before and after, and the fitted values to paste into drone.json "advanced".
 // Options: --current-scale K  multiplies the logged current (a miscalibrated sensor).
+//          --temp-c C, --elevation-m M  the air the logs were flown in (default 21 C, 0 m,
+//          the same as the game's default, so a fit carries over to the game unchanged).
 
 #include <cmath>
 #include <cstdio>
@@ -40,18 +42,27 @@ void report(const char* label, const DroneParams& p, const std::vector<FlightLog
 int main(int argc, char** argv) {
     std::vector<std::string> paths;
     double current_scale = 1.0;
+    double temp_c = 21.0;
+    double elevation_m = 0.0;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--current-scale" && i + 1 < argc) {
             current_scale = std::atof(argv[++i]);
+        } else if (a == "--temp-c" && i + 1 < argc) {
+            temp_c = std::atof(argv[++i]);
+        } else if (a == "--elevation-m" && i + 1 < argc) {
+            elevation_m = std::atof(argv[++i]);
         } else {
             paths.push_back(a);
         }
     }
     if (paths.size() < 2) {
-        std::fprintf(stderr, "usage: %s <drone.json> <log.csv>... [--current-scale K]\n", argv[0]);
+        std::fprintf(stderr, "usage: %s <drone.json> <log.csv>... [--current-scale K] [--temp-c C] [--elevation-m M]\n",
+                     argv[0]);
         return 2;
     }
+    setReplayAtmosphere(temp_c, elevation_m);
+    std::printf("air: %.1f C, %.0f m (density %.3f kg/m^3)\n", temp_c, elevation_m, airDensity(temp_c, elevation_m));
     std::ifstream f(paths[0]);
     if (!f) {
         std::fprintf(stderr, "cannot open %s\n", paths[0].c_str());

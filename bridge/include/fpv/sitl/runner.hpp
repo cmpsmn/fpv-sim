@@ -34,6 +34,10 @@ struct SimSnapshot {
     long slips = 0;
     long lag_events = 0;  ///< times the host fell behind real time and sim time was dropped
     double propwash = 0.0;  ///< strongest vortex ring / propwash intensity of the rotors, 0..1
+    double gust = 0.0;           ///< speed of the room gust or outdoor turbulence, m/s
+    double motor_temp_c = 0.0;   ///< hottest motor
+    double battery_temp_c = 0.0;
+    double prop_damage = 0.0;    ///< most damaged prop, 0..1
     int contacts = 0;           ///< current overlaps with the map
     long impacts = 0;           ///< hits faster than 1 m/s since the last reset
     double last_impact_speed = 0.0;  ///< m/s
@@ -69,6 +73,8 @@ public:
     void setSurfaces(std::vector<AeroPlane> planes);
     /// Static map for collisions (built by the caller; null removes it).
     void setCollisionWorld(std::shared_ptr<const CollisionWorld> world);
+    /// Temperature, elevation, room volume or outdoor turbulence (applied between steps).
+    void setAtmosphere(const Atmosphere& a);
 
     [[nodiscard]] SimSnapshot snapshot() const;
 
@@ -97,6 +103,8 @@ private:
     RcChannels rc_ = neutralRc();
     std::vector<AeroPlane> surfaces_;
     bool surfaces_dirty_ = false;
+    Atmosphere atmosphere_;
+    bool atmosphere_dirty_ = false;
     std::shared_ptr<const CollisionWorld> world_;
     bool world_dirty_ = false;
     SimSnapshot snap_;

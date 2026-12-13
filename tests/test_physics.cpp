@@ -121,7 +121,7 @@ TEST_CASE("a punch-out is current limited by the ESC, so the pack sags without a
     // Simon (2026-12-11): punch-outs glitched and the cell voltage jumped. Stepping the
     // duty from hover to full drew ~94 A (2.1 V/cell) and the chop pushed ~10 A back
     // (4.55 V/cell). Real ESCs cap the power while the rotor is slow and the pack barely sees the braking.
-    Drone d(pavo20ProII4S(), 1.0);
+    Drone d(pavo20ProII4SIdeal(), 1.0);
     RigidState s;
     s.position = {0.0, 0.0, -5.0};
     d.reset(s, 1.0);
@@ -186,7 +186,7 @@ RigidState restingOnFloor() {
 }  // namespace
 
 TEST_CASE("drone rests on the floor and its accelerometer reads 1 g up", "[drone]") {
-    Drone d(pavo20ProII4S());
+    Drone d(pavo20ProII4SIdeal());
     d.reset(restingOnFloor());
     const double dt = 1.0 / 8000.0;
     for (int i = 0; i < 16000; ++i) {
@@ -199,7 +199,7 @@ TEST_CASE("drone rests on the floor and its accelerometer reads 1 g up", "[drone
 }
 
 TEST_CASE("drone falls freely with motors off", "[drone]") {
-    Drone d(pavo20ProII4S());
+    Drone d(pavo20ProII4SIdeal());
     RigidState s;
     s.position = {0.0, 0.0, -10.0};
     d.reset(s);
@@ -215,7 +215,7 @@ TEST_CASE("drone falls freely with motors off", "[drone]") {
 }
 
 TEST_CASE("hover duty from the analysis holds the drone in the air", "[drone]") {
-    const DroneParams p = pavo20ProII4S();
+    const DroneParams p = pavo20ProII4SIdeal();
     Drone d(p, 0.5);
     RigidState s;
     s.position = {0.0, 0.0, -2.0};  // out of ground effect
@@ -246,7 +246,7 @@ TEST_CASE("hover duty from the analysis holds the drone in the air", "[drone]") 
 }
 
 TEST_CASE("differential thrust rolls the right way", "[drone]") {
-    const DroneParams p = pavo20ProII4S();
+    const DroneParams p = pavo20ProII4SIdeal();
     Drone d(p, 0.5);
     RigidState s;
     s.position = {0.0, 0.0, -2.0};
@@ -271,7 +271,7 @@ TEST_CASE("differential thrust rolls the right way", "[drone]") {
 
 TEST_CASE("simulation is deterministic", "[drone]") {
     auto run = [] {
-        Drone d(pavo20ProII4S());
+        Drone d(pavo20ProII4SIdeal());
         d.reset(restingOnFloor());
         const double dt = 1.0 / 8000.0;
         for (int i = 0; i < 24000; ++i) {

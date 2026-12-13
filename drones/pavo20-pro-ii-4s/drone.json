@@ -10,13 +10,14 @@
   "camera":  { "uptilt_deg": 25, "fov_deg": 155 },
   "avionics_current_a": 0.40,
   "advanced": {
-    "_comment": "fpv-fit on Simon's 11 flash logs of 2026-12-03 (validation/pavo20/2026-12-03): thrust against the accelerometer, ESC, prop power and motor losses against rpm and current, battery against voltage. Rerun after new logs.",
-    "prop_ct_scale": 1.237,
-    "prop_cp_scale": 2.067,
-    "esc_dead_duty": 0.0661,
-    "motor_no_load_current_a": 0.536,
-    "battery_r_cell_ohm": 0.0219,
-    "battery_rc_r_ohm_per_cell": 0.0036,
-    "battery_r_low_soc_gain": 1.16
+    "_comment": "fpv-fit on Simon's 11 flash logs of 2026-12-03 (validation/pavo20/2026-12-03), refitted 2026-12-13 after the realism update (Reynolds-dependent prop table, speed-dependent motor loss, inductance, motor and battery heat), air 21 C at sea level: thrust against the accelerometer, ESC, prop power and motor losses against rpm and current, battery against voltage. Rerun after new logs.",
+    "build_seed": 1,
+    "prop_ct_scale": 1.264,
+    "prop_cp_scale": 1.988,
+    "esc_dead_duty": 0.0606,
+    "motor_no_load_current_a": 0.530,
+    "battery_r_cell_ohm": 0.0192,
+    "battery_rc_r_ohm_per_cell": 0.0047,
+    "battery_r_low_soc_gain": 1.19
   }
 }
