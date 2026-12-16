@@ -65,53 +65,14 @@ static func _hall() -> Dictionary:
 	}
 
 
+## The living room is drawn in detail (LivingRoom, through a DetailKit); its collision
+## boxes are the bounding boxes of the furniture it draws.
 static func _living_room() -> Dictionary:
-	var b: Array = []
-	# Sofa against the back wall (+z), facing the TV.
-	b.append([Vector3(2.2, 0.42, 0.9), _at(Vector3(0, 0.21, 1.95)), "sofa", true])
-	b.append([Vector3(2.2, 0.45, 0.2), _at(Vector3(0, 0.645, 2.3)), "sofa", true])
-	b.append([Vector3(0.2, 0.62, 0.9), _at(Vector3(-1.2, 0.31, 1.95)), "sofa", true])
-	b.append([Vector3(0.2, 0.62, 0.9), _at(Vector3(1.2, 0.31, 1.95)), "sofa", true])
-	# Coffee table.
-	b.append([Vector3(1.1, 0.04, 0.55), _at(Vector3(0, 0.42, 0.9)), "wood", true])
-	for x in [-0.5, 0.5]:
-		for z in [0.68, 1.12]:
-			b.append([Vector3(0.04, 0.4, 0.04), _at(Vector3(x, 0.2, z)), "wood", true])
-	# TV on a low stand at the front wall (-z).
-	b.append([Vector3(1.8, 0.5, 0.4), _at(Vector3(0, 0.25, -2.3)), "wood", true])
-	b.append([Vector3(1.4, 0.8, 0.05), _at(Vector3(0, 0.95, -2.45)), "screen", true])
-	# Dining table with four chairs, front left.
-	var dt := Vector3(-1.7, 0, -1.0)
-	b.append([Vector3(1.4, 0.04, 0.8), _at(dt + Vector3(0, 0.74, 0)), "wood", true])
-	for x in [-0.64, 0.64]:
-		for z in [-0.34, 0.34]:
-			b.append([Vector3(0.05, 0.72, 0.05), _at(dt + Vector3(x, 0.36, z)), "wood", true])
-	for c in [[Vector3(-0.35, 0, -0.65), 0.0], [Vector3(0.35, 0, -0.65), 0.0],
-			[Vector3(-0.35, 0, 0.65), 180.0], [Vector3(0.35, 0, 0.65), 180.0]]:
-		var cx := _at(dt + c[0], c[1])
-		b.append([Vector3(0.42, 0.04, 0.42), cx * _at(Vector3(0, 0.45, 0)), "chair", true])
-		b.append([Vector3(0.42, 0.45, 0.04), cx * _at(Vector3(0, 0.7, -0.19)), "chair", true])
-		for lx in [-0.18, 0.18]:
-			for lz in [-0.18, 0.18]:
-				b.append([Vector3(0.03, 0.43, 0.03), cx * _at(Vector3(lx, 0.215, lz)), "chair", true])
-	# Pendant lamp over the table: a cord and a shade to dodge.
-	b.append([Vector3(0.01, 0.6, 0.01), _at(dt + Vector3(0, 2.3, 0)), "dark", true])
-	b.append([Vector3(0.4, 0.18, 0.4), _at(dt + Vector3(0, 1.91, 0)), "lampshade", true])
-	# Bookshelf on the left wall, floor lamp and a plant on the right.
-	b.append([Vector3(0.35, 1.9, 1.0), _at(Vector3(-2.82, 0.95, 1.3)), "wood_dark", true])
-	b.append([Vector3(0.03, 1.55, 0.03), _at(Vector3(2.55, 0.775, 2.2)), "dark", true])
-	b.append([Vector3(0.38, 0.28, 0.38), _at(Vector3(2.55, 1.66, 2.2)), "lampshade", true])
-	b.append([Vector3(0.35, 0.4, 0.35), _at(Vector3(2.6, 0.2, -2.1)), "pot", true])
-	b.append([Vector3(0.6, 0.7, 0.6), _at(Vector3(2.6, 0.75, -2.1)), "plant", true])
-	# Rug and a window (visual only).
-	b.append([Vector3(2.6, 0.006, 1.8), _at(Vector3(0, 0.003, 0.7)), "rug", false])
-	b.append([Vector3(0.02, 1.2, 1.6), _at(Vector3(2.99, 1.45, 0.2)), "window", false])
+	var k := DetailKit.new()
+	LivingRoom.build(k)
 	return {
-		"room": Vector3(6.0, 2.6, 5.0), "boxes": b, "pad": false,
-		"floor": "parquet", "wall": "plaster", "ceiling": "white",
-		"lights": [["omni", Vector3(0, 2.45, 0.5), 0.55, 6.0], ["omni", Vector3(2.55, 1.5, 2.2), 0.35, 3.0],
-			["omni", dt + Vector3(0, 1.75, 0), 0.4, 3.5]],
-		"ambient": 0.3,
+		"room": LivingRoom.ROOM, "boxes": k.boxes, "pad": false, "detail": "living_room",
+		"floor": "parquet", "wall": "plaster", "ceiling": "white", "lights": [], "ambient": 0.3,
 	}
 
 
@@ -520,8 +481,41 @@ static func _box(parent: Node3D, size: Vector3, xf: Transform3D, mat: Material) 
 	return mi
 
 
+## Where a detailed map's baked scene lives (made by scripts/bake_maps.sh).
+static func baked_path(detail: String) -> String:
+	return "res://maps/%s.scn" % detail
+
+
+## A stamp of a detailed map's layout (its collision boxes). The bake stores it, so a stale
+## bake (layout changed since) is noticed and not used.
+static func detail_stamp(map: Dictionary) -> int:
+	return var_to_str(map.boxes).hash()
+
+
+## Builds a detailed map: its baked scene (lightmapped, cheap to draw) when there is one
+## for this layout, else the same scene drawn live with real-time lights.
+static func build_detail(parent: Node3D, map: Dictionary) -> String:
+	var path := baked_path(map.detail)
+	if ResourceLoader.exists(path):
+		var scene: PackedScene = load(path)
+		var root := scene.instantiate()
+		if root.get_meta("layout_stamp", 0) == detail_stamp(map):
+			parent.add_child(root)
+			return "baked"
+		root.free()
+		push_warning("%s is stale (the layout changed): drawing it live. Run scripts/bake_maps.sh." % path)
+	var k := DetailKit.new(parent, DetailKit.Mode.LIVE)
+	match map.detail:
+		"living_room":
+			LivingRoom.build(k)
+	return "live"
+
+
 ## Builds the map's room, furniture, lights and environment under `parent`.
 static func build(parent: Node3D, map: Dictionary) -> void:
+	if map.has("detail"):
+		build_detail(parent, map)
+		return
 	var cache := {}
 	var room: Vector3 = map.room
 	var hx := room.x / 2.0
