@@ -74,10 +74,12 @@ static func tv_unit(k: DetailKit, p: Vector3, yaw: float, w := 1.8, tv := 1.45) 
 
 
 ## A wall picture: frame and canvas, its back against the wall.
-static func picture(k: DetailKit, p: Vector3, yaw: float, w: float, h: float, art := "art1") -> void:
+static func picture(k: DetailKit, p: Vector3, yaw: float, w: float, h: float, art := "art1", frame := "black") -> void:
 	k.place(p, yaw)
-	k.rbox(Vector3(w, h, 0.03), Vector3(0, 0, 0.015), "black", 0.005, Vector3.ZERO, false)
-	k.rbox(Vector3(w - 0.08, h - 0.08, 0.02), Vector3(0, 0, 0.03), art, 0.003, Vector3.ZERO, false)
+	var b := 0.08 if frame == "black" else 0.2
+	var d := 0.03 if frame == "black" else 0.06
+	k.rbox(Vector3(w, h, d), Vector3(0, 0, d / 2), frame, 0.005 if frame == "black" else 0.02, Vector3.ZERO, false)
+	k.rbox(Vector3(w - b, h - b, 0.02), Vector3(0, 0, d), art, 0.003, Vector3.ZERO, false)
 	k.unplace()
 
 
@@ -398,4 +400,110 @@ static func car(k: DetailKit, p: Vector3, yaw: float, key := "paint_red") -> voi
 	for x in [-1.35, 1.35]:
 		for z in [-0.82, 0.82]:
 			k.cyl(0.33, 0.33, 0.22, Vector3(x, 0.33, z), "black", Vector3(90, 0, 0), false)
+	k.unplace()
+
+
+# ---------------------------------------------------------------- classical
+
+## A straight flight of stairs: `steps` steps rising `rise` over `run` metres, starting at
+## `p` (bottom front edge centre) and climbing towards local -z. A rail on both sides.
+static func stairs(k: DetailKit, p: Vector3, yaw: float, width: float, rise: float, run: float, steps: int,
+		key := "limestone") -> void:
+	k.place(p, yaw)
+	var sh := rise / steps
+	var sd := run / steps
+	var ang := rad_to_deg(atan2(rise, run))
+	var length := sqrt(rise * rise + run * run)
+	for i in steps:
+		var top := sh * (i + 1)
+		k.solid_only(Vector3(width, top, sd), Vector3(0, top / 2, -sd * (i + 0.5)))
+		k.box(Vector3(width, sh, sd), Vector3(0, top - sh / 2, -sd * (i + 0.5)), key, Vector3.ZERO, false)
+		k.box(Vector3(width + 0.02, 0.03, sd + 0.03), Vector3(0, top, -sd * (i + 0.5) + 0.015), "walnut", Vector3.ZERO, false)
+	# The underside: a sloping soffit and two walnut stringers; open below.
+	var t := 0.18
+	var lift := sh - t / 2 / cos(deg_to_rad(ang))
+	k.box(Vector3(width, t, length), Vector3(0, rise / 2 + lift - sh, -run / 2), "paint_white", Vector3(ang, 0, 0), false)
+	for x in [-width / 2 - 0.03, width / 2 + 0.03]:
+		k.box(Vector3(0.06, 0.4, length), Vector3(x, rise / 2 + 0.02, -run / 2), "walnut", Vector3(ang, 0, 0), false)
+	for x in [-width / 2, width / 2]:
+		k.rbox(Vector3(0.07, 0.07, length), Vector3(x, rise / 2 + 0.95, -run / 2), "walnut", 0.03, Vector3(ang, 0, 0), false)
+		for i in range(0, steps, 2):
+			k.cyl(0.02, 0.02, 0.9, Vector3(x, sh * (i + 1) + 0.45, -sd * (i + 0.5)), "gold", Vector3.ZERO, false)
+	k.unplace()
+
+
+## A stone balustrade from `a` to `b` (plan points) standing on `y`.
+static func balustrade(k: DetailKit, a: Vector2, b: Vector2, y := 0.0, h := 1.0, key := "limestone") -> void:
+	var d := b - a
+	k.place(Vector3((a.x + b.x) / 2, y, (a.y + b.y) / 2), rad_to_deg(atan2(-d.y, d.x)))
+	var length := d.length()
+	k.rbox(Vector3(length, 0.12, 0.3), Vector3(0, h - 0.06, 0), key, 0.02, Vector3.ZERO, false)
+	k.rbox(Vector3(length, 0.12, 0.32), Vector3(0, 0.06, 0), key, 0.02, Vector3.ZERO, false)
+	var n := int(length / 0.32)
+	for i in n:
+		k.cyl(0.06, 0.08, h - 0.24, Vector3(-length / 2 + (i + 0.5) * length / n, h / 2, 0), key, Vector3.ZERO, false)
+	k.solid_only(Vector3(length, h, 0.3), Vector3(0, h / 2, 0))
+	k.unplace()
+
+
+## A classical column with base and capital.
+static func column(k: DetailKit, p: Vector3, h: float, r := 0.35, key := "limestone") -> void:
+	k.place(p)
+	k.rbox(Vector3(r * 2.6, 0.3, r * 2.6), Vector3(0, 0.15, 0), key, 0.02)
+	k.cyl(r * 0.85, r, h - 0.6, Vector3(0, h / 2, 0), key)
+	k.rbox(Vector3(r * 2.8, 0.3, r * 2.8), Vector3(0, h - 0.15, 0), key, 0.02)
+	k.unplace()
+
+
+## A crystal chandelier hanging from `ceiling`, its body at `y`.
+static func chandelier(k: DetailKit, p: Vector3, ceiling: float, y: float, size := 1.0, energy := 1.0) -> void:
+	k.place(p)
+	var parts: Array = []
+	parts.append(k.cyl(0.01, 0.01, ceiling - y, Vector3(0, (ceiling + y) / 2, 0), "gold"))
+	parts.append(k.cyl(0.35 * size, 0.08 * size, 0.5 * size, Vector3(0, y - 0.1, 0), "gold", Vector3.ZERO, true))
+	for i in 8:
+		var a := i * TAU / 8.0
+		parts.append(k.ball(0.06 * size, Vector3(cos(a) * 0.45 * size, y + 0.05, sin(a) * 0.45 * size), "crystal"))
+		parts.append(k.cyl(0.008, 0.008, 0.45 * size, Vector3(cos(a) * 0.22 * size, y - 0.02, sin(a) * 0.22 * size), "gold",
+			Vector3(0, rad_to_deg(-a), 90), false))
+	for mi in parts:
+		if mi:
+			k.dynamic_gi(mi)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	k.lamp(Vector3(0, y - 0.3, 0), energy, 7.0)
+	k.unplace()
+
+
+## A statue on a pedestal (an abstract figure).
+static func statue(k: DetailKit, p: Vector3, key := "limestone") -> void:
+	k.place(p, k.rng.randf() * 360.0)
+	k.rbox(Vector3(0.8, 1.2, 0.8), Vector3(0, 0.6, 0), key, 0.03)
+	k.ball(0.32, Vector3(0, 1.75, 0), key, Vector3(0.8, 1.7, 0.6), Vector3.ZERO, true)
+	k.ball(0.13, Vector3(0, 2.45, 0), key)
+	k.unplace()
+
+
+## A clipped box cone or ball (topiary) in a planter.
+static func topiary(k: DetailKit, p: Vector3, h := 1.6, ball_shape := false) -> void:
+	k.place(p)
+	k.rbox(Vector3(0.7, 0.6, 0.7), Vector3(0, 0.3, 0), "limestone", 0.04)
+	if ball_shape:
+		k.cyl(0.04, 0.04, h * 0.5, Vector3(0, 0.6 + h * 0.25, 0), "bark", Vector3.ZERO, false)
+		k.ball(h * 0.3, Vector3(0, 0.6 + h * 0.65, 0), "hedge", Vector3.ONE, Vector3.ZERO, true)
+	else:
+		k.cyl(0.02, h * 0.32, h, Vector3(0, 0.6 + h / 2, 0), "hedge")
+	k.unplace()
+
+
+## A grand piano.
+static func piano(k: DetailKit, p: Vector3, yaw: float) -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(1.5, 0.3, 2.0), Vector3(0, 0.85, 0), "black", 0.3)
+	for q in [Vector3(-0.5, 0, -0.7), Vector3(0.6, 0, -0.4), Vector3(-0.2, 0, 0.9)]:
+		k.cyl(0.05, 0.04, 0.7, q + Vector3(0, 0.35, 0), "black")
+	k.box(Vector3(1.4, 0.04, 0.18), Vector3(0, 0.8, -1.05), "paint_white", Vector3.ZERO, false)
+	k.rbox(Vector3(0.8, 0.45, 0.35), Vector3(0, 0.22, -1.45), "black", 0.02)
+	# The lid, propped open.
+	k.rbox(Vector3(1.45, 0.03, 1.9), Vector3(-0.12, 1.36, 0.05), "black", 0.01, Vector3(0, 0, 30), false)
+	k.cyl(0.012, 0.012, 0.75, Vector3(0.35, 1.3, 0.2), "black", Vector3(0, 0, 15), false)
 	k.unplace()

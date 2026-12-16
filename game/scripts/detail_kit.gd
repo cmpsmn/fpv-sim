@@ -106,8 +106,19 @@ const PALETTE := {
 	"paint_white": [Color(0.92, 0.92, 0.9), "", 1.0, 0.3, 0.0],
 	"lamp_glow": [Color(1.0, 0.9, 0.7), "", 1.0, 0.5, 3.0],
 	"canvas": [Color(0.92, 0.9, 0.85), "fabric", 0.08, 1.0, 0.0],
+	# Old-money interiors and facades.
+	"shutter": [Color(0.18, 0.3, 0.22), "grain", 0.6, 0.6, 0.0],
+	"wall_green": [Color(0.7, 0.76, 0.66), "plaster", 2.5, 0.9, 0.0],
+	"wall_blue": [Color(0.68, 0.74, 0.8), "plaster", 2.5, 0.9, 0.0],
+	"wall_red": [Color(0.55, 0.22, 0.2), "plaster", 2.5, 0.9, 0.0],
+	"wall_cream": [Color(0.93, 0.89, 0.8), "plaster", 2.5, 0.9, 0.0],
+	"panel": [Color(0.42, 0.28, 0.18), "grain", 0.6, 0.45, 0.0],
+	"limestone": [Color(0.86, 0.83, 0.76), "plaster", 1.5, 0.85, 0.0],
+	"slate": [Color(0.3, 0.32, 0.36), "tiles", 0.4, 0.6, 0.0],
+	"checker": [Color(0.95, 0.94, 0.92), "checker", 1.2, 0.2, 0.0],
+	"bronze": [Color(0.4, 0.32, 0.22), "", 1.0, 0.4, 0.0],
+	"crystal": [Color(1.0, 0.95, 0.85), "", 1.0, 0.1, 1.5],
 }
-
 
 ## Only shapes inside this box go into the lightmap (outdoor maps bake just the house).
 var bake_area := AABB(Vector3(-1e5, -1e5, -1e5), Vector3(2e5, 2e5, 2e5))
@@ -204,6 +215,17 @@ func cyl(rt: float, rb: float, h: float, pos: Vector3, key: String, rot := Vecto
 	c.cap_top = caps
 	c.cap_bottom = caps
 	return _inst(c, xf, mat(key, null, not caps))
+
+
+## A triangular prism (gables, pediments): `size` x wide, y high (apex on top), z deep.
+func prism(size: Vector3, pos: Vector3, key: String, rot := Vector3.ZERO, solid := false) -> MeshInstance3D:
+	var xf := frame * xform(pos, rot)
+	_collide(size, xf, key, solid)
+	if not parent:
+		return null
+	var pm := PrismMesh.new()
+	pm.size = size
+	return _inst(pm, xf, mat(key))
 
 
 ## A sphere stretched by `scl` (leaves, cushions, fruit).
@@ -386,7 +408,7 @@ func mat(key: String, col = null, two_sided := false) -> Material:
 		s.emission_enabled = true
 		s.emission = s.albedo_color
 		s.emission_energy_multiplier = p[4]
-	if key in ["steel", "gold"]:
+	if key in ["steel", "gold", "bronze"]:
 		s.metallic = 1.0
 	if key == "mirror":
 		s.metallic = 0.5

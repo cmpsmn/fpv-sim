@@ -25,6 +25,7 @@ static func make_all(dir: String) -> void:
 	_marble(dir, _noise(512, 0.004, 31, 5))
 	_tiles(dir, "tiles", 4, 0.02, fine, 0.04)
 	_cobble(dir, _noise(256, 0.03, 41, 3))
+	_checker(dir, _noise(512, 0.004, 31, 5))
 
 
 static func _noise(size: int, freq: float, seed_: int, octaves: int) -> Image:
@@ -183,3 +184,19 @@ static func _cobble(dir: String, n: Image) -> void:
 			h.set_pixel(x, y, Color(stone, stone, stone))
 	_save(alb, dir + "cobble.res")
 	_save(_normal(h, 5.0), dir + "cobble_n.res", true)
+
+
+## Black and white marble squares, set diagonally... no: set square, 2 x 2 per tile.
+static func _checker(dir: String, n: Image) -> void:
+	var size := 512
+	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
+	for y in size:
+		for x in size:
+			var v := n.get_pixel(x, y).r
+			var vein := pow(1.0 - absf(sin(v * 18.0)), 12.0)
+			var dark := ((x / 256) + (y / 256)) % 2 == 1
+			var a := (0.16 + 0.1 * vein) if dark else (1.0 - 0.3 * vein)
+			if x % 256 < 2 or y % 256 < 2:
+				a = 0.5
+			alb.set_pixel(x, y, Color(a, a, a))
+	_save(alb, dir + "checker.res")
