@@ -7,9 +7,10 @@ extends RefCounted
 ##
 ## Godot axes: x right, y up, -z forward. The drone spawns at the origin, facing -z.
 
-const MAPS := ["hall", "living_room", "warehouse", "park", "race_track"]
-const TITLES := {"hall": "Sports hall", "living_room": "Living room", "warehouse": "Warehouse",
-	"park": "Park", "race_track": "Race track"}
+const MAPS := ["hall", "apartment", "warehouse", "park", "race_track", "villa", "penthouse"]
+const TITLES := {"hall": "Sports hall", "apartment": "Apartment", "living_room": "Living room",
+	"warehouse": "Warehouse", "park": "Park", "race_track": "Race track", "villa": "Villa",
+	"penthouse": "Penthouse"}
 const WALL := 1.0  # collision thickness of floor, walls and ceiling, outside the room
 
 
@@ -21,9 +22,17 @@ static func get_map(map_name: String) -> Dictionary:
 	match map_name:
 		"living_room":
 			return _living_room()
+		"apartment":
+			return _detailed("apartment")
+		"villa":
+			return _detailed("villa")
+		"penthouse":
+			return _detailed("penthouse")
 		"warehouse":
 			return _warehouse()
 		"park":
+			return _detailed("park")
+		"park_classic":
 			return _park()
 		"race_track":
 			return _race_track()
@@ -74,6 +83,33 @@ static func _living_room() -> Dictionary:
 		"room": LivingRoom.ROOM, "boxes": k.boxes, "pad": false, "detail": "living_room",
 		"floor": "parquet", "wall": "plaster", "ceiling": "white", "lights": [], "ambient": 0.3,
 	}
+
+
+## A detailed map: its layout script draws it and lists its collision boxes.
+## room: the simulator's shell (walls, ceiling; outdoors only the boundary), centred on
+## `center`; the start is at the origin.
+static func _detailed(name: String) -> Dictionary:
+	var k := DetailKit.new()
+	detail_script(name).build(k)
+	var c := detail_script(name).get_script_constant_map()
+	return {
+		"room": c.ROOM, "center": c.get("CENTER", Vector3.ZERO), "boxes": k.boxes,
+		"pad": false, "detail": name, "outdoor": c.get("OUTDOOR", false),
+		"floor": "grass", "wall": "fence", "ceiling": "fence", "lights": [], "ambient": 0.5,
+	}
+
+
+static func detail_script(name: String) -> GDScript:
+	match name:
+		"apartment":
+			return Apartment
+		"park":
+			return ParkMap
+		"villa":
+			return Villa
+		"penthouse":
+			return Penthouse
+	return LivingRoom
 
 
 static func _warehouse() -> Dictionary:
@@ -321,8 +357,9 @@ static func collision_boxes(map: Dictionary) -> Array:
 		[Vector3(t, room.y, room.z), Vector3(-hx - t / 2, room.y / 2, 0)],
 		[Vector3(t, room.y, room.z), Vector3(hx + t / 2, room.y / 2, 0)],
 	]
+	var center: Vector3 = map.get("center", Vector3.ZERO)
 	for s in shell:
-		centers.push_back(s[1])
+		centers.push_back(s[1] + center)
 		halves.push_back(s[0] / 2.0)
 		rotations.push_back(Quaternion.IDENTITY)
 	for box in map.boxes:
@@ -362,6 +399,9 @@ static func aero_planes(map: Dictionary) -> Array:
 		Vector3(0, room.y, 0), Vector3(0, 0, -hz), Vector3(0, 0, hz), Vector3(-hx, 0, 0), Vector3(hx, 0, 0)])
 	var normals := PackedVector3Array([
 		Vector3.DOWN, Vector3.BACK, Vector3.FORWARD, Vector3.RIGHT, Vector3.LEFT])
+	var center: Vector3 = map.get("center", Vector3.ZERO)
+	for i in points.size():
+		points[i] += center
 	return [points, normals]
 
 
@@ -505,9 +545,7 @@ static func build_detail(parent: Node3D, map: Dictionary) -> String:
 		root.free()
 		push_warning("%s is stale (the layout changed): drawing it live. Run scripts/bake_maps.sh." % path)
 	var k := DetailKit.new(parent, DetailKit.Mode.LIVE)
-	match map.detail:
-		"living_room":
-			LivingRoom.build(k)
+	detail_script(map.detail).build(k)
 	return "live"
 
 

@@ -15,6 +15,9 @@ enum Mode { COLLECT, LIVE, BAKE }
 
 var mode := Mode.COLLECT
 var parent: Node3D
+## Local frame: every shape and light below is placed relative to it (furniture pieces
+## set it to their own position and heading).
+var frame := Transform3D.IDENTITY
 ## Collision boxes in World's map format: [size, Transform3D, material key, solid].
 var boxes: Array = []
 var rng := RandomNumberGenerator.new()
@@ -58,7 +61,100 @@ const PALETTE := {
 	"art3": [Color(0.85, 0.75, 0.55), "", 1.0, 0.9, 0.0],
 	"fruit": [Color(0.85, 0.45, 0.12), "", 1.0, 0.5, 0.0],
 	"fruit2": [Color(0.6, 0.1, 0.1), "", 1.0, 0.4, 0.0],
+	# Kitchen, bath, bedroom, office.
+	"lacquer": [Color(0.93, 0.93, 0.91), "", 1.0, 0.25, 0.0],
+	"lacquer_dark": [Color(0.16, 0.2, 0.22), "", 1.0, 0.3, 0.0],
+	"steel": [Color(0.75, 0.75, 0.76), "", 1.0, 0.25, 0.0],
+	"marble": [Color(0.95, 0.94, 0.92), "marble", 1.2, 0.15, 0.0],
+	"marble_dark": [Color(0.22, 0.22, 0.23), "marble", 1.2, 0.15, 0.0],
+	"tile": [Color(0.95, 0.95, 0.94), "tiles", 0.6, 0.2, 0.0],
+	"tile_floor": [Color(0.62, 0.62, 0.6), "tiles", 1.2, 0.35, 0.0],
+	"bedding": [Color(0.95, 0.94, 0.92), "fabric", 0.08, 1.0, 0.0],
+	"blanket": [Color(0.55, 0.6, 0.52), "fabric", 0.08, 1.0, 0.0],
+	"leather": [Color(0.55, 0.3, 0.16), "", 1.0, 0.45, 0.0],
+	"velvet": [Color(0.18, 0.32, 0.28), "fabric", 0.08, 1.0, 0.0],
+	"gold": [Color(0.85, 0.68, 0.35), "", 1.0, 0.3, 0.0],
+	"glass": [Color(0.75, 0.85, 0.9), "", 1.0, 0.05, 0.0],
+	"mirror": [Color(0.9, 0.92, 0.94), "", 1.0, 0.02, 0.0],
+	"water_clear": [Color(0.2, 0.55, 0.7), "", 1.0, 0.05, 0.0],
+	# Outdoors.
+	"grass": [Color(0.42, 0.6, 0.3), "grass", 3.0, 1.0, 0.0],
+	"gravel": [Color(0.78, 0.72, 0.62), "wool", 1.0, 1.0, 0.0],
+	"stone": [Color(0.72, 0.7, 0.66), "plaster", 1.5, 0.9, 0.0],
+	"paving": [Color(0.75, 0.73, 0.7), "tiles", 1.6, 0.85, 0.0],
+	"deck": [Color(0.85, 0.75, 0.68), "planks", 1.6, 0.7, 0.0],
+	"pool_tile": [Color(0.45, 0.75, 0.85), "tiles", 0.5, 0.3, 0.0],
+	"water": [Color(0.12, 0.3, 0.36), "", 1.0, 0.05, 0.0],
+	"bark": [Color(0.3, 0.22, 0.16), "grain", 0.5, 1.0, 0.0],
+	"foliage": [Color(0.2, 0.38, 0.16), "leafy", 1.2, 0.9, 0.0],
+	"foliage_light": [Color(0.3, 0.48, 0.2), "leafy", 1.2, 0.9, 0.0],
+	"hedge": [Color(0.16, 0.32, 0.13), "leafy", 0.8, 1.0, 0.0],
+	"asphalt": [Color(0.28, 0.28, 0.29), "asphalt", 3.0, 0.9, 0.0],
+	"cobble": [Color(0.55, 0.53, 0.5), "cobble", 1.0, 0.85, 0.0],
+	"concrete": [Color(0.66, 0.65, 0.62), "plaster", 2.0, 0.9, 0.0],
+	"facade_cream": [Color(0.93, 0.87, 0.74), "plaster", 3.0, 0.9, 0.0],
+	"facade_ochre": [Color(0.93, 0.76, 0.42), "plaster", 3.0, 0.9, 0.0],
+	"facade_grey": [Color(0.78, 0.77, 0.74), "plaster", 3.0, 0.9, 0.0],
+	"facade_rose": [Color(0.9, 0.74, 0.68), "plaster", 3.0, 0.9, 0.0],
+	"facade_trim": [Color(0.96, 0.94, 0.88), "plaster", 3.0, 0.8, 0.0],
+	"roof_tile": [Color(0.55, 0.28, 0.2), "tiles", 0.5, 0.8, 0.0],
+	"roof_copper": [Color(0.4, 0.62, 0.55), "plaster", 2.0, 0.6, 0.0],
+	"roof_grey": [Color(0.32, 0.33, 0.35), "plaster", 2.0, 0.7, 0.0],
+	"window_dark": [Color(0.12, 0.15, 0.18), "", 1.0, 0.1, 0.0],
+	"paint_red": [Color(0.7, 0.12, 0.1), "", 1.0, 0.3, 0.0],
+	"paint_blue": [Color(0.15, 0.3, 0.6), "", 1.0, 0.3, 0.0],
+	"paint_white": [Color(0.92, 0.92, 0.9), "", 1.0, 0.3, 0.0],
+	"lamp_glow": [Color(1.0, 0.9, 0.7), "", 1.0, 0.5, 3.0],
+	"canvas": [Color(0.92, 0.9, 0.85), "fabric", 0.08, 1.0, 0.0],
 }
+
+
+## Only shapes inside this box go into the lightmap (outdoor maps bake just the house).
+var bake_area := AABB(Vector3(-1e5, -1e5, -1e5), Vector3(2e5, 2e5, 2e5))
+
+
+## Places the following shapes at `pos`, turned `yaw` degrees about the vertical.
+func place(pos: Vector3, yaw := 0.0) -> void:
+	frame = Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)), pos)
+
+
+func unplace() -> void:
+	frame = Transform3D.IDENTITY
+
+
+## A straight wall from `a` to `b` (floor plan points, x and z), `h` high, standing on
+## `y0`. Openings: [from, to, bottom, top] in metres along the wall from `a`; a window
+## (bottom > 0) gets a glass pane and a frame. `solid` makes it a collision box.
+func wall(a: Vector2, b: Vector2, h: float, key: String, openings: Array = [], solid := true,
+		thick := 0.12, y0 := 0.0, glass_solid := true) -> void:
+	var d := b - a
+	var length := d.length()
+	var yaw := rad_to_deg(atan2(-d.y, d.x))
+	var saved := frame
+	frame = saved * Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)), Vector3(a.x, y0, a.y))
+	var cuts := openings.duplicate()
+	cuts.sort_custom(func(p, q): return p[0] < q[0])
+	var x := 0.0
+	for o in cuts:
+		if o[0] > x:
+			box(Vector3(o[0] - x, h, thick), Vector3((x + o[0]) / 2, h / 2, 0), key, Vector3.ZERO, solid)
+		var w: float = o[1] - o[0]
+		var cx: float = (o[0] + o[1]) / 2
+		if o[2] > 0.0:
+			box(Vector3(w, o[2], thick), Vector3(cx, o[2] / 2, 0), key, Vector3.ZERO, solid)
+			box(Vector3(w, 0.02, thick + 0.06), Vector3(cx, o[2] + 0.01, 0), "trim", Vector3.ZERO, false)
+			box(Vector3(w, o[3] - o[2], 0.02), Vector3(cx, (o[2] + o[3]) / 2, 0), "glass", Vector3.ZERO, glass_solid and solid)
+			for fx in [o[0] + 0.025, o[1] - 0.025]:
+				box(Vector3(0.05, o[3] - o[2], 0.06), Vector3(fx, (o[2] + o[3]) / 2, 0), "trim", Vector3.ZERO, false)
+			if w > 1.2:
+				box(Vector3(0.05, o[3] - o[2], 0.05), Vector3(cx, (o[2] + o[3]) / 2, 0), "trim", Vector3.ZERO, false)
+			box(Vector3(w, 0.05, 0.06), Vector3(cx, o[3] - 0.025, 0), "trim", Vector3.ZERO, false)
+		if o[3] < h:
+			box(Vector3(w, h - o[3], thick), Vector3(cx, (h + o[3]) / 2, 0), key, Vector3.ZERO, solid)
+		x = o[1]
+	if x < length:
+		box(Vector3(length - x, h, thick), Vector3((x + length) / 2, h / 2, 0), key, Vector3.ZERO, solid)
+	frame = saved
 
 
 func _init(p_parent: Node3D = null, p_mode := Mode.COLLECT, seed_ := 7) -> void:
@@ -72,7 +168,7 @@ func _init(p_parent: Node3D = null, p_mode := Mode.COLLECT, seed_ := 7) -> void:
 ## A box with rounded edges (radius r). `solid` adds its bounding box to the collisions.
 func rbox(size: Vector3, pos: Vector3, key: String, r := 0.02, rot := Vector3.ZERO, solid := true,
 		col = null) -> MeshInstance3D:
-	var xf := xform(pos, rot)
+	var xf := frame * xform(pos, rot)
 	_collide(size, xf, key, solid)
 	if not parent:
 		return null
@@ -81,7 +177,7 @@ func rbox(size: Vector3, pos: Vector3, key: String, r := 0.02, rot := Vector3.ZE
 
 ## A plain box (walls, floor slabs).
 func box(size: Vector3, pos: Vector3, key: String, rot := Vector3.ZERO, solid := true) -> MeshInstance3D:
-	var xf := xform(pos, rot)
+	var xf := frame * xform(pos, rot)
 	_collide(size, xf, key, solid)
 	if not parent:
 		return null
@@ -94,7 +190,7 @@ func box(size: Vector3, pos: Vector3, key: String, rot := Vector3.ZERO, solid :=
 ## lamp shades, drawn from both sides.
 func cyl(rt: float, rb: float, h: float, pos: Vector3, key: String, rot := Vector3.ZERO,
 		solid := true, caps := true) -> MeshInstance3D:
-	var xf := xform(pos, rot)
+	var xf := frame * xform(pos, rot)
 	var r := maxf(rt, rb)
 	_collide(Vector3(2 * r, h, 2 * r), xf, key, solid)
 	if not parent:
@@ -113,9 +209,9 @@ func cyl(rt: float, rb: float, h: float, pos: Vector3, key: String, rot := Vecto
 ## A sphere stretched by `scl` (leaves, cushions, fruit).
 func ball(rad: float, pos: Vector3, key: String, scl := Vector3.ONE, rot := Vector3.ZERO,
 		solid := false) -> MeshInstance3D:
-	var xf := xform(pos, rot)
+	var xf := frame * xform(pos, rot)
+	_collide(Vector3.ONE * 2.0 * rad * Vector3(scl), xf, key, solid)
 	xf.basis = xf.basis.scaled_local(scl)
-	_collide(Vector3.ONE * 2.0 * rad * Vector3(scl), xform(pos, rot), key, solid)
 	if not parent:
 		return null
 	var s := SphereMesh.new()
@@ -128,12 +224,14 @@ func ball(rad: float, pos: Vector3, key: String, scl := Vector3.ONE, rot := Vect
 
 ## Mesh with an explicit transform (chairs built in their own frame).
 func shape_at(size: Vector3, xf: Transform3D, key: String, r := 0.02, solid := true) -> void:
+	xf = frame * xf
 	_collide(size, xf, key, solid)
 	if parent:
 		_inst(rbox_mesh(size, r), xf, mat(key))
 
 
 func cyl_at(rt: float, rb: float, h: float, xf: Transform3D, key: String, solid := true) -> void:
+	xf = frame * xf
 	var r := maxf(rt, rb)
 	_collide(Vector3(2 * r, h, 2 * r), xf, key, solid)
 	if not parent:
@@ -149,7 +247,7 @@ func cyl_at(rt: float, rb: float, h: float, xf: Transform3D, key: String, solid 
 
 ## Only a collision box, nothing drawn (a whole shelf of books, say).
 func solid_only(size: Vector3, pos: Vector3, rot := Vector3.ZERO) -> void:
-	_collide(size, xform(pos, rot), "block", true)
+	_collide(size, frame * xform(pos, rot), "block", true)
 
 
 static func xform(pos: Vector3, rot_deg: Vector3) -> Transform3D:
@@ -170,6 +268,11 @@ func _inst(mesh: Mesh, xf: Transform3D, m: Material) -> MeshInstance3D:
 	mi.transform = xf
 	if mode == Mode.BAKE and mesh is PrimitiveMesh:
 		(mesh as PrimitiveMesh).add_uv2 = true
+	if m is BaseMaterial3D and (m as BaseMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	elif not bake_area.has_point(xf.origin):
+		mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED  # outside the baked part: lit live
 	parent.add_child(mi)
 	return mi
 
@@ -283,6 +386,16 @@ func mat(key: String, col = null, two_sided := false) -> Material:
 		s.emission_enabled = true
 		s.emission = s.albedo_color
 		s.emission_energy_multiplier = p[4]
+	if key in ["steel", "gold"]:
+		s.metallic = 1.0
+	if key == "mirror":
+		s.metallic = 0.5
+	if key in ["glass", "water_clear"]:
+		s.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		s.albedo_color.a = 0.18 if key == "glass" else 0.6
+		s.metallic_specular = 1.0
+	if key == "water":
+		s.metallic = 0.3
 	if two_sided:
 		s.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mats[ck] = s
@@ -304,7 +417,7 @@ func lamp(pos: Vector3, energy: float, range_m: float, color := Color(1.0, 0.78,
 	if not parent:
 		return
 	var o := OmniLight3D.new()
-	o.position = pos
+	o.position = frame * pos
 	o.light_color = color
 	o.light_energy = energy
 	o.omni_range = range_m
@@ -334,6 +447,51 @@ func _light_mode(l: Light3D) -> void:
 	else:
 		l.light_bake_mode = Light3D.BAKE_DYNAMIC
 		l.shadow_enabled = true
+
+
+## Outdoor sky, sun-lit, a little haze.
+func outdoor_environment(sun_energy := 1.6, shadow_m := 60.0) -> void:
+	if not parent:
+		return
+	var d := DirectionalLight3D.new()
+	parent.add_child(d)
+	d.rotation_degrees = Vector3(-48, -35, 0)
+	d.light_color = Color(1.0, 0.95, 0.86)
+	d.light_energy = sun_energy
+	d.light_angular_distance = 0.5
+	d.shadow_enabled = true
+	d.directional_shadow_max_distance = shadow_m
+	d.light_bake_mode = Light3D.BAKE_DYNAMIC
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.3, 0.5, 0.82)
+	sky_mat.sky_horizon_color = Color(0.72, 0.8, 0.88)
+	sky_mat.ground_horizon_color = Color(0.6, 0.62, 0.6)
+	sky_mat.ground_bottom_color = Color(0.3, 0.3, 0.28)
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.55
+	env.ambient_light_sky_contribution = 0.6
+	env.ambient_light_color = Color(0.75, 0.7, 0.62)
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.25
+	env.ssao_enabled = true
+	env.ssao_radius = 1.0
+	env.ssao_intensity = 1.0
+	env.glow_enabled = true
+	env.glow_intensity = 0.3
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.72, 0.8, 0.88)
+	env.fog_density = 0.0015
+	env.fog_aerial_perspective = 0.6
+	var we := WorldEnvironment.new()
+	we.name = "Environment"
+	we.environment = env
+	parent.add_child(we)
 
 
 ## Indoor environment: filmic tone mapping, contact shadows (SSAO), a little glow.

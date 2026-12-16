@@ -19,6 +19,12 @@ static func make_all(dir: String) -> void:
 	_gray(dir, "plaster", blotch, fine, 0.04, 0.02, 2.0)
 	_fabric(dir, fine)
 	_gray(dir, "wool", fine, fine, 0.0, 0.25, 2.0)
+	_gray(dir, "grass", blotch, fine, 0.25, 0.3, 3.0)
+	_gray(dir, "leafy", _noise(256, 0.05, 21, 3), _noise(256, 0.2, 22, 2), 0.35, 0.35, 5.0)
+	_gray(dir, "asphalt", blotch, _noise(512, 0.3, 23, 2), 0.1, 0.25, 2.0)
+	_marble(dir, _noise(512, 0.004, 31, 5))
+	_tiles(dir, "tiles", 4, 0.02, fine, 0.04)
+	_cobble(dir, _noise(256, 0.03, 41, 3))
 
 
 static func _noise(size: int, freq: float, seed_: int, octaves: int) -> Image:
@@ -123,3 +129,57 @@ static func _fabric(dir: String, f: Image) -> void:
 			h.set_pixel(x, y, Color(hv, hv, hv))
 	_save(alb, dir + "fabric.res")
 	_save(_normal(h, 3.0), dir + "fabric_n.res", true)
+
+
+## Marble: soft veins from warped noise.
+static func _marble(dir: String, n: Image) -> void:
+	var size := n.get_width()
+	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
+	for y in size:
+		for x in size:
+			var v := n.get_pixel(x, y).r
+			var vein := pow(1.0 - absf(sin(v * 18.0)), 12.0)
+			var a := 1.0 - 0.35 * vein - 0.05 * v
+			alb.set_pixel(x, y, Color(a, a, a))
+	_save(alb, dir + "marble.res")
+
+
+## Square tiles, `cells` per texture, with grout lines `grout` (fraction of a cell).
+static func _tiles(dir: String, key: String, cells: int, grout: float, f: Image, amp: float) -> void:
+	var size := 512
+	var cell := size / cells
+	var g := maxi(2, int(cell * grout))
+	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var h := Image.create(size, size, false, Image.FORMAT_RGB8)
+	for y in size:
+		for x in size:
+			var line := (x % cell) < g or (y % cell) < g
+			var tint := 1.0 - amp * f.get_pixel(((x / cell) * 97) % 512, ((y / cell) * 61) % 512).r
+			var a := 0.62 if line else tint
+			alb.set_pixel(x, y, Color(a, a, a))
+			var hv := 0.3 if line else 0.6
+			h.set_pixel(x, y, Color(hv, hv, hv))
+	_save(alb, dir + key + ".res")
+	_save(_normal(h, 4.0), dir + key + "_n.res", true)
+
+
+## Cobblestones: rounded stones in offset rows.
+static func _cobble(dir: String, n: Image) -> void:
+	var size := 256
+	var cs := 32
+	var alb := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var h := Image.create(size, size, false, Image.FORMAT_RGB8)
+	for y in size:
+		var row := y / cs
+		for x in size:
+			var xs := (x + (cs / 2 if row % 2 == 1 else 0)) % size
+			var u := float(xs % cs) / cs - 0.5
+			var v := float(y % cs) / cs - 0.5
+			var d := sqrt(u * u + v * v) * 2.0
+			var stone := clampf(1.0 - pow(d, 4.0), 0.0, 1.0)
+			var nv := n.get_pixel(x, y).r
+			var a := 0.45 + 0.45 * stone * (0.8 + 0.4 * nv)
+			alb.set_pixel(x, y, Color(a, a, a))
+			h.set_pixel(x, y, Color(stone, stone, stone))
+	_save(alb, dir + "cobble.res")
+	_save(_normal(h, 5.0), dir + "cobble_n.res", true)

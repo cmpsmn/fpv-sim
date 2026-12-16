@@ -1,0 +1,401 @@
+class_name Furniture
+extends RefCounted
+## Furniture and garden pieces for detailed maps, built through a DetailKit. Each takes a
+## floor position and a heading (degrees; 0 = the piece faces +z, its back towards -z) and
+## records its own collision boxes. Small things (books, fruit, leaves) are drawn but have
+## no collision box of their own: the piece they sit on or in has one.
+
+const BOOKS := [Color(0.85, 0.3, 0.3), Color(0.3, 0.5, 0.8), Color(0.95, 0.8, 0.35), Color(0.4, 0.7, 0.5),
+	Color(0.9, 0.9, 0.85), Color(0.25, 0.25, 0.3), Color(0.7, 0.45, 0.7), Color(0.95, 0.55, 0.3)]
+
+
+# ---------------------------------------------------------------- living
+
+static func sofa(k: DetailKit, p: Vector3, yaw: float, w := 2.2, key := "sofa", pillow := "pillow") -> void:
+	k.place(p, yaw)
+	var n := maxi(2, int(round(w / 0.72)))
+	var cw := (w - 0.4) / n
+	k.rbox(Vector3(w, 0.24, 0.9), Vector3(0, 0.2, 0), key, 0.05)
+	k.rbox(Vector3(w, 0.5, 0.2), Vector3(0, 0.55, -0.35), key, 0.07)
+	for x in [-(w / 2 - 0.1), w / 2 - 0.1]:
+		k.rbox(Vector3(0.2, 0.62, 0.92), Vector3(x, 0.38, 0), key, 0.08)
+	for i in n:
+		var x := -w / 2 + 0.2 + cw * (i + 0.5)
+		k.rbox(Vector3(cw - 0.01, 0.16, 0.7), Vector3(x, 0.39, 0.07), key, 0.06, Vector3.ZERO, false)
+		k.rbox(Vector3(cw - 0.02, 0.44, 0.18), Vector3(x, 0.68, -0.2), key, 0.08, Vector3(12, 0, 0), false)
+	k.rbox(Vector3(0.42, 0.4, 0.13), Vector3(-w / 2 + 0.45, 0.64, -0.05), pillow, 0.06, Vector3(15, -12, 8), false)
+	k.rbox(Vector3(0.38, 0.38, 0.12), Vector3(w / 2 - 0.45, 0.63, -0.06), "pillow2", 0.06, Vector3(15, 10, -6), false)
+	for x in [-(w / 2 - 0.1), w / 2 - 0.1]:
+		for z in [-0.38, 0.38]:
+			k.cyl(0.018, 0.012, 0.08, Vector3(x, 0.04, z), "walnut", Vector3.ZERO, false)
+	k.unplace()
+
+
+static func armchair(k: DetailKit, p: Vector3, yaw: float, key := "velvet") -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(0.8, 0.22, 0.8), Vector3(0, 0.26, 0), key, 0.05)
+	k.rbox(Vector3(0.8, 0.5, 0.16), Vector3(0, 0.6, -0.32), key, 0.07, Vector3(-8, 0, 0))
+	for x in [-0.33, 0.33]:
+		k.rbox(Vector3(0.14, 0.32, 0.75), Vector3(x, 0.5, 0), key, 0.06, Vector3.ZERO, false)
+	k.rbox(Vector3(0.52, 0.12, 0.6), Vector3(0, 0.42, 0.05), key, 0.05, Vector3.ZERO, false)
+	for x in [-0.33, 0.33]:
+		for z in [-0.33, 0.33]:
+			k.cyl(0.02, 0.012, 0.15, Vector3(x, 0.075, z), "walnut", Vector3.ZERO, false)
+	k.unplace()
+
+
+static func coffee_table(k: DetailKit, p: Vector3, yaw: float, w := 1.1, d := 0.55) -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(w, 0.04, d), Vector3(0, 0.42, 0), "oak", 0.018)
+	k.rbox(Vector3(w - 0.1, 0.025, d - 0.1), Vector3(0, 0.12, 0), "oak", 0.01, Vector3.ZERO, false)
+	for x in [-w / 2 + 0.05, w / 2 - 0.05]:
+		for z in [-d / 2 + 0.05, d / 2 - 0.05]:
+			k.cyl(0.02, 0.013, 0.4, Vector3(x, 0.2, z), "oak", Vector3.ZERO, false)
+	k.dynamic_gi(k.rbox(Vector3(0.26, 0.03, 0.2), Vector3(-w * 0.27, 0.455, 0.05), "art2", 0.004, Vector3(0, 8, 0), false))
+	k.dynamic_gi(k.cyl(0.13, 0.07, 0.07, Vector3(w * 0.3, 0.475, 0.0), "ceramic", Vector3.ZERO, false))
+	k.dynamic_gi(k.ball(0.04, Vector3(w * 0.28, 0.52, 0.0), "fruit"))
+	k.unplace()
+
+
+static func rug(k: DetailKit, p: Vector3, yaw: float, size: Vector2, key := "rug", border := "rug_border") -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(size.x, 0.01, size.y), Vector3(0, 0.005, 0), border, 0.004, Vector3.ZERO, false)
+	k.rbox(Vector3(size.x - 0.2, 0.012, size.y - 0.2), Vector3(0, 0.007, 0), key, 0.004, Vector3.ZERO, false)
+	k.unplace()
+
+
+static func tv_unit(k: DetailKit, p: Vector3, yaw: float, w := 1.8, tv := 1.45) -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(w, 0.42, 0.4), Vector3(0, 0.3, 0), "walnut", 0.02)
+	k.rbox(Vector3(tv, tv * 0.58, 0.035), Vector3(0, 0.6 + tv * 0.33, -0.16), "black", 0.008)
+	k.rbox(Vector3(tv - 0.04, tv * 0.58 - 0.04, 0.01), Vector3(0, 0.6 + tv * 0.33, -0.14), "screen", 0.002, Vector3.ZERO, false)
+	k.rbox(Vector3(0.9, 0.06, 0.08), Vector3(0, 0.55, 0), "black", 0.025, Vector3.ZERO, false)
+	k.unplace()
+
+
+## A wall picture: frame and canvas, its back against the wall.
+static func picture(k: DetailKit, p: Vector3, yaw: float, w: float, h: float, art := "art1") -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(w, h, 0.03), Vector3(0, 0, 0.015), "black", 0.005, Vector3.ZERO, false)
+	k.rbox(Vector3(w - 0.08, h - 0.08, 0.02), Vector3(0, 0, 0.03), art, 0.003, Vector3.ZERO, false)
+	k.unplace()
+
+
+static func bookshelf(k: DetailKit, p: Vector3, yaw: float, w := 1.0, h := 1.9) -> void:
+	k.place(p, yaw)
+	k.solid_only(Vector3(w + 0.03, h + 0.02, 0.34), Vector3(0, h / 2, 0))
+	for x in [-w / 2, w / 2]:
+		k.rbox(Vector3(0.03, h, 0.32), Vector3(x, h / 2, 0), "walnut", 0.008, Vector3.ZERO, false)
+	k.rbox(Vector3(w, h, 0.02), Vector3(0, h / 2, -0.15), "walnut", 0.004, Vector3.ZERO, false)
+	var shelves := int(h / 0.36)
+	for n in shelves + 1:
+		var y := 0.05 + n * (h - 0.08) / shelves
+		k.rbox(Vector3(w, 0.03, 0.32), Vector3(0, y, 0), "walnut", 0.008, Vector3.ZERO, false)
+		if n == shelves:
+			continue
+		var x := -w / 2 + 0.03
+		while x < w / 2 - 0.06:
+			var bw := k.rng.randf_range(0.025, 0.05)
+			var bh := k.rng.randf_range(0.22, 0.31)
+			if k.rng.randf() < 0.12:
+				x += 0.08
+				continue
+			var col: Color = BOOKS[k.rng.randi() % BOOKS.size()]
+			k.dynamic_gi(k.rbox(Vector3(bw, bh, 0.22), Vector3(x + bw / 2, y + 0.015 + bh / 2, 0.02), "art1", 0.004,
+				Vector3.ZERO, false, col.darkened(0.25)))
+			x += bw + 0.003
+	k.unplace()
+
+
+static func plant(k: DetailKit, p: Vector3, size := 1.0) -> void:
+	k.place(p, k.rng.randf() * 360.0)
+	k.cyl(0.2 * size, 0.15 * size, 0.4 * size, Vector3(0, 0.2 * size, 0), "pot")
+	k.solid_only(Vector3(0.7, 1.1, 0.7) * size, Vector3(0, 0.95 * size, 0))
+	for i in int(22 * size):
+		var a := k.rng.randf() * TAU
+		var hgt := k.rng.randf_range(0.6, 1.5) * size
+		var rad := k.rng.randf_range(0.05, 0.35) * size
+		k.dynamic_gi(k.ball(0.11 * size, Vector3(cos(a) * rad, hgt, sin(a) * rad), "leaf" if i % 2 == 0 else "leaf2",
+			Vector3(1.0, 0.18, 0.6), Vector3(k.rng.randf_range(-35, 35), rad_to_deg(-a), k.rng.randf_range(-25, 25))))
+	k.unplace()
+
+
+static func floor_lamp(k: DetailKit, p: Vector3) -> void:
+	k.place(p)
+	k.cyl(0.14, 0.15, 0.025, Vector3(0, 0.0125, 0), "black")
+	k.cyl(0.012, 0.012, 1.45, Vector3(0, 0.74, 0), "black")
+	k.cyl(0.17, 0.2, 0.28, Vector3(0, 1.58, 0), "shade", Vector3.ZERO, true, false)
+	k.lamp(Vector3(0, 1.4, 0), 0.6, 3.5)
+	k.unplace()
+
+
+## A pendant lamp hanging from a ceiling at height `ceiling`, its shade at `y`.
+static func pendant(k: DetailKit, p: Vector3, ceiling: float, y := 1.9, key := "shade_metal", energy := 0.8) -> void:
+	k.place(p)
+	k.cyl(0.004, 0.004, ceiling - y - 0.1, Vector3(0, (ceiling + y + 0.1) / 2, 0), "black")
+	k.cyl(0.05, 0.24, 0.22, Vector3(0, y, 0), key, Vector3.ZERO, true, false)
+	k.ball(0.045, Vector3(0, y - 0.07, 0), "bulb")
+	k.lamp(Vector3(0, y - 0.15, 0), energy, 3.5)
+	k.unplace()
+
+
+# ---------------------------------------------------------------- dining
+
+static func _chair(k: DetailKit, cx: Transform3D, seat := "black", wood := "oak") -> void:
+	k.shape_at(Vector3(0.44, 0.045, 0.42), cx * DetailKit.xform(Vector3(0, 0.46, 0), Vector3.ZERO), seat, 0.02)
+	k.shape_at(Vector3(0.42, 0.3, 0.035), cx * DetailKit.xform(Vector3(0, 0.78, -0.2), Vector3(-10, 0, 0)), seat, 0.015)
+	for lx in [-0.18, 0.18]:
+		for lz in [-0.17, 0.17]:
+			k.cyl_at(0.013, 0.01, 0.45, cx * DetailKit.xform(Vector3(lx, 0.225, lz), Vector3(-lz * 25, 0, lx * 25)), wood)
+
+
+## A dining table `len` long (along x) with chairs on both long sides, two per 0.7 m.
+static func dining(k: DetailKit, p: Vector3, yaw: float, len := 1.4, wid := 0.8, seat := "black") -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(len, 0.04, wid), Vector3(0, 0.74, 0), "oak", 0.02)
+	for x in [-len / 2 + 0.1, len / 2 - 0.1]:
+		for z in [-wid / 2 + 0.1, wid / 2 - 0.1]:
+			k.cyl(0.025, 0.017, 0.72, Vector3(x, 0.36, z), "oak", Vector3(z * 12, 0, -x * 6))
+	var per_side := maxi(1, int(len / 0.7))
+	for i in per_side:
+		var x := -len / 2 + len * (i + 0.5) / per_side
+		_chair(k, Transform3D(Basis(), Vector3(x, 0, -wid / 2 - 0.22)), seat)
+		_chair(k, Transform3D(Basis(Vector3.UP, PI), Vector3(x, 0, wid / 2 + 0.22)), seat)
+	k.cyl(0.05, 0.035, 0.22, Vector3(0, 0.87, 0), "ceramic")
+	for i in 5:
+		var a := i * TAU / 5.0
+		k.dynamic_gi(k.ball(0.04, Vector3(cos(a) * 0.07, 1.02 + (i % 2) * 0.05, sin(a) * 0.07), ["fruit2", "art3", "pillow"][i % 3]))
+	k.solid_only(Vector3(0.22, 0.14, 0.22), Vector3(0, 1.04, 0))
+	k.unplace()
+
+
+# ---------------------------------------------------------------- kitchen
+
+## A kitchen run `len` long along x, its back to -z: base cabinets, worktop, a sink and
+## a hob, wall cabinets above (unless `upper` is false).
+static func kitchen_run(k: DetailKit, p: Vector3, yaw: float, len: float, upper := true, front := "lacquer",
+		top := "marble") -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(len, 0.84, 0.6), Vector3(0, 0.46, 0), front, 0.006)
+	k.box(Vector3(len, 0.08, 0.56), Vector3(0, 0.04, -0.02), "black", Vector3.ZERO, false)
+	k.rbox(Vector3(len + 0.02, 0.04, 0.64), Vector3(0, 0.9, 0.02), top, 0.004, Vector3.ZERO, false)
+	var doors := int(len / 0.6)
+	for i in doors:
+		var x := -len / 2 + 0.6 * (i + 0.5)
+		k.box(Vector3(0.004, 0.7, 0.01), Vector3(x + 0.3, 0.45, 0.305), "black", Vector3.ZERO, false)
+		k.box(Vector3(0.12, 0.012, 0.02), Vector3(x, 0.8, 0.31), "steel", Vector3.ZERO, false)
+	# Sink and tap, hob.
+	k.box(Vector3(0.5, 0.01, 0.4), Vector3(-len * 0.2, 0.921, 0.02), "steel", Vector3.ZERO, false)
+	k.cyl(0.012, 0.012, 0.3, Vector3(-len * 0.2, 1.07, -0.22), "steel", Vector3.ZERO, false)
+	k.cyl(0.01, 0.01, 0.18, Vector3(-len * 0.2, 1.2, -0.13), "steel", Vector3(90, 0, 0), false)
+	k.box(Vector3(0.6, 0.008, 0.5), Vector3(len * 0.22, 0.924, 0.02), "black", Vector3.ZERO, false)
+	if upper:
+		k.rbox(Vector3(len, 0.7, 0.35), Vector3(0, 1.85, -0.125), front, 0.006)
+		for i in doors:
+			k.box(Vector3(0.004, 0.66, 0.01), Vector3(-len / 2 + 0.6 * (i + 1), 1.85, 0.05), "black", Vector3.ZERO, false)
+		k.box(Vector3(len, 0.6, 0.01), Vector3(0, 1.21, -0.295), "tile", Vector3.ZERO, false)
+	k.unplace()
+
+
+static func fridge(k: DetailKit, p: Vector3, yaw: float) -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(0.7, 2.2, 0.62), Vector3(0, 1.1, 0), "lacquer", 0.008)
+	k.box(Vector3(0.69, 0.006, 0.01), Vector3(0, 1.3, 0.312), "black", Vector3.ZERO, false)
+	for y in [1.0, 1.6]:
+		k.box(Vector3(0.02, 0.3, 0.03), Vector3(0.28, y, 0.33), "steel", Vector3.ZERO, false)
+	k.unplace()
+
+
+static func island(k: DetailKit, p: Vector3, yaw: float, len := 2.0, stools := 3) -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(len, 0.86, 0.9), Vector3(0, 0.45, 0), "lacquer_dark", 0.008)
+	k.rbox(Vector3(len + 0.1, 0.04, 1.1), Vector3(0, 0.9, 0.1), "marble", 0.006)
+	for i in stools:
+		var x := -len / 2 + len * (i + 0.5) / stools
+		k.cyl(0.19, 0.19, 0.05, Vector3(x, 0.66, 0.85), "leather")
+		k.cyl(0.02, 0.02, 0.64, Vector3(x, 0.32, 0.85), "steel")
+		k.cyl(0.18, 0.2, 0.02, Vector3(x, 0.01, 0.85), "steel", Vector3.ZERO, false)
+		k.dynamic_gi(k.cyl(0.13, 0.13, 0.01, Vector3(x, 0.25, 0.85), "steel", Vector3(0, 0, 0), false))
+	k.dynamic_gi(k.cyl(0.14, 0.08, 0.08, Vector3(0, 0.96, 0), "ceramic", Vector3.ZERO, false))
+	for i in 4:
+		k.dynamic_gi(k.ball(0.04, Vector3(-0.04 + (i % 2) * 0.07, 1.0, -0.03 + (i / 2) * 0.06), "fruit" if i % 2 else "fruit2"))
+	k.unplace()
+
+
+# ---------------------------------------------------------------- bedroom and office
+
+## A bed, headboard at -z.
+static func bed(k: DetailKit, p: Vector3, yaw: float, w := 1.8, l := 2.1, blanket := "blanket") -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(w + 0.1, 0.3, l + 0.05), Vector3(0, 0.2, 0), "walnut", 0.02)
+	k.rbox(Vector3(w, 0.22, l - 0.05), Vector3(0, 0.45, 0.02), "bedding", 0.06, Vector3.ZERO, false)
+	k.rbox(Vector3(w + 0.12, 1.0, 0.1), Vector3(0, 0.6, -l / 2 - 0.02), "velvet", 0.04)
+	k.rbox(Vector3(w + 0.04, 0.06, l * 0.6), Vector3(0, 0.58, l * 0.2), blanket, 0.03, Vector3.ZERO, false)
+	k.rbox(Vector3(w + 0.06, 0.4, 0.04), Vector3(0, 0.4, l / 2 - 0.04 + 0.1), blanket, 0.02, Vector3.ZERO, false)
+	for x in [-w / 4, w / 4]:
+		k.rbox(Vector3(w / 2 - 0.12, 0.14, 0.4), Vector3(x, 0.64, -l / 2 + 0.3), "bedding", 0.06, Vector3(-20, 0, 0), false)
+	for side in [-1.0, 1.0]:
+		var x: float = side * (w / 2 + 0.32)
+		k.rbox(Vector3(0.45, 0.5, 0.4), Vector3(x, 0.25, -l / 2 + 0.22), "walnut", 0.015)
+		k.cyl(0.07, 0.09, 0.3, Vector3(x, 0.65, -l / 2 + 0.22), "ceramic")
+		k.cyl(0.14, 0.16, 0.2, Vector3(x, 0.88, -l / 2 + 0.22), "shade", Vector3.ZERO, true, false)
+	k.lamp(Vector3(w / 2 + 0.32, 0.8, -l / 2 + 0.22), 0.25, 2.5)
+	k.unplace()
+
+
+static func wardrobe(k: DetailKit, p: Vector3, yaw: float, w := 2.0, h := 2.3) -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(w, h, 0.6), Vector3(0, h / 2, 0), "lacquer", 0.006)
+	var doors := int(w / 0.5)
+	for i in doors - 1:
+		k.box(Vector3(0.004, h - 0.1, 0.01), Vector3(-w / 2 + w * (i + 1) / doors, h / 2, 0.302), "black", Vector3.ZERO, false)
+	for i in doors:
+		k.box(Vector3(0.015, 0.4, 0.03), Vector3(-w / 2 + w * (i + 0.5) / doors + (0.15 if i % 2 == 0 else -0.15), 1.1, 0.31), "gold", Vector3.ZERO, false)
+	k.unplace()
+
+
+static func desk(k: DetailKit, p: Vector3, yaw: float, w := 1.6) -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(w, 0.035, 0.75), Vector3(0, 0.74, 0), "oak", 0.01)
+	for x in [-w / 2 + 0.05, w / 2 - 0.05]:
+		k.rbox(Vector3(0.05, 0.72, 0.68), Vector3(x, 0.36, 0), "black", 0.01)
+	k.rbox(Vector3(0.7, 0.4, 0.03), Vector3(0, 1.13, -0.22), "black", 0.006)
+	k.rbox(Vector3(0.67, 0.37, 0.01), Vector3(0, 1.13, -0.205), "screen", 0.002, Vector3.ZERO, false)
+	k.cyl(0.02, 0.02, 0.2, Vector3(0, 0.86, -0.25), "black", Vector3.ZERO, false)
+	k.dynamic_gi(k.rbox(Vector3(0.45, 0.02, 0.15), Vector3(0, 0.77, 0.08), "black", 0.005, Vector3.ZERO, false))
+	k.dynamic_gi(k.cyl(0.04, 0.035, 0.1, Vector3(0.5, 0.81, 0.05), "ceramic", Vector3.ZERO, false))
+	# Office chair, pulled out a bit.
+	k.cyl(0.25, 0.28, 0.04, Vector3(0, 0.05, 0.6), "black")
+	k.cyl(0.025, 0.025, 0.42, Vector3(0, 0.27, 0.6), "steel")
+	k.rbox(Vector3(0.5, 0.08, 0.48), Vector3(0, 0.5, 0.6), "black", 0.03)
+	k.rbox(Vector3(0.48, 0.6, 0.06), Vector3(0, 0.88, 0.86), "black", 0.03, Vector3(10, 0, 0))
+	k.unplace()
+
+
+# ---------------------------------------------------------------- bathroom
+
+static func bathtub(k: DetailKit, p: Vector3, yaw: float) -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(1.75, 0.58, 0.8), Vector3(0, 0.29, 0), "ceramic", 0.08)
+	k.rbox(Vector3(1.55, 0.05, 0.6), Vector3(0, 0.52, 0), "water_clear", 0.08, Vector3.ZERO, false)
+	k.cyl(0.015, 0.015, 0.25, Vector3(-0.8, 0.7, 0), "steel", Vector3.ZERO, false)
+	k.unplace()
+
+
+## A walk-in shower: tray, glass screen along +z, a rain head.
+static func shower(k: DetailKit, p: Vector3, yaw: float, w := 1.0) -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(w, 0.04, w), Vector3(0, 0.02, 0), "marble", 0.01, Vector3.ZERO, false)
+	k.box(Vector3(w, 2.0, 0.01), Vector3(0, 1.02, w / 2), "glass")
+	k.cyl(0.015, 0.015, 0.3, Vector3(0, 2.1, -w / 2 + 0.15), "steel", Vector3(90, 0, 0))
+	k.cyl(0.13, 0.13, 0.015, Vector3(0, 2.0, -w / 2 + 0.3), "steel")
+	k.unplace()
+
+
+static func toilet(k: DetailKit, p: Vector3, yaw: float) -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(0.38, 0.4, 0.55), Vector3(0, 0.2, 0.05), "ceramic", 0.12)
+	k.rbox(Vector3(0.4, 0.04, 0.5), Vector3(0, 0.42, 0.06), "ceramic", 0.04, Vector3.ZERO, false)
+	k.rbox(Vector3(0.4, 0.35, 0.16), Vector3(0, 0.6, -0.22), "ceramic", 0.04)
+	k.unplace()
+
+
+## A vanity with a basin and a mirror above.
+static func vanity(k: DetailKit, p: Vector3, yaw: float, w := 1.2) -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(w, 0.5, 0.5), Vector3(0, 0.6, 0), "walnut", 0.01)
+	k.rbox(Vector3(w + 0.02, 0.04, 0.52), Vector3(0, 0.87, 0.01), "marble", 0.004, Vector3.ZERO, false)
+	k.cyl(0.2, 0.16, 0.14, Vector3(0, 0.96, 0.02), "ceramic")
+	k.cyl(0.012, 0.012, 0.2, Vector3(0, 0.98, -0.18), "steel", Vector3.ZERO, false)
+	k.rbox(Vector3(w - 0.1, 0.9, 0.02), Vector3(0, 1.55, -0.24), "mirror", 0.01, Vector3.ZERO, false)
+	k.unplace()
+
+
+# ---------------------------------------------------------------- garden and street
+
+static func tree(k: DetailKit, p: Vector3, h := 8.0, crown := 4.0, low := 2.5) -> void:
+	k.place(p, k.rng.randf() * 360.0)
+	k.cyl(0.14 + h * 0.012, 0.2 + h * 0.018, low + 1.0, Vector3(0, (low + 1.0) / 2, 0), "bark")
+	var top := h - low
+	k.solid_only(Vector3(crown * 0.8, top * 0.8, crown * 0.8), Vector3(0, low + top * 0.45, 0))
+	for i in 9:
+		var a := k.rng.randf() * TAU
+		var rr := k.rng.randf_range(0.0, crown * 0.3)
+		var y := low + k.rng.randf_range(0.25, 0.8) * top
+		var r := crown * k.rng.randf_range(0.28, 0.42) * (1.2 - (y - low) / top * 0.5)
+		k.ball(r, Vector3(cos(a) * rr, y, sin(a) * rr), "foliage" if i % 3 else "foliage_light", Vector3(1, 0.8, 1))
+	k.unplace()
+
+
+## A slim cypress-like tree (villa gardens).
+static func cypress(k: DetailKit, p: Vector3, h := 6.0) -> void:
+	k.place(p)
+	k.cyl(0.08, 0.1, 0.6, Vector3(0, 0.3, 0), "bark")
+	k.ball(0.55, Vector3(0, h * 0.5 + 0.3, 0), "hedge", Vector3(1, h / 1.1, 1), Vector3.ZERO, true)
+	k.unplace()
+
+
+static func bush(k: DetailKit, p: Vector3, r := 0.6) -> void:
+	k.place(p)
+	k.ball(r, Vector3(0, r * 0.7, 0), "hedge", Vector3(1.2, 0.8, 1.0), Vector3(0, k.rng.randf() * 180, 0), true)
+	k.unplace()
+
+
+## A clipped hedge from `a` to `b` (floor plan points).
+static func hedge(k: DetailKit, a: Vector2, b: Vector2, h := 1.6, thick := 0.9) -> void:
+	var d := b - a
+	k.place(Vector3((a.x + b.x) / 2, 0, (a.y + b.y) / 2), rad_to_deg(atan2(-d.y, d.x)))
+	k.rbox(Vector3(d.length(), h, thick), Vector3(0, h / 2, 0), "hedge", 0.25)
+	k.unplace()
+
+
+## A park bench, facing +z.
+static func bench(k: DetailKit, p: Vector3, yaw: float) -> void:
+	k.place(p, yaw)
+	for z in [-0.12, 0.0, 0.12]:
+		k.rbox(Vector3(1.6, 0.035, 0.1), Vector3(0, 0.45, z), "oak", 0.01, Vector3.ZERO, false)
+	for y in [0.62, 0.76]:
+		k.rbox(Vector3(1.6, 0.1, 0.03), Vector3(0, y, -0.2), "oak", 0.01, Vector3(-12, 0, 0), false)
+	k.solid_only(Vector3(1.6, 0.85, 0.45), Vector3(0, 0.425, -0.02))
+	for x in [-0.7, 0.7]:
+		k.rbox(Vector3(0.05, 0.45, 0.4), Vector3(x, 0.225, 0), "black", 0.01, Vector3.ZERO, false)
+		k.rbox(Vector3(0.05, 0.4, 0.04), Vector3(x, 0.65, -0.19), "black", 0.01, Vector3(-12, 0, 0), false)
+	k.unplace()
+
+
+static func street_lamp(k: DetailKit, p: Vector3, h := 4.2) -> void:
+	k.place(p)
+	k.cyl(0.12, 0.16, 0.5, Vector3(0, 0.25, 0), "black")
+	k.cyl(0.05, 0.07, h, Vector3(0, h / 2, 0), "black")
+	k.cyl(0.12, 0.25, 0.35, Vector3(0, h + 0.1, 0), "black")
+	k.ball(0.14, Vector3(0, h - 0.05, 0), "lamp_glow", Vector3(1, 0.8, 1))
+	k.unplace()
+
+
+static func lounger(k: DetailKit, p: Vector3, yaw: float) -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(0.7, 0.1, 1.4), Vector3(0, 0.3, 0.2), "canvas", 0.04)
+	k.rbox(Vector3(0.7, 0.1, 0.7), Vector3(0, 0.55, -0.7), "canvas", 0.04, Vector3(-40, 0, 0))
+	for x in [-0.3, 0.3]:
+		for z in [-0.6, 0.8]:
+			k.cyl(0.02, 0.02, 0.26, Vector3(x, 0.13, z), "steel", Vector3.ZERO, false)
+	k.unplace()
+
+
+static func umbrella(k: DetailKit, p: Vector3) -> void:
+	k.place(p)
+	k.cyl(0.03, 0.03, 2.4, Vector3(0, 1.2, 0), "oak")
+	k.cyl(0.05, 1.4, 0.45, Vector3(0, 2.3, 0), "canvas", Vector3.ZERO, true, false)
+	k.cyl(0.3, 0.3, 0.08, Vector3(0, 0.04, 0), "concrete")
+	k.unplace()
+
+
+## A parked car along x.
+static func car(k: DetailKit, p: Vector3, yaw: float, key := "paint_red") -> void:
+	k.place(p, yaw)
+	k.rbox(Vector3(4.3, 0.7, 1.8), Vector3(0, 0.6, 0), key, 0.25)
+	k.rbox(Vector3(2.3, 0.55, 1.6), Vector3(-0.2, 1.15, 0), "window_dark", 0.22)
+	for x in [-1.35, 1.35]:
+		for z in [-0.82, 0.82]:
+			k.cyl(0.33, 0.33, 0.22, Vector3(x, 0.33, z), "black", Vector3(90, 0, 0), false)
+	k.unplace()
