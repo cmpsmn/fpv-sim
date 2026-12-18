@@ -1,17 +1,10 @@
 #include "fpv/sitl/ws_bridge.hpp"
 
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
+#include "fpv/sitl/net.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <cerrno>
 #include <cstring>
 #include <memory>
 
@@ -97,38 +90,34 @@ std::string base64(const uint8_t* p, std::size_t n) {
 
 // ---------------------------------------------------------------- sockets
 
-void nonBlocking(int fd) { ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL, 0) | O_NONBLOCK); }
+using net::kNoSocket;
+using net::Socket;
 
-int connectLocal(uint16_t port) {
-    const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (fd < 0) {
-        return -1;
+Socket connectLocal(uint16_t port) {
+    const Socket fd = net::tcpSocket();
+    if (fd == kNoSocket) {
+        return kNoSocket;
     }
-    sockaddr_in a{};
-    a.sin_family = AF_INET;
-    a.sin_port = htons(port);
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (::connect(fd, reinterpret_cast<const sockaddr*>(&a), sizeof(a)) != 0) {
-        ::close(fd);
-        return -1;
+    if (!net::connectLocal(fd, port)) {
+        net::close(fd);
+        return kNoSocket;
     }
-    const int one = 1;
-    ::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-    nonBlocking(fd);
+    net::setNoDelay(fd);
+    net::setNonBlocking(fd);
     return fd;
 }
 
 /// Writes everything (the sockets are local and the messages small; a full buffer is
 /// waited out briefly rather than queued).
-bool sendAll(int fd, const uint8_t* p, std::size_t n) {
+bool sendAll(Socket fd, const uint8_t* p, std::size_t n) {
     while (n > 0) {
-        const ssize_t w = ::send(fd, p, n, MSG_NOSIGNAL);
+        const long w = net::send(fd, p, n);
         if (w > 0) {
             p += w;
             n -= static_cast<std::size_t>(w);
-        } else if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-            pollfd pf{fd, POLLOUT, 0};
-            if (::poll(&pf, 1, 200) <= 0) {
+        } else if (w < 0 && net::wouldBlock()) {
+            net::PollEntry pf{fd, net::kPollOut, 0};
+            if (net::poll(&pf, 1, 200) <= 0) {
                 return false;
             }
         } else {
@@ -178,25 +167,23 @@ bool originAllowed(const std::string& origin) {
 }
 
 struct Client {
-    int ws = -1;
-    int tcp = -1;
+    Socket ws = kNoSocket;
+    Socket tcp = kNoSocket;
     bool open = false;  // handshake done
     std::string request;
     std::vector<uint8_t> in;
 };
 
 void closeClient(Client& c) {
-    if (c.ws >= 0) {
+    if (c.ws != kNoSocket) {
         if (c.open) {
             const std::vector<uint8_t> bye = encodeWsFrame(8, nullptr, 0);
-            ::send(c.ws, bye.data(), bye.size(), MSG_NOSIGNAL);
+            net::send(c.ws, bye.data(), bye.size());
         }
-        ::close(c.ws);
+        net::close(c.ws);
     }
-    if (c.tcp >= 0) {
-        ::close(c.tcp);
-    }
-    c.ws = c.tcp = -1;
+    net::close(c.tcp);
+    c.ws = c.tcp = kNoSocket;
 }
 
 }  // namespace
@@ -280,22 +267,17 @@ WsBridge::~WsBridge() { stop(); }
 bool WsBridge::start(uint16_t listen_port, uint16_t target_port) {
     stop();
     target_port_ = target_port;
-    listen_fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (listen_fd_ < 0) {
+    listen_fd_ = net::tcpSocket();
+    if (listen_fd_ == kNoSocket) {
         return false;
     }
-    const int one = 1;
-    ::setsockopt(listen_fd_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-    sockaddr_in a{};
-    a.sin_family = AF_INET;
-    a.sin_port = htons(listen_port);
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (::bind(listen_fd_, reinterpret_cast<const sockaddr*>(&a), sizeof(a)) != 0 || ::listen(listen_fd_, 4) != 0) {
-        ::close(listen_fd_);
-        listen_fd_ = -1;
+    net::setReuseAddr(listen_fd_);
+    if (!net::bindLocal(listen_fd_, listen_port) || !net::listen(listen_fd_, 4)) {
+        net::close(listen_fd_);
+        listen_fd_ = kNoSocket;
         return false;
     }
-    nonBlocking(listen_fd_);
+    net::setNonBlocking(listen_fd_);
     stop_ = false;
     thread_ = std::thread([this] { run(); });
     return true;
@@ -306,30 +288,28 @@ void WsBridge::stop() {
     if (thread_.joinable()) {
         thread_.join();
     }
-    if (listen_fd_ >= 0) {
-        ::close(listen_fd_);
-        listen_fd_ = -1;
-    }
+    net::close(listen_fd_);
+    listen_fd_ = kNoSocket;
 }
 
 void WsBridge::run() {
     std::vector<std::unique_ptr<Client>> clients;
-    std::vector<pollfd> fds;
+    std::vector<net::PollEntry> fds;
     uint8_t buf[4096];
     while (!stop_) {
         fds.clear();
-        fds.push_back({listen_fd_, POLLIN, 0});
+        fds.push_back({listen_fd_, net::kPollIn, 0});
         for (auto& c : clients) {
-            fds.push_back({c->ws, POLLIN, 0});
-            fds.push_back({c->tcp, POLLIN, 0});  // -1 until the handshake: poll ignores it
+            fds.push_back({c->ws, net::kPollIn, 0});
+            fds.push_back({c->tcp, net::kPollIn, 0});  // none until the handshake: poll ignores it
         }
-        if (::poll(fds.data(), static_cast<nfds_t>(fds.size()), 50) < 0) {
+        if (net::poll(fds.data(), fds.size(), 50) < 0) {
             continue;
         }
-        if (fds[0].revents & POLLIN) {
-            const int fd = ::accept(listen_fd_, nullptr, nullptr);
-            if (fd >= 0) {
-                nonBlocking(fd);
+        if (fds[0].revents & net::kPollIn) {
+            const Socket fd = net::accept(listen_fd_);
+            if (fd != kNoSocket) {
+                net::setNonBlocking(fd);
                 auto c = std::make_unique<Client>();
                 c->ws = fd;
                 clients.push_back(std::move(c));
@@ -340,10 +320,10 @@ void WsBridge::run() {
             const short ws_ev = fds[1 + 2 * i].revents;
             const short tcp_ev = fds[2 + 2 * i].revents;
             bool drop = false;
-            if (ws_ev & (POLLIN | POLLHUP | POLLERR)) {
-                const ssize_t r = ::recv(c.ws, buf, sizeof(buf), 0);
+            if (ws_ev & (net::kPollIn | net::kPollHup | net::kPollErr)) {
+                const long r = net::recv(c.ws, buf, sizeof(buf));
                 if (r <= 0) {
-                    drop = r == 0 || (errno != EAGAIN && errno != EWOULDBLOCK);
+                    drop = r == 0 || !net::wouldBlock();
                 } else if (!c.open) {
                     c.request.append(reinterpret_cast<const char*>(buf), static_cast<std::size_t>(r));
                     if (c.request.size() > 16384) {
@@ -351,13 +331,13 @@ void WsBridge::run() {
                     } else if (c.request.find("\r\n\r\n") != std::string::npos) {
                         const std::string key = headerValue(c.request, "Sec-WebSocket-Key");
                         const bool allowed = originAllowed(headerValue(c.request, "Origin"));
-                        c.tcp = key.empty() || !allowed ? -1 : connectLocal(target_port_);
+                        c.tcp = key.empty() || !allowed ? kNoSocket : connectLocal(target_port_);
                         if (!allowed) {
                             static const char* kForbidden =
                                 "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
                             sendAll(c.ws, reinterpret_cast<const uint8_t*>(kForbidden), std::strlen(kForbidden));
                             drop = true;
-                        } else if (c.tcp < 0) {
+                        } else if (c.tcp == kNoSocket) {
                             static const char* kBusy =
                                 "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
                             sendAll(c.ws, reinterpret_cast<const uint8_t*>(kBusy), std::strlen(kBusy));
@@ -401,12 +381,12 @@ void WsBridge::run() {
                     }
                 }
             }
-            if (!drop && c.open && (tcp_ev & (POLLIN | POLLHUP | POLLERR))) {
-                const ssize_t r = ::recv(c.tcp, buf, sizeof(buf), 0);
+            if (!drop && c.open && (tcp_ev & (net::kPollIn | net::kPollHup | net::kPollErr))) {
+                const long r = net::recv(c.tcp, buf, sizeof(buf));
                 if (r > 0) {
                     const auto f = encodeWsFrame(2, buf, static_cast<std::size_t>(r));
                     drop = !sendAll(c.ws, f.data(), f.size());
-                } else if (r == 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) {
+                } else if (r == 0 || !net::wouldBlock()) {
                     drop = true;  // SITL closed the UART: rebooting or stopped
                 }
             }
@@ -417,7 +397,7 @@ void WsBridge::run() {
                 closeClient(c);
             }
         }
-        clients.erase(std::remove_if(clients.begin(), clients.end(), [](const auto& c) { return c->ws < 0; }),
+        clients.erase(std::remove_if(clients.begin(), clients.end(), [](const auto& c) { return c->ws == kNoSocket; }),
                       clients.end());
     }
     for (auto& c : clients) {

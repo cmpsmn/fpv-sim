@@ -18,6 +18,8 @@
 #include <thread>
 #include <vector>
 
+#include "fpv/sitl/net.hpp"
+
 namespace fpv::sitl {
 
 inline constexpr uint16_t kPortWebSocket = 5770;
@@ -41,7 +43,7 @@ private:
     std::thread thread_;
     std::atomic<bool> stop_{false};
     std::atomic<int> clients_{0};
-    int listen_fd_ = -1;
+    net::Socket listen_fd_ = net::kNoSocket;
     uint16_t target_port_ = 5761;
 };
 

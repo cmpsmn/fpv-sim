@@ -3,6 +3,8 @@
 #   scripts/run_game.sh           build, then fly
 #   scripts/run_game.sh --smoke   build, then the headless builder, tune and arm-and-climb tests
 # Needs build/sitl/betaflight_SITL (scripts/build_sitl.sh). Set GODOT to pick a Godot binary.
+# Windows: run it from Git Bash, with Visual Studio 2022 (C++) installed and the SITL built
+# in Cygwin first (build/sitl/betaflight_SITL.exe).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,8 +21,12 @@ find_godot() {
 }
 GODOT_BIN="$(find_godot)"
 
-if [ ! -x build/sitl/betaflight_SITL ]; then
-    echo "build/sitl/betaflight_SITL missing: run scripts/build_sitl.sh first" >&2
+case "$(uname -s)" in
+    MINGW* | MSYS* | CYGWIN*) SITL_BIN=build/sitl/betaflight_SITL.exe ;;
+    *) SITL_BIN=build/sitl/betaflight_SITL ;;
+esac
+if [ ! -f "$SITL_BIN" ]; then
+    echo "$SITL_BIN missing: run scripts/build_sitl.sh first" >&2
     exit 1
 fi
 
@@ -29,7 +35,8 @@ cmake -S . -B build -DFPV_BUILD_GDEXT=ON -DCMAKE_BUILD_TYPE=Release
 # about a thousand generated sources, which exhausts memory and can hang the machine.
 NCPU="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
 JOBS=$(( NCPU > 3 ? NCPU - 2 : 1 ))
-cmake --build build -j "$JOBS"
+# --config: Visual Studio builds Debug by default (other generators ignore it).
+cmake --build build --config Release -j "$JOBS"
 
 # Register script classes, extensions and resources. Every time: new scripts declare new
 # classes (and a new add-on new extensions), and the game cannot load them otherwise.

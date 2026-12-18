@@ -2,16 +2,6 @@
 
 #include <cmath>
 
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <poll.h>
-#include <signal.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
-
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -19,47 +9,30 @@
 
 namespace fpv::sitl {
 
-namespace {
-
-sockaddr_in localhost(uint16_t port) {
-    sockaddr_in a{};
-    a.sin_family = AF_INET;
-    a.sin_port = htons(port);
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    return a;
-}
-
-}  // namespace
-
 // ---------------------------------------------------------------- UdpSocket
 
-UdpSocket::UdpSocket() { fd_ = ::socket(AF_INET, SOCK_DGRAM, 0); }
+UdpSocket::UdpSocket() : fd_(net::udpSocket()) {}
 
-UdpSocket::~UdpSocket() {
-    if (fd_ >= 0) {
-        ::close(fd_);
-    }
-}
+UdpSocket::~UdpSocket() { net::close(fd_); }
 
 bool UdpSocket::bind(uint16_t port) {
-    const int one = 1;
-    ::setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-    const sockaddr_in a = localhost(port);
-    return ::bind(fd_, reinterpret_cast<const sockaddr*>(&a), sizeof(a)) == 0;
+    if (fd_ == net::kNoSocket) {
+        return false;
+    }
+    net::setReuseAddr(fd_);
+    return net::bindLocal(fd_, port);
 }
 
 bool UdpSocket::sendTo(uint16_t port, const void* data, std::size_t size) {
-    const sockaddr_in a = localhost(port);
-    return ::sendto(fd_, data, size, 0, reinterpret_cast<const sockaddr*>(&a), sizeof(a)) ==
-           static_cast<ssize_t>(size);
+    return net::sendTo(fd_, port, data, size) == static_cast<long>(size);
 }
 
 long UdpSocket::receive(void* data, std::size_t size, int timeout_ms) {
-    pollfd p{fd_, POLLIN, 0};
-    if (::poll(&p, 1, timeout_ms) <= 0) {
+    net::PollEntry p{fd_, net::kPollIn, 0};
+    if (net::poll(&p, 1, timeout_ms) <= 0) {
         return -1;
     }
-    return ::recv(fd_, data, size, 0);
+    return net::recv(fd_, data, size);
 }
 
 // ---------------------------------------------------------------- packets
@@ -139,77 +112,9 @@ void SitlLink::sendRc(double sim_time, const std::array<uint16_t, 16>& channels)
     tx_.sendTo(kPortRc, &p, sizeof(p));
 }
 
-// ---------------------------------------------------------------- SitlProcess
-
-SitlProcess::~SitlProcess() { stop(); }
-
-bool SitlProcess::start(const std::string& binary, const std::string& workdir, const std::string& log_path) {
-    const pid_t pid = ::fork();
-    if (pid < 0) {
-        return false;
-    }
-    if (pid == 0) {
-        if (::chdir(workdir.c_str()) != 0) {
-            ::_exit(126);
-        }
-        const int log = ::open(log_path.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
-        if (log >= 0) {
-            ::dup2(log, STDOUT_FILENO);
-            ::dup2(log, STDERR_FILENO);
-            ::close(log);
-        }
-        // Argument 1 is the IP SITL sends motor outputs to.
-        ::execl(binary.c_str(), binary.c_str(), "127.0.0.1", static_cast<char*>(nullptr));
-        ::_exit(127);
-    }
-    pid_ = pid;
-    exit_code_ = -1;
-    return true;
-}
-
-bool SitlProcess::running() {
-    if (pid_ <= 0) {
-        return false;
-    }
-    int status = 0;
-    if (::waitpid(pid_, &status, WNOHANG) == pid_) {
-        pid_ = -1;
-        exit_code_ = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-        return false;
-    }
-    return true;
-}
-
-bool SitlProcess::waitExit(int timeout_ms) {
-    for (int waited = 0; waited < timeout_ms; waited += 5) {
-        if (!running()) {
-            return true;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    return !running();
-}
-
-void SitlProcess::stop() {
-    if (pid_ <= 0) {
-        return;
-    }
-    ::kill(pid_, SIGTERM);
-    if (!waitExit(500)) {
-        ::kill(pid_, SIGKILL);
-        int status = 0;
-        ::waitpid(pid_, &status, 0);
-    }
-    pid_ = -1;
-}
-
 // ---------------------------------------------------------------- CliSession
 
-CliSession::~CliSession() {
-    if (fd_ >= 0) {
-        ::close(fd_);
-    }
-}
+CliSession::~CliSession() { net::close(fd_); }
 
 void CliSession::begin(uint16_t port, std::vector<std::string> commands) {
     port_ = port;
@@ -219,23 +124,34 @@ void CliSession::begin(uint16_t port, std::vector<std::string> commands) {
     state_ = State::Connecting;
 }
 
-bool CliSession::connect() {
-    fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
-    const sockaddr_in a = localhost(port_);
-    if (::connect(fd_, reinterpret_cast<const sockaddr*>(&a), sizeof(a)) != 0) {
-        ::close(fd_);
-        fd_ = -1;
-        return false;
+namespace {
+
+/// A non-blocking TCP connection to 127.0.0.1:`port`, or kNoSocket.
+net::Socket connectTcp(uint16_t port) {
+    const net::Socket s = net::tcpSocket();
+    if (s == net::kNoSocket) {
+        return s;
     }
-    const int one = 1;
-    ::setsockopt(fd_, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-    ::fcntl(fd_, F_SETFL, ::fcntl(fd_, F_GETFL) | O_NONBLOCK);
-    return true;
+    if (!net::connectLocal(s, port)) {
+        net::close(s);
+        return net::kNoSocket;
+    }
+    net::setNoDelay(s);
+    net::setNonBlocking(s);
+    return s;
+}
+
+}  // namespace
+
+bool CliSession::connect() {
+    net::close(fd_);
+    fd_ = connectTcp(port_);
+    return fd_ != net::kNoSocket;
 }
 
 void CliSession::sendLine(const std::string& s) {
     const std::string line = s + "\r\n";
-    ::send(fd_, line.data(), line.size(), 0);
+    net::send(fd_, line.data(), line.size());
 }
 
 bool CliSession::poll() {
@@ -248,18 +164,19 @@ bool CliSession::poll() {
                 return false;  // retry occasionally while SITL boots
             }
             if (connect()) {
-                ::send(fd_, "#", 1, 0);  // enter CLI mode
+                net::send(fd_, "#", 1);  // enter CLI mode
                 state_ = State::WaitPrompt;
             }
             return false;
         case State::WaitPrompt: {
             char tmp[1024];
-            const ssize_t n = ::recv(fd_, tmp, sizeof(tmp), 0);
+            const long n = net::recv(fd_, tmp, sizeof(tmp));
             if (n > 0) {
                 buffer_.append(tmp, static_cast<std::size_t>(n));
                 transcript_.append(tmp, static_cast<std::size_t>(n));
-            } else if (n == 0) {
-                // Connection closed: after "save" the firmware stores and exits.
+            } else if (n == 0 || !net::wouldBlock()) {
+                // Connection closed: after "save" the firmware stores and exits. (Windows
+                // may report the exit as a reset, an error, rather than an orderly close.)
                 state_ = State::Done;
                 return true;
             }
@@ -283,43 +200,33 @@ bool CliSession::poll() {
 MspClient::~MspClient() { close(); }
 
 void MspClient::close() {
-    if (fd_ >= 0) {
-        ::close(fd_);
-        fd_ = -1;
-    }
+    net::close(fd_);
+    fd_ = net::kNoSocket;
     buf_.clear();
 }
 
 bool MspClient::connect(uint16_t port) {
-    fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
-    const sockaddr_in a = localhost(port);
-    if (::connect(fd_, reinterpret_cast<const sockaddr*>(&a), sizeof(a)) != 0) {
-        ::close(fd_);
-        fd_ = -1;
-        return false;
-    }
-    const int one = 1;
-    ::setsockopt(fd_, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-    ::fcntl(fd_, F_SETFL, ::fcntl(fd_, F_GETFL) | O_NONBLOCK);
-    return true;
+    close();
+    fd_ = connectTcp(port);
+    return fd_ != net::kNoSocket;
 }
 
 void MspClient::request(uint8_t cmd) {
-    if (fd_ < 0) {
+    if (fd_ == net::kNoSocket) {
         return;
     }
     const uint8_t frame[6] = {'$', 'M', '<', 0, cmd, cmd};  // size 0; checksum = size ^ cmd
-    ::send(fd_, frame, sizeof(frame), 0);
+    net::send(fd_, frame, sizeof(frame));
 }
 
 void MspClient::poll() {
-    if (fd_ < 0) {
+    if (fd_ == net::kNoSocket) {
         return;
     }
     uint8_t tmp[1024];
     while (true) {
-        const ssize_t n = ::recv(fd_, tmp, sizeof(tmp), 0);
-        if (n == 0) {
+        const long n = net::recv(fd_, tmp, sizeof(tmp));
+        if (n == 0 || (n < 0 && !net::wouldBlock())) {
             close();  // SITL went away
             break;
         }

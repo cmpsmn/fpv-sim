@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "fpv/drone.hpp"
+#include "fpv/sitl/net.hpp"
 #include "fpv/sitl/packets.hpp"
 
 namespace fpv::sitl {
@@ -33,7 +34,7 @@ public:
     long receive(void* data, std::size_t size, int timeout_ms);
 
 private:
-    int fd_ = -1;
+    net::Socket fd_ = net::kNoSocket;
 };
 
 /// Builds the FDM packet Betaflight expects from the drone's state and sensors.
@@ -68,7 +69,9 @@ private:
 };
 
 /// Runs a SITL binary as a child process with its own working directory (where it keeps
-/// eeprom.bin). POSIX only for now; Windows comes with the Steam build.
+/// eeprom.bin). POSIX fork/exec, or CreateProcess on Windows (where the SITL is a Cygwin
+/// build, betaflight_SITL.exe with cygwin1.dll beside it). On Windows the child is put in a
+/// job object, so it ends with the game even when the game crashes.
 class SitlProcess {
 public:
     SitlProcess() = default;
@@ -85,7 +88,12 @@ public:
     [[nodiscard]] int exitCode() const { return exit_code_; }
 
 private:
+#ifdef _WIN32
+    void* process_ = nullptr;  // HANDLE
+    void* job_ = nullptr;      // HANDLE
+#else
     int pid_ = -1;
+#endif
     int exit_code_ = -1;
 };
 
@@ -110,7 +118,7 @@ private:
     bool connect();
     void sendLine(const std::string& s);
 
-    int fd_ = -1;
+    net::Socket fd_ = net::kNoSocket;
     uint16_t port_ = 0;
     State state_ = State::Idle;
     std::vector<std::string> commands_;
@@ -130,7 +138,7 @@ public:
 
     bool connect(uint16_t port);
     void close();
-    [[nodiscard]] bool connected() const { return fd_ >= 0; }
+    [[nodiscard]] bool connected() const { return fd_ != net::kNoSocket; }
     /// Called for every complete frame from the firmware (replies and pushed messages
     /// such as MSP_DISPLAYPORT), in order.
     std::function<void(uint8_t cmd, const uint8_t* payload, std::size_t size)> on_frame;
@@ -147,7 +155,7 @@ public:
     static constexpr uint8_t kMotorTelemetry = 139;
 
 private:
-    int fd_ = -1;
+    net::Socket fd_ = net::kNoSocket;
     std::vector<uint8_t> buf_;
     std::map<uint8_t, std::vector<uint8_t>> replies_;
 };

@@ -1,0 +1,6 @@
+# Shell scripts and Betaflight patches must keep LF endings, also in a Windows checkout
+# (bash and git apply reject CRLF).
+*.sh text eol=lf
+*.patch text eol=lf
+*.gd text eol=lf
+*.py text eol=lf

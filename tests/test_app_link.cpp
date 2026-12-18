@@ -1,11 +1,5 @@
 // Betaflight App link: the WebSocket bridge and keeping the flight controller's settings.
 
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
-
 #include <atomic>
 #include <filesystem>
 #include <fstream>
@@ -16,10 +10,12 @@
 
 #include "fpv/presets.hpp"
 #include "fpv/sitl/flight_log.hpp"
+#include "fpv/sitl/net.hpp"
 #include "fpv/sitl/session.hpp"
 #include "fpv/sitl/ws_bridge.hpp"
 
 using namespace fpv::sitl;
+namespace net = fpv::net;
 
 TEST_CASE("WebSocket handshake key and frames", "[app]") {
     // RFC 6455 section 1.3 example.
@@ -54,46 +50,41 @@ TEST_CASE("WebSocket handshake key and frames", "[app]") {
 
 TEST_CASE("The bridge pipes a WebSocket client to a TCP port", "[app]") {
     // A stand-in for SITL's UART1: echoes with every byte + 1.
-    const int srv = ::socket(AF_INET, SOCK_STREAM, 0);
-    const int one = 1;
-    ::setsockopt(srv, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-    sockaddr_in a{};
-    a.sin_family = AF_INET;
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    a.sin_port = 0;
-    REQUIRE(::bind(srv, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0);
-    REQUIRE(::listen(srv, 1) == 0);
-    socklen_t len = sizeof(a);
-    ::getsockname(srv, reinterpret_cast<sockaddr*>(&a), &len);
-    const uint16_t target = ntohs(a.sin_port);
+    const uint16_t target = 57702;
+    const net::Socket srv = net::tcpSocket();
+    REQUIRE(srv != net::kNoSocket);
+    net::setReuseAddr(srv);
+    REQUIRE(net::bindLocal(srv, target));
+    REQUIRE(net::listen(srv, 1));
     std::thread echo([srv] {
-        const int c = ::accept(srv, nullptr, nullptr);
+        const net::Socket c = net::accept(srv);
         uint8_t b[256];
-        const ssize_t r = ::recv(c, b, sizeof(b), 0);
-        for (ssize_t i = 0; i < r; ++i) {
+        const long r = net::recv(c, b, sizeof(b));
+        for (long i = 0; i < r; ++i) {
             ++b[i];
         }
-        ::send(c, b, static_cast<std::size_t>(r), 0);
-        ::close(c);
+        if (r > 0) {
+            net::send(c, b, static_cast<std::size_t>(r));
+        }
+        net::close(c);
     });
 
     WsBridge bridge;
     const uint16_t port = 57701;
     REQUIRE(bridge.start(port, target));
 
-    const int ws = ::socket(AF_INET, SOCK_STREAM, 0);
-    a.sin_port = htons(port);
-    REQUIRE(::connect(ws, reinterpret_cast<sockaddr*>(&a), sizeof(a)) == 0);
+    const net::Socket ws = net::tcpSocket();
+    REQUIRE(net::connectLocal(ws, port));
     const std::string req =
         "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
         "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n";
-    ::send(ws, req.data(), req.size(), 0);
+    net::send(ws, req.data(), req.size());
     auto readSome = [ws](std::string& into, const std::string& until) {
         char b[512];
         for (int i = 0; i < 40 && into.find(until) == std::string::npos; ++i) {
-            pollfd pf{ws, POLLIN, 0};
-            if (::poll(&pf, 1, 50) > 0) {
-                const ssize_t r = ::recv(ws, b, sizeof(b), 0);
+            net::PollEntry pf{ws, net::kPollIn, 0};
+            if (net::poll(&pf, 1, 50) > 0) {
+                const long r = net::recv(ws, b, sizeof(b));
                 if (r <= 0) {
                     break;
                 }
@@ -113,7 +104,7 @@ TEST_CASE("The bridge pipes a WebSocket client to a TCP port", "[app]") {
     for (int i = 0; i < 3; ++i) {
         frame.push_back(msg[i] ^ mask[i]);
     }
-    ::send(ws, frame.data(), frame.size(), 0);
+    net::send(ws, frame.data(), frame.size());
     std::string back;
     readSome(back, std::string("\x0b\x15\x1f", 3));
     REQUIRE(back.size() >= 5);
@@ -121,8 +112,8 @@ TEST_CASE("The bridge pipes a WebSocket client to a TCP port", "[app]") {
     CHECK(back.substr(2, 3) == std::string("\x0b\x15\x1f", 3));
 
     echo.join();
-    ::close(ws);
-    ::close(srv);
+    net::close(ws);
+    net::close(srv);
     bridge.stop();
 }
 

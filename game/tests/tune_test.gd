@@ -64,9 +64,7 @@ func _check_panel() -> void:
 		fails.append("the slider apply line was filtered out")
 	sim = FpvSim.new()
 	root.add_child(sim)
-	var sitl := OS.get_environment("FPV_SITL")
-	if sitl.is_empty():
-		sitl = ProjectSettings.globalize_path("res://").path_join("../build/sitl/betaflight_SITL").simplify_path()
+	var sitl := SitlPath.find()
 	if not sim.start(sitl, OS.get_user_data_dir().path_join("sitl-tune-test"), preset.json, preset.cli + "\n" + extra):
 		_done("SITL not found at " + sitl)
 

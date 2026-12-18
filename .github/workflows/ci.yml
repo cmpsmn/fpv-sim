@@ -45,3 +45,83 @@ jobs:
           echo "GODOT=$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" >> "$GITHUB_ENV"
       - name: Godot smoke test (arm and climb through the extension)
         run: scripts/run_game.sh --smoke
+
+  # Windows: Betaflight SITL built with Cygwin (a normal .exe with cygwin1.dll beside it),
+  # the sim and Godot extension with MSVC, then the same tests as on Linux and an exported
+  # game as a build artifact (fpv-sim-windows).
+  windows:
+    runs-on: windows-2022
+    env:
+      GODOT_VERSION: 4.7.2
+    steps:
+      - name: Keep LF line endings (bash scripts, Betaflight patches)
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: cygwin/cygwin-install-action@v4
+        with:
+          packages: gcc-core make git python3 which
+      - name: Build Betaflight SITL (Cygwin)
+        shell: C:\cygwin\bin\bash.exe --noprofile --norc -eo pipefail -o igncr '{0}'
+        run: |
+          export PATH=/usr/bin:$PATH
+          git config --global core.autocrlf false
+          git config --global --add safe.directory '*'
+          scripts/build_sitl.sh
+          ls -l build/sitl
+      - name: Build sim and Godot extension (MSVC)
+        shell: bash
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DFPV_BUILD_GDEXT=ON
+          cmake --build build --config Release --parallel 4
+      - name: Test
+        shell: bash
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Lockstep hover with Betaflight in the loop (20 s sim)
+        shell: bash
+        run: build/apps/Release/fpv-headless.exe build/sitl/betaflight_SITL.exe 20 "$RUNNER_TEMP/fpv-headless"
+      - name: Install Godot
+        shell: bash
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/godot.zip" "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_win64.exe.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          echo "GODOT=$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}-stable_win64_console.exe" >> "$GITHUB_ENV"
+      - name: Godot smoke test (arm and climb through the extension)
+        shell: bash
+        run: scripts/run_game.sh --smoke
+      - name: Cache Godot export templates
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/templates.tpz
+          key: godot-templates-${{ env.GODOT_VERSION }}
+      - name: Export the game
+        shell: bash
+        run: |
+          tpz="$RUNNER_TEMP/templates.tpz"
+          if [ ! -f "$tpz" ]; then
+            curl -sSL -o "$tpz" "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          fi
+          dest="$APPDATA/Godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$dest"
+          unzip -q -j -o "$tpz" templates/windows_release_x86_64.exe templates/windows_release_x86_64_console.exe \
+            templates/windows_debug_x86_64.exe templates/windows_debug_x86_64_console.exe templates/version.txt -d "$dest"
+          out=build/export/windows
+          mkdir -p "$out/sitl"
+          "$GODOT" --headless --path game --export-release "Windows Desktop" "$PWD/$out/fpv-sim.exe"
+          cp build/sitl/betaflight_SITL.exe build/sitl/*.dll "$out/sitl/"
+          ls -lR "$out"
+      - name: Exported game starts Betaflight and flies (headless, 20 s)
+        shell: bash
+        run: |
+          out=build/export/windows
+          set +e
+          FPV_SITL= timeout 120 "$out/fpv-sim.console.exe" --headless --quit-after 2400 > "$RUNNER_TEMP/export-run.log" 2>&1
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/export-run.log"
+          test "$code" = 0
+          ! grep -E "SCRIPT ERROR|Can't open dynamic library|SITL binary not found" "$RUNNER_TEMP/export-run.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fpv-sim-windows
+          path: build/export/windows
+          retention-days: 30
