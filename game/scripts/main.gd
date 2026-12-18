@@ -4,7 +4,7 @@ extends Node3D
 ##
 ## Keys: R reset (fresh battery), C FPV or chase camera, M next map, H debug overlay,
 ## Up/Down camera uptilt, Left/Right camera FOV, L video latency, B drone builder,
-## T quick tune, F2 or A Betaflight App, F1 radio sticks, F3 radio switches, F11 window/full screen, Esc quit.
+## T quick tune, E map editor, F2 or A Betaflight App, F1 radio sticks, F3 radio switches, F11 window/full screen, Esc quit.
 ## Without an arm switch the drone arms by itself once the throttle is down.
 ## Only letters, arrows and function keys, so it works the same on German and US layouts.
 
@@ -30,6 +30,7 @@ var wizard_error := ""
 var builder: DroneBuilder
 var tune: QuickTune
 var app: BetaflightAppPanel
+var editor: MapEditor
 var _seen_reboots := 0
 var _quit_until := 0.0  # Esc pressed once during the radio setup: a second Esc quits
 var laps := LapTimer.new()  # timed laps on maps with gates
@@ -56,14 +57,14 @@ var _bad_pose_logged := false
 func _ready() -> void:
 	settings.load(SETTINGS_PATH)
 	map_name = settings.get_value("game", "map", "hall")
-	if not map_name in World.MAPS:
+	if not map_name in World.all_maps():
 		map_name = "hall"
 	uptilt_deg = settings.get_value("camera", "uptilt_deg", uptilt_deg)
 	fov_deg = settings.get_value("camera", "fov_deg", fov_deg)
 	latency_ms = settings.get_value("camera", "latency_ms", latency_ms)
 	show_debug = settings.get_value("game", "debug_overlay", show_debug)
 	var env_map := OS.get_environment("FPV_MAP")
-	if env_map in World.MAPS:
+	if env_map in World.all_maps():
 		map_name = env_map
 
 	drone = World.build_drone()
@@ -106,6 +107,14 @@ func _ready() -> void:
 	layer.add_child(tune)
 	app = BetaflightAppPanel.new()
 	layer.add_child(app)
+	editor = MapEditor.new()
+	editor.visible = false
+	layer.add_child(editor)
+	editor.fly_requested.connect(func(id: String):
+		_load_map(id)
+		_toast("Flying %s" % current_map.get("title", id)))
+	# A map file dropped on the window: check it, add it to the player's maps and fly it.
+	get_window().files_dropped.connect(_on_files_dropped)
 	tune.apply_requested.connect(func():
 		_fly(drone_entry)
 		_toast("Restarting Betaflight with the new tune"))
@@ -130,6 +139,8 @@ func _ready() -> void:
 	# FPV_BUILDER=1 / FPV_TUNE=1: open the builder or the tune panel on start (screenshots).
 	if OS.get_environment("FPV_BUILDER") != "":
 		builder.open(drone_key)
+	elif OS.get_environment("FPV_EDITOR") != "":
+		editor.open(OS.get_environment("FPV_EDITOR") if OS.get_environment("FPV_EDITOR").begins_with("user/") else "")
 	elif OS.get_environment("FPV_TUNE") != "":
 		tune.open(drone_key, drone_entry.get("cli", ""))
 
@@ -179,7 +190,23 @@ func _on_reset_fc(entry: Dictionary) -> void:
 
 
 func _menu_open() -> bool:
-	return builder.visible or tune.visible or app.visible
+	return builder.visible or tune.visible or app.visible or editor.visible
+
+
+func _on_files_dropped(files: PackedStringArray) -> void:
+	for f in files:
+		if f.get_extension().to_lower() != FpvMap.EXT:
+			_toast("Only .fpvmap map files can be dropped here")
+			continue
+		var r := FpvMap.import_file(f)
+		if not r.ok:
+			_toast("Map not imported: %s" % r.error)
+			continue
+		if editor.visible:
+			editor.load_map(r.id)
+		else:
+			_load_map(r.id)
+		_toast("Imported %s" % current_map.get("title", r.id) if not editor.visible else "Imported %s" % r.id)
 
 
 func _on_fly_requested(entry: Dictionary) -> void:
@@ -237,7 +264,7 @@ func _load_map(new_map: String) -> void:
 	history.clear()
 	settings.set_value("game", "map", map_name)
 	settings.save(SETTINGS_PATH)
-	_toast(World.title(map_name))
+	_toast(current_map.get("title", World.title(map_name)))
 
 
 ## Sets the air for the zone the drone is in: still room air inside a house on an outdoor
@@ -289,6 +316,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	var key: int = event.keycode
 	if event.echo and not key in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]:
 		return
+	if editor.visible:
+		return  # the editor takes its own keys
 	if _menu_open():
 		if key == KEY_ESCAPE or (key in [KEY_F2, KEY_A] and app.visible):
 			builder.visible = false
@@ -321,6 +350,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_T:
 			if not rc.wizard_active():
 				tune.open(drone_key, drone_entry.get("cli", ""))
+		KEY_E:
+			if not rc.wizard_active():
+				# The map flying now, when it is one of the player's own; else a new map.
+				editor.open(map_name if map_name.begins_with("user/") else "")
 		KEY_F2, KEY_A:
 			# Works during the radio setup too; the setup carries on after the App closes.
 			if not app.open():
@@ -344,8 +377,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			chase_cam.current = fpv_cam.current
 			fpv_cam.current = not chase_cam.current
 		KEY_M:
-			var i := World.MAPS.find(map_name)
-			_load_map(World.MAPS[(i + 1) % World.MAPS.size()])
+			var maps := World.all_maps()
+			var i := maps.find(map_name)
+			_load_map(maps[(i + 1) % maps.size()])
 		KEY_U:
 			# Turn over by itself after resting upside down, disarmed (crash flip still works).
 			var on: bool = not settings.get_value("game", "auto_upright", true)
@@ -494,7 +528,7 @@ func _update_hud(s: Dictionary) -> void:
 		"ARMED" if s.armed else "disarmed", arm_hint,
 		" ".join(aux),
 		s.get("drone", ""),
-		World.title(map_name),
+		current_map.get("title", World.title(map_name)),
 		rc.device_name,
 		app_state,
 		pos.y,
