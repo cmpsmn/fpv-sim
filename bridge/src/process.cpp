@@ -59,8 +59,13 @@ bool SitlProcess::start(const std::string& binary, const std::string& workdir, c
     sa.nLength = sizeof(sa);
     sa.bInheritHandle = TRUE;
     const std::wstring wlog = widen(log_path);
-    HANDLE log = ::CreateFileW(wlog.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+    // A plain writable handle positioned at the end: Cygwin programs (SITL is one) write
+    // nothing through an append-only handle.
+    HANDLE log = ::CreateFileW(wlog.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                &sa, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (log != INVALID_HANDLE_VALUE) {
+        ::SetFilePointer(log, 0, nullptr, FILE_END);
+    }
 
     STARTUPINFOW si{};
     si.cb = sizeof(si);
