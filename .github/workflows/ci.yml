@@ -86,7 +86,21 @@ jobs:
       - name: Betaflight log of the lockstep hover
         if: failure()
         shell: bash
-        run: cat "$RUNNER_TEMP/fpv-headless/sitl.log" || true
+        run: |
+          ls -la "$RUNNER_TEMP/fpv-headless" || true
+          cat "$RUNNER_TEMP/fpv-headless/sitl.log" || true
+      - name: Betaflight crash dump, if any
+        if: failure()
+        shell: C:\cygwin\bin\bash.exe --noprofile --norc -eo pipefail -o igncr '{0}'
+        run: |
+          export PATH=/usr/bin:$PATH
+          for f in "$(cygpath -u "$RUNNER_TEMP")"/fpv-headless/*.stackdump; do
+            [ -f "$f" ] || continue
+            cat "$f"
+            # Exception line "...at rip=00100401234" and frame lines "<frame> <function> (args)".
+            { grep -o 'rip=[0-9A-Fa-f]*' "$f" | cut -d= -f2; awk '/^[0-9A-Fa-f]+ +[0-9A-Fa-f]+ /{print $2}' "$f"; } |
+              sed 's/^/0x/' | addr2line -f -e build/betaflight/obj/main/betaflight_SITL.elf || true
+          done
       - name: Install Godot
         shell: bash
         run: |
