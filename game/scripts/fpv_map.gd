@@ -30,7 +30,8 @@ extends RefCounted
 ##   shapes: [{type "box"|"rbox"|"cylinder"|"sphere", size [x, y, z] (box), radius, radius_top,
 ##             height (cylinder), pos, rot [x, y, z], material, color [r, g, b], solid}]
 ##   indoor: [{min [x, y, z], max [x, y, z]}]: still air inside these (houses on outdoor maps)
-##   editor: {underlay: {metres_per_px, origin [x, z], opacity}} (the editor's own state)
+##   editor: {wall_height, underlay: {metres_per_px, origin [x, z], opacity}} (the editor's
+##       own state; origin is where the image's top left corner lies)
 ## Timed gates are "gate" items, in lap order.
 
 const FORMAT := "fpvmap"
@@ -67,7 +68,7 @@ static func blank(title := "My map", outdoor := false) -> Dictionary:
 		"surfaces": {"floor": "grass" if outdoor else "floor", "ceiling": "ceiling"},
 		"draw_shell": false, "spawn": {"pos": [0.0, 0.0, 0.0], "yaw": 0.0},
 		"ambient": 0.5 if outdoor else 0.35, "turbulence_ms": 0.8,
-		"lights": [], "walls": [], "items": [], "shapes": [], "indoor": [], "editor": {},
+		"lights": [], "walls": [], "items": [], "shapes": [], "indoor": [], "editor": {"wall_height": 2.6},
 	}
 
 
@@ -263,10 +264,12 @@ static func clean(src: Dictionary, warnings: Array = []) -> Dictionary:
 			var hi := _vec3(z.get("max", null), Vector3.ZERO)
 			d.indoor.append({"min": _arr3(lo.min(hi)), "max": _arr3(lo.max(hi))})
 	var ed = src.get("editor", {})
-	if ed is Dictionary and ed.get("underlay", null) is Dictionary:
-		var u: Dictionary = ed.underlay
-		d.editor = {"underlay": {"metres_per_px": _num(u.get("metres_per_px", 0.01), 0.0001, 10, 0.01),
-			"origin": _arr2(_vec2(u.get("origin", null), Vector2.ZERO)), "opacity": _num(u.get("opacity", 0.6), 0, 1, 0.6)}}
+	if ed is Dictionary:
+		d.editor = {"wall_height": _num(ed.get("wall_height", 2.6), 0.5, 20, 2.6)}
+		if ed.get("underlay", null) is Dictionary:
+			var u: Dictionary = ed.underlay
+			d.editor.underlay = {"metres_per_px": _num(u.get("metres_per_px", 0.01), 0.0001, 10, 0.01),
+				"origin": _arr2(_vec2(u.get("origin", null), Vector2.ZERO)), "opacity": _num(u.get("opacity", 0.6), 0, 1, 0.6)}
 	return d
 
 
