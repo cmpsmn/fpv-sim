@@ -107,20 +107,7 @@ static func _shell(k: DetailKit) -> void:
 ## Sofa, coffee table and rug.
 static func _sofa_corner(k: DetailKit) -> void:
 	var sz := 1.95
-	k.rbox(Vector3(2.2, 0.24, 0.9), Vector3(0, 0.2, sz), "sofa", 0.05)
-	k.rbox(Vector3(2.2, 0.5, 0.2), Vector3(0, 0.55, sz + 0.35), "sofa", 0.07)
-	for x in [-1.06, 1.06]:
-		k.rbox(Vector3(0.2, 0.62, 0.92), Vector3(x, 0.38, sz), "sofa", 0.08)
-	for i in 3:
-		var x := -0.64 + i * 0.64
-		k.rbox(Vector3(0.63, 0.16, 0.7), Vector3(x, 0.39, sz - 0.07), "sofa", 0.06)
-		k.rbox(Vector3(0.62, 0.44, 0.18), Vector3(x, 0.68, sz + 0.2), "sofa", 0.08, Vector3(-12, 0, 0))
-	k.rbox(Vector3(0.42, 0.4, 0.13), Vector3(-0.72, 0.64, sz + 0.05), "pillow", 0.06, Vector3(-15, 12, 8))
-	k.rbox(Vector3(0.38, 0.38, 0.12), Vector3(0.78, 0.63, sz + 0.06), "pillow2", 0.06, Vector3(-15, -10, -6))
-	k.rbox(Vector3(0.38, 0.38, 0.12), Vector3(0.38, 0.62, sz + 0.1), "pillow", 0.06, Vector3(-18, 8, 4))
-	for x in [-1.0, 1.0]:
-		for z in [sz - 0.38, sz + 0.38]:
-			k.cyl(0.018, 0.012, 0.08, Vector3(x, 0.04, z), "walnut", Vector3.ZERO, false)
+	Furniture.sofa(k, Vector3(0, 0, sz), 180.0, 2.3, "sofa", "pillow")
 	# Coffee table: rounded top, a lower shelf, tapered legs, a few things on top.
 	var ct := Vector3(0, 0, 0.75)
 	k.rbox(Vector3(1.1, 0.04, 0.55), ct + Vector3(0, 0.42, 0), "oak", 0.018)
@@ -162,25 +149,7 @@ static func _tv(k: DetailKit) -> void:
 ## Dining table, four chairs, a vase and plates, the pendant lamp.
 static func _dining(k: DetailKit) -> void:
 	var dt := Vector3(-1.7, 0, -1.0)
-	k.rbox(Vector3(1.4, 0.04, 0.8), dt + Vector3(0, 0.74, 0), "oak", 0.02)
-	for x in [-0.6, 0.6]:
-		for z in [-0.3, 0.3]:
-			k.cyl(0.025, 0.017, 0.72, dt + Vector3(x, 0.36, z), "oak", Vector3(z * 12, 0, -x * 6))
-	for c in [[Vector3(-0.35, 0, -0.62), 0.0], [Vector3(0.35, 0, -0.62), 0.0],
-			[Vector3(-0.35, 0, 0.62), 180.0], [Vector3(0.35, 0, 0.62), 180.0]]:
-		var cx := Transform3D(Basis(Vector3.UP, deg_to_rad(c[1])), dt + c[0])
-		k.shape_at(Vector3(0.44, 0.045, 0.42), cx * DetailKit.xform(Vector3(0, 0.46, 0), Vector3.ZERO), "black", 0.02)
-		k.shape_at(Vector3(0.42, 0.3, 0.035), cx * DetailKit.xform(Vector3(0, 0.78, -0.2), Vector3(-10, 0, 0)), "black", 0.015)
-		for lx in [-0.18, 0.18]:
-			for lz in [-0.17, 0.17]:
-				k.cyl_at(0.013, 0.01, 0.45, cx * DetailKit.xform(Vector3(lx, 0.225, lz), Vector3(-lz * 25, 0, lx * 25)), "oak")
-		for bx in [-0.15, 0.15]:
-			k.cyl_at(0.01, 0.01, 0.33, cx * DetailKit.xform(Vector3(bx, 0.62, -0.19), Vector3(-8, 0, 0)), "oak", false)
-	k.cyl(0.05, 0.035, 0.22, dt + Vector3(0, 0.87, 0), "ceramic")
-	for i in 5:
-		var a := i * TAU / 5.0
-		k.dynamic_gi(k.ball(0.04, dt + Vector3(cos(a) * 0.07, 1.02 + (i % 2) * 0.05, sin(a) * 0.07), ["fruit2", "art3", "pillow"][i % 3]))
-	k.solid_only(Vector3(0.22, 0.14, 0.22), dt + Vector3(0, 1.04, 0))
+	Furniture.dining(k, dt, 0.0, 1.4, 0.8, "black")
 	for p in [Vector3(-0.35, 0, -0.25), Vector3(0.35, 0, 0.25)]:
 		k.cyl(0.12, 0.1, 0.015, dt + p + Vector3(0, 0.768, 0), "ceramic", Vector3.ZERO, false)
 	# Pendant lamp: a cord and a shade to dodge.

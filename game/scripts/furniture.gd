@@ -13,34 +13,45 @@ const BOOKS := [Color(0.85, 0.3, 0.3), Color(0.3, 0.5, 0.8), Color(0.95, 0.8, 0.
 
 static func sofa(k: DetailKit, p: Vector3, yaw: float, w := 2.2, key := "sofa", pillow := "pillow") -> void:
 	k.place(p, yaw)
-	var n := maxi(2, int(round(w / 0.72)))
-	var cw := (w - 0.4) / n
-	k.rbox(Vector3(w, 0.24, 0.9), Vector3(0, 0.2, 0), key, 0.05)
-	k.rbox(Vector3(w, 0.5, 0.2), Vector3(0, 0.55, -0.35), key, 0.07)
-	for x in [-(w / 2 - 0.1), w / 2 - 0.1]:
-		k.rbox(Vector3(0.2, 0.62, 0.92), Vector3(x, 0.38, 0), key, 0.08)
-	for i in n:
-		var x := -w / 2 + 0.2 + cw * (i + 0.5)
-		k.rbox(Vector3(cw - 0.01, 0.16, 0.7), Vector3(x, 0.39, 0.07), key, 0.06)
-		k.rbox(Vector3(cw - 0.02, 0.44, 0.18), Vector3(x, 0.68, -0.2), key, 0.08, Vector3(12, 0, 0))
-	k.rbox(Vector3(0.42, 0.4, 0.13), Vector3(-w / 2 + 0.45, 0.64, -0.05), pillow, 0.06, Vector3(15, -12, 8), false)
-	k.rbox(Vector3(0.38, 0.38, 0.12), Vector3(w / 2 - 0.45, 0.63, -0.06), "pillow2", 0.06, Vector3(15, 10, -6), false)
-	for x in [-(w / 2 - 0.1), w / 2 - 0.1]:
+	var arm := 0.2
+	var n := maxi(2, int(round((w - 2 * arm) / 0.7)))
+	var cw := (w - 2 * arm) / n
+	# Base on short tapered legs, the seat deck and the back frame.
+	k.rbox(Vector3(w, 0.13, 0.9), Vector3(0, 0.165, 0), key, 0.03)
+	k.rbox(Vector3(w - 2 * arm, 0.12, 0.82), Vector3(0, 0.29, 0.02), key, 0.04)
+	k.rbox(Vector3(w, 0.46, 0.2), Vector3(0, 0.5, -0.35), key, 0.06)
+	for x in [-(w / 2 - 0.06), w / 2 - 0.06]:
 		for z in [-0.38, 0.38]:
-			k.cyl(0.018, 0.012, 0.08, Vector3(x, 0.04, z), "walnut", Vector3.ZERO, false)
+			k.cyl(0.025, 0.016, 0.1, Vector3(x, 0.05, z), "walnut", Vector3(z * 20, 0, -signf(x) * 8), false)
+	# Rolled arms.
+	for side in [-1.0, 1.0]:
+		var x: float = side * (w / 2 - arm / 2)
+		k.rbox(Vector3(arm, 0.4, 0.9), Vector3(x, 0.42, 0), key, 0.05)
+		k.cyl(0.11, 0.11, 0.9, Vector3(x + side * 0.01, 0.62, 0), key, Vector3(90, 0, 0))
+	# Plump seat cushions and back cushions leaning back.
+	for i in n:
+		var x := -w / 2 + arm + cw * (i + 0.5)
+		k.rbox(Vector3(cw - 0.015, 0.17, 0.68), Vector3(x, 0.43, 0.06), key, 0.07)
+		k.rbox(Vector3(cw - 0.02, 0.5, 0.2), Vector3(x, 0.74, -0.2), key, 0.09, Vector3(-14, 0, 0))
+	# Scatter cushions.
+	k.rbox(Vector3(0.44, 0.42, 0.14), Vector3(-w / 2 + arm + 0.28, 0.72, -0.04), pillow, 0.08, Vector3(-18, 14, 8), false)
+	k.rbox(Vector3(0.4, 0.4, 0.13), Vector3(w / 2 - arm - 0.28, 0.71, -0.05), "pillow2", 0.08, Vector3(-18, -12, -6), false)
 	k.unplace()
 
 
 static func armchair(k: DetailKit, p: Vector3, yaw: float, key := "velvet") -> void:
 	k.place(p, yaw)
-	k.rbox(Vector3(0.8, 0.22, 0.8), Vector3(0, 0.26, 0), key, 0.05)
-	k.rbox(Vector3(0.8, 0.5, 0.16), Vector3(0, 0.6, -0.32), key, 0.07, Vector3(-8, 0, 0))
-	for x in [-0.33, 0.33]:
-		k.rbox(Vector3(0.14, 0.32, 0.75), Vector3(x, 0.5, 0), key, 0.06)
-	k.rbox(Vector3(0.52, 0.12, 0.6), Vector3(0, 0.42, 0.05), key, 0.05)
-	for x in [-0.33, 0.33]:
-		for z in [-0.33, 0.33]:
-			k.cyl(0.02, 0.012, 0.15, Vector3(x, 0.075, z), "walnut", Vector3.ZERO, false)
+	k.rbox(Vector3(0.86, 0.14, 0.84), Vector3(0, 0.17, 0), key, 0.03)
+	k.rbox(Vector3(0.86, 0.6, 0.18), Vector3(0, 0.52, -0.33), key, 0.07, Vector3(-6, 0, 0))
+	for side in [-1.0, 1.0]:
+		var x: float = side * 0.36
+		k.rbox(Vector3(0.15, 0.36, 0.82), Vector3(x, 0.42, 0.01), key, 0.05)
+		k.cyl(0.085, 0.085, 0.82, Vector3(x + side * 0.01, 0.6, 0.01), key, Vector3(90, 0, 0))
+	k.rbox(Vector3(0.56, 0.16, 0.66), Vector3(0, 0.33, 0.06), key, 0.07)
+	k.rbox(Vector3(0.55, 0.42, 0.16), Vector3(0, 0.64, -0.2), key, 0.08, Vector3(-12, 0, 0))
+	for x in [-0.37, 0.37]:
+		for z in [-0.36, 0.36]:
+			k.cyl(0.024, 0.015, 0.1, Vector3(x, 0.05, z), "walnut", Vector3(z * 20, 0, -signf(x) * 8), false)
 	k.unplace()
 
 
@@ -144,20 +155,26 @@ static func pendant(k: DetailKit, p: Vector3, ceiling: float, y := 1.9, key := "
 # ---------------------------------------------------------------- dining
 
 static func _chair(k: DetailKit, cx: Transform3D, seat := "black", wood := "oak") -> void:
-	k.shape_at(Vector3(0.44, 0.045, 0.42), cx * DetailKit.xform(Vector3(0, 0.46, 0), Vector3.ZERO), seat, 0.02)
-	k.shape_at(Vector3(0.42, 0.3, 0.035), cx * DetailKit.xform(Vector3(0, 0.78, -0.2), Vector3(-10, 0, 0)), seat, 0.015)
-	for lx in [-0.18, 0.18]:
-		for lz in [-0.17, 0.17]:
-			k.cyl_at(0.013, 0.01, 0.45, cx * DetailKit.xform(Vector3(lx, 0.225, lz), Vector3(-lz * 25, 0, lx * 25)), wood)
+	# Upholstered seat on a wooden frame, tapered front legs, back legs that rise into the
+	# back posts, a padded back.
+	k.shape_at(Vector3(0.46, 0.06, 0.44), cx * DetailKit.xform(Vector3(0, 0.43, 0), Vector3.ZERO), wood, 0.01)
+	k.shape_at(Vector3(0.44, 0.07, 0.42), cx * DetailKit.xform(Vector3(0, 0.49, 0.01), Vector3.ZERO), seat, 0.03)
+	for lx in [-0.2, 0.2]:
+		k.shape_at(Vector3(0.04, 0.42, 0.04), cx * DetailKit.xform(Vector3(lx, 0.2, 0.19), Vector3(-3, 0, 0)), wood, 0.008)
+		k.shape_at(Vector3(0.04, 0.98, 0.04), cx * DetailKit.xform(Vector3(lx, 0.48, -0.22), Vector3(-6, 0, 0)), wood, 0.008)
+	k.shape_at(Vector3(0.38, 0.34, 0.06), cx * DetailKit.xform(Vector3(0, 0.76, -0.235), Vector3(-8, 0, 0)), seat, 0.025)
+	k.shape_at(Vector3(0.44, 0.05, 0.035), cx * DetailKit.xform(Vector3(0, 0.95, -0.25), Vector3(-8, 0, 0)), wood, 0.012)
 
 
 ## A dining table `len` long (along x) with chairs on both long sides, two per 0.7 m.
 static func dining(k: DetailKit, p: Vector3, yaw: float, len := 1.4, wid := 0.8, seat := "black") -> void:
 	k.place(p, yaw)
-	k.rbox(Vector3(len, 0.04, wid), Vector3(0, 0.74, 0), "oak", 0.02)
-	for x in [-len / 2 + 0.1, len / 2 - 0.1]:
-		for z in [-wid / 2 + 0.1, wid / 2 - 0.1]:
-			k.cyl(0.025, 0.017, 0.72, Vector3(x, 0.36, z), "oak", Vector3(z * 12, 0, -x * 6))
+	# A thick top with a soft edge on an apron and square tapered legs.
+	k.rbox(Vector3(len, 0.05, wid), Vector3(0, 0.745, 0), "oak", 0.02)
+	k.rbox(Vector3(len - 0.14, 0.08, wid - 0.14), Vector3(0, 0.68, 0), "oak", 0.005, Vector3.ZERO, false)
+	for x in [-len / 2 + 0.09, len / 2 - 0.09]:
+		for z in [-wid / 2 + 0.09, wid / 2 - 0.09]:
+			k.cyl(0.032, 0.02, 0.72, Vector3(x, 0.36, z), "oak")
 	var per_side := maxi(1, int(len / 0.7))
 	for i in per_side:
 		var x := -len / 2 + len * (i + 0.5) / per_side
@@ -229,19 +246,42 @@ static func island(k: DetailKit, p: Vector3, yaw: float, len := 2.0, stools := 3
 ## A bed, headboard at -z.
 static func bed(k: DetailKit, p: Vector3, yaw: float, w := 1.8, l := 2.1, blanket := "blanket") -> void:
 	k.place(p, yaw)
-	k.rbox(Vector3(w + 0.1, 0.3, l + 0.05), Vector3(0, 0.2, 0), "walnut", 0.02)
-	k.rbox(Vector3(w, 0.22, l - 0.05), Vector3(0, 0.45, 0.02), "bedding", 0.06)
-	k.rbox(Vector3(w + 0.12, 1.0, 0.1), Vector3(0, 0.6, -l / 2 - 0.02), "velvet", 0.04)
-	k.rbox(Vector3(w + 0.04, 0.06, l * 0.6), Vector3(0, 0.58, l * 0.2), blanket, 0.03)
-	k.rbox(Vector3(w + 0.06, 0.4, 0.04), Vector3(0, 0.4, l / 2 - 0.04 + 0.1), blanket, 0.02, Vector3.ZERO, false)
-	for x in [-w / 4, w / 4]:
-		k.rbox(Vector3(w / 2 - 0.12, 0.14, 0.4), Vector3(x, 0.64, -l / 2 + 0.3), "bedding", 0.06, Vector3(-20, 0, 0))
+	# Frame on legs, mattress, a duvet that hangs over the sides and the foot.
+	k.rbox(Vector3(w + 0.1, 0.22, l + 0.05), Vector3(0, 0.22, 0), "walnut", 0.02)
+	for x in [-w / 2, w / 2]:
+		for z in [-l / 2 + 0.05, l / 2]:
+			k.rbox(Vector3(0.07, 0.12, 0.07), Vector3(x, 0.06, z), "walnut", 0.01, Vector3.ZERO, false)
+	k.rbox(Vector3(w, 0.24, l - 0.05), Vector3(0, 0.44, 0.02), "bedding", 0.08)
+	var dl := l * 0.7
+	var dz := l / 2 - dl / 2 + 0.04
+	k.rbox(Vector3(w + 0.08, 0.08, dl), Vector3(0, 0.6, dz), blanket, 0.04)
 	for side in [-1.0, 1.0]:
-		var x: float = side * (w / 2 + 0.32)
-		k.rbox(Vector3(0.45, 0.5, 0.4), Vector3(x, 0.25, -l / 2 + 0.22), "walnut", 0.015)
-		k.cyl(0.07, 0.09, 0.3, Vector3(x, 0.65, -l / 2 + 0.22), "ceramic")
-		k.cyl(0.14, 0.16, 0.2, Vector3(x, 0.88, -l / 2 + 0.22), "shade", Vector3.ZERO, true, false)
-	k.lamp(Vector3(w / 2 + 0.32, 0.8, -l / 2 + 0.22), 0.25, 2.5)
+		k.rbox(Vector3(0.04, 0.32, dl), Vector3(side * (w / 2 + 0.03), 0.47, dz), blanket, 0.02, Vector3.ZERO, false)
+	k.rbox(Vector3(w + 0.08, 0.32, 0.04), Vector3(0, 0.47, l / 2 + 0.05), blanket, 0.02, Vector3.ZERO, false)
+	# A folded throw across the foot.
+	k.rbox(Vector3(w + 0.12, 0.05, 0.42), Vector3(0, 0.66, l / 2 - 0.3), "pillow2", 0.02, Vector3.ZERO, false)
+	# A tall upholstered headboard with vertical channels.
+	var hz := -l / 2 - 0.04
+	k.rbox(Vector3(w + 0.24, 1.25, 0.1), Vector3(0, 0.72, hz), "velvet", 0.04)
+	var ch := 6
+	for i in ch:
+		var x := -(w + 0.1) / 2 + (w + 0.1) * (i + 0.5) / ch
+		k.rbox(Vector3((w + 0.1) / ch - 0.025, 0.95, 0.06), Vector3(x, 0.86, hz + 0.06), "velvet", 0.028, Vector3.ZERO, false)
+	# Pillows: two big ones against the headboard, two in front.
+	for x in [-w / 4, w / 4]:
+		k.rbox(Vector3(w / 2 - 0.1, 0.5, 0.15), Vector3(x, 0.84, -l / 2 + 0.16), "bedding", 0.08, Vector3(-16, 0, 0))
+		k.rbox(Vector3(w / 2 - 0.18, 0.16, 0.42), Vector3(x, 0.68, -l / 2 + 0.42), "pillow", 0.07, Vector3(-24, 0, 0), false)
+	# Bedside tables with a drawer and a lamp.
+	for side in [-1.0, 1.0]:
+		var x: float = side * (w / 2 + 0.34)
+		k.rbox(Vector3(0.48, 0.52, 0.42), Vector3(x, 0.3, -l / 2 + 0.24), "walnut", 0.015)
+		k.box(Vector3(0.4, 0.005, 0.01), Vector3(x, 0.42, -l / 2 + 0.455), "black", Vector3.ZERO, false)
+		k.cyl(0.015, 0.015, 0.08, Vector3(x, 0.48, -l / 2 + 0.46), "gold", Vector3(90, 0, 0), false)
+		for lx in [-0.2, 0.2]:
+			k.cyl(0.015, 0.01, 0.06, Vector3(x + lx, 0.03, -l / 2 + 0.24), "walnut", Vector3.ZERO, false)
+		k.cyl(0.07, 0.09, 0.28, Vector3(x, 0.7, -l / 2 + 0.22), "ceramic")
+		k.cyl(0.13, 0.17, 0.22, Vector3(x, 0.94, -l / 2 + 0.22), "shade", Vector3.ZERO, true, false)
+	k.lamp(Vector3(w / 2 + 0.34, 0.85, -l / 2 + 0.22), 0.25, 2.5)
 	k.unplace()
 
 
