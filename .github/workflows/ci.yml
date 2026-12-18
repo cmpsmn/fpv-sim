@@ -60,6 +60,8 @@ jobs:
       - uses: cygwin/cygwin-install-action@v4
         with:
           packages: gcc-core make git python3 which
+          # Only the SITL step uses Cygwin (by its bash); its git on PATH would break checkout's cleanup.
+          add-to-path: false
       - name: Build Betaflight SITL (Cygwin)
         shell: C:\cygwin\bin\bash.exe --noprofile --norc -eo pipefail -o igncr '{0}'
         run: |

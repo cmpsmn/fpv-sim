@@ -45,6 +45,9 @@ JOBS=$(( NCPU > 3 ? NCPU - 2 : 1 ))
 MAKE_ARGS=()
 if [ "$WINDOWS" = 1 ]; then
     MAKE_ARGS+=(PYTHON=python3)  # Betaflight's windows.mk expects "python"; Cygwin has python3
+    # Cygwin's gcc 14 crashes in link-time optimisation (lto1 internal compiler error), so
+    # build without -flto; the other optimisation flags stay as Betaflight sets them.
+    MAKE_ARGS+=("OPTIMISATION_BASE=-ffast-math -fmerge-all-constants")
 fi
 make TARGET=SITL ARM_SDK_DIR="$FAKE_SDK" EXTRA_FLAGS="-DSIMULATOR_LOCKSTEP" ${MAKE_ARGS[@]+"${MAKE_ARGS[@]}"} -j"$JOBS"
 
