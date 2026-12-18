@@ -58,6 +58,7 @@ func _run() -> void:
 	ed.add_item("vanity", Vector2(1.95, 1.05), 90.0)
 	ed.data.items[-1].params.width = 0.8
 	ed.set_spawn(Vector2(-0.2, 0.6), 90.0)
+	ed._sync_controls()
 	var id: String = await ed.save()
 	print("editor_shot: saved %s" % id)
 
@@ -95,7 +96,7 @@ func _run() -> void:
 	cam.keep_aspect = Camera3D.KEEP_WIDTH
 	cam.near = 0.01
 	var views := [[Vector3(-0.2, 1.1, 0.6), Vector3(-2.5, 0.6, -1.6)], [Vector3(-3.4, 1.4, -2.4), Vector3(0.5, 0.6, 1.5)],
-		[Vector3(1.0, 1.2, -1.0), Vector3(3.5, 0.6, -1.8)]]
+		[Vector3(2.2, 1.4, 0.1), Vector3(3.3, 0.5, -2.2)]]
 	for i in views.size():
 		cam.position = views[i][0]
 		cam.look_at(views[i][1], Vector3.UP)
