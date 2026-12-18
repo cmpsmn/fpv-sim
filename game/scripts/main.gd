@@ -56,14 +56,14 @@ var _bad_pose_logged := false
 func _ready() -> void:
 	settings.load(SETTINGS_PATH)
 	map_name = settings.get_value("game", "map", "hall")
-	if not map_name in World.MAPS:
+	if not map_name in World.all_maps():
 		map_name = "hall"
 	uptilt_deg = settings.get_value("camera", "uptilt_deg", uptilt_deg)
 	fov_deg = settings.get_value("camera", "fov_deg", fov_deg)
 	latency_ms = settings.get_value("camera", "latency_ms", latency_ms)
 	show_debug = settings.get_value("game", "debug_overlay", show_debug)
 	var env_map := OS.get_environment("FPV_MAP")
-	if env_map in World.MAPS:
+	if env_map in World.all_maps():
 		map_name = env_map
 
 	drone = World.build_drone()
@@ -237,7 +237,7 @@ func _load_map(new_map: String) -> void:
 	history.clear()
 	settings.set_value("game", "map", map_name)
 	settings.save(SETTINGS_PATH)
-	_toast(World.title(map_name))
+	_toast(current_map.get("title", World.title(map_name)))
 
 
 ## Sets the air for the zone the drone is in: still room air inside a house on an outdoor
@@ -344,8 +344,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			chase_cam.current = fpv_cam.current
 			fpv_cam.current = not chase_cam.current
 		KEY_M:
-			var i := World.MAPS.find(map_name)
-			_load_map(World.MAPS[(i + 1) % World.MAPS.size()])
+			var maps := World.all_maps()
+			var i := maps.find(map_name)
+			_load_map(maps[(i + 1) % maps.size()])
 		KEY_U:
 			# Turn over by itself after resting upside down, disarmed (crash flip still works).
 			var on: bool = not settings.get_value("game", "auto_upright", true)
@@ -494,7 +495,7 @@ func _update_hud(s: Dictionary) -> void:
 		"ARMED" if s.armed else "disarmed", arm_hint,
 		" ".join(aux),
 		s.get("drone", ""),
-		World.title(map_name),
+		current_map.get("title", World.title(map_name)),
 		rc.device_name,
 		app_state,
 		pos.y,

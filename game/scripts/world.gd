@@ -19,6 +19,13 @@ const WALL := 1.0  # collision thickness of floor, walls and ceiling, outside th
 ## outdoor: bool (sky, no walls or ceiling drawn), gates: [[Transform3D, width, height]]
 ## (a timed lap: fly through them in order, along -z of each)}.
 static func get_map(map_name: String) -> Dictionary:
+	# Maps stored as map files: built-in ones and the player's own (FpvMap).
+	if FpvMap.BUILTIN.has(map_name) or map_name.begins_with("user/"):
+		var d := FpvMap.load_id(map_name)
+		if not d.is_empty():
+			return FpvMap.to_world_map(d)
+		push_warning("Map %s could not be read: flying the sports hall" % map_name)
+		return FpvMap.to_world_map(FpvMap.load_id("hall"))
 	match map_name:
 		"living_room":
 			return _living_room()
@@ -36,42 +43,24 @@ static func get_map(map_name: String) -> Dictionary:
 			return _park()
 		"race_track":
 			return _race_track()
-		_:
-			return _hall()
+	return FpvMap.to_world_map(FpvMap.load_id("hall"))
 
 
 static func title(map_name: String) -> String:
+	if map_name.begins_with("user/"):
+		return FpvMap.title_of(map_name)
 	return TITLES.get(map_name, map_name)
+
+
+## Every map to fly: the built-in ones, then the player's own (user://maps).
+static func all_maps() -> Array:
+	return MAPS + FpvMap.user_maps()
 
 
 # ---------------------------------------------------------------- maps
 
 static func _at(pos: Vector3, yaw_deg: float = 0.0) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), pos)
-
-
-static func _hall() -> Dictionary:
-	var boxes: Array = []
-	# Gates: 1.2 m wide, 1 m tall openings in a loop. Two posts, top bar, bottom bar.
-	var gates := [
-		[Vector3(0, 0, -5), 0.0], [Vector3(7, 0, -3), 60.0], [Vector3(8, 0, 4), 120.0],
-		[Vector3(0, 0, 5), 180.0], [Vector3(-8, 0, 4), 240.0], [Vector3(-7, 0, -3), 300.0],
-	]
-	for g in gates:
-		var gx := _at(g[0], g[1])
-		boxes.append([Vector3(0.08, 1.6, 0.08), gx * _at(Vector3(-0.64, 0.8, 0)), "gate", true])
-		boxes.append([Vector3(0.08, 1.6, 0.08), gx * _at(Vector3(0.64, 0.8, 0)), "gate", true])
-		boxes.append([Vector3(1.36, 0.08, 0.08), gx * _at(Vector3(0, 1.6, 0)), "gate", true])
-		boxes.append([Vector3(1.36, 0.08, 0.08), gx * _at(Vector3(0, 0.6, 0)), "gate", true])
-	for b in [Vector3(3, 0.5, 1), Vector3(-3, 0.5, -1.5), Vector3(-2, 0.5, 2.5)]:
-		boxes.append([Vector3.ONE, _at(b), "block", true])
-	return {
-		"room": Vector3(24.0, 6.0, 16.0), "boxes": boxes, "pad": true,
-		"floor": "hall_floor", "wall": "hall_wall", "ceiling": "hall_wall",
-		"lights": [["sun", Vector3(-60, 30, 0), 0.8, 0.0],
-			["omni", Vector3(-6, 5.5, 0), 1.2, 14.0], ["omni", Vector3(6, 5.5, 0), 1.2, 14.0]],
-		"ambient": 0.6,
-	}
 
 
 ## The living room is drawn in detail (LivingRoom, through a DetailKit); its collision
@@ -572,6 +561,12 @@ static func build_detail(parent: Node3D, map: Dictionary) -> String:
 
 ## Builds the map's room, furniture, lights and environment under `parent`.
 static func build(parent: Node3D, map: Dictionary) -> void:
+	if map.has("fpvmap"):
+		# A map file: drawn live through a DetailKit (no baked scenes for these).
+		var k := DetailKit.new(parent, DetailKit.Mode.LIVE)
+		FpvMap.build(k, map.fpvmap)
+		k.merge(20.0 if map.get("outdoor", false) else 8.0)
+		return
 	if map.has("detail"):
 		build_detail(parent, map)
 		return
