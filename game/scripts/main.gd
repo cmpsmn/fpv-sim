@@ -226,7 +226,7 @@ func _load_map(new_map: String) -> void:
 	var planes := World.aero_planes(map)
 	sim.set_aero_planes(planes[0], planes[1])
 	var boxes := World.collision_boxes(map)
-	sim.set_collision_boxes(boxes[0], boxes[1], boxes[2])
+	sim.set_collision_boxes(boxes[0], boxes[1], boxes[2], boxes[3], boxes[4])
 	current_map = map
 	indoor_zones = map.get("indoor", [])
 	_indoor_zone = -2

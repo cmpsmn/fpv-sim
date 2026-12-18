@@ -114,7 +114,7 @@ static func bookshelf(k: DetailKit, p: Vector3, yaw: float, w := 1.0, h := 1.9) 
 				x += 0.08
 				continue
 			var col: Color = BOOKS[k.rng.randi() % BOOKS.size()]
-			k.dynamic_gi(k.rbox(Vector3(bw, bh, 0.22), Vector3(x + bw / 2, y + 0.015 + bh / 2, 0.02), "art1", 0.004,
+			k.dynamic_gi(k.rbox(Vector3(bw, bh, 0.22), Vector3(x + bw / 2, y + 0.015 + bh / 2, 0.02), "art1", 0.0,
 				Vector3.ZERO, false, col.darkened(0.25)))
 			x += bw + 0.003
 	k.unplace()
@@ -382,9 +382,8 @@ static func tree(k: DetailKit, p: Vector3, h := 8.0, crown := 4.0, low := 2.5) -
 		var xv := yv.cross(Vector3.FORWARD if absf(yv.z) < 0.9 else Vector3.RIGHT).normalized()
 		var xf := Transform3D(Basis(xv, yv, xv.cross(yv)), fork + reach * 0.5)
 		k.cyl_at(0.05 + h * 0.004, 0.08 + h * 0.007, reach.length(), xf, "bark", false)
-	k.solid_only(Vector3(crown * 0.8, top * 0.8, crown * 0.8), Vector3(0, low + top * 0.45, 0))
 	for i in balls.size():
-		k.ball(balls[i][1], balls[i][0], "foliage" if i % 3 else "foliage_light", Vector3(1, 0.8, 1))
+		k.ball(balls[i][1], balls[i][0], "foliage" if i % 3 else "foliage_light", Vector3(1, 0.8, 1), Vector3.ZERO, true)
 	k.unplace()
 
 

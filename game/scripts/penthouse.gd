@@ -39,7 +39,10 @@ static func _building(k: DetailKit) -> void:
 	for side in 4:
 		var yaw := side * 90.0
 		var out := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)), Vector3.ZERO) * Vector3(0, 0, 10.5)
-		City.house(k, out, yaw, 34.0, 13.0, floors, "facade_ochre" if side % 2 == 0 else "facade_cream", true, true, false)
+		# Front and back wings run the full 34 m; the side wings fit between them, so no
+		# two facades lie in the same plane at the corners.
+		var w := 34.0 if side % 2 == 0 else 34.0 - 2 * 13.0
+		City.house(k, out, yaw, w, 13.0, floors, "facade_ochre" if side % 2 == 0 else "facade_cream", true, true, false)
 	k.box(Vector3(34, 0.3, 34), Vector3(0, ROOF - 0.15, 0), "paving")
 	# Balustrade: stone rail on little columns, all round the roof edge.
 	for side in 4:

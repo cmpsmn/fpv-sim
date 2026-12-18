@@ -149,7 +149,8 @@ void FpvSim::set_aero_planes(const PackedVector3Array& points, const PackedVecto
 }
 
 void FpvSim::set_collision_boxes(const PackedVector3Array& centers, const PackedVector3Array& half_extents,
-                                 const Array& rotations) {
+                                 const Array& rotations, const PackedInt32Array& kinds,
+                                 const PackedVector2Array& radii) {
     if (!runner_) {
         return;
     }
@@ -164,6 +165,19 @@ void FpvSim::set_collision_boxes(const PackedVector3Array& centers, const Packed
         b.half = {std::fabs(h.z), std::fabs(h.x), std::fabs(h.y)};
         const Quaternion q = rotations[i];
         b.rotation = {q.w, -q.z, q.x, -q.y};
+        // Kinds: 0 box, 1 cylinder or cone (radii: top, bottom), 2 sphere (radii.x).
+        if (i < kinds.size() && i < radii.size()) {
+            const int kind = kinds[i];
+            const Vector2 r = radii[i];
+            if (kind == 1) {
+                b.kind = fpv::CollisionBox::Kind::Cylinder;
+                b.radius_top = r.x;
+                b.radius_bottom = r.y;
+            } else if (kind == 2) {
+                b.kind = fpv::CollisionBox::Kind::Sphere;
+                b.radius_top = r.x;
+            }
+        }
         boxes.push_back(b);
     }
     runner_->setCollisionWorld(boxes.empty() ? nullptr : std::make_shared<const fpv::CollisionWorld>(boxes));
@@ -243,8 +257,8 @@ void FpvSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_spawn", "ground", "yaw_deg"), &FpvSim::set_spawn);
     ClassDB::bind_method(D_METHOD("set_auto_upright", "on"), &FpvSim::set_auto_upright);
     ClassDB::bind_method(D_METHOD("set_aero_planes", "points", "normals"), &FpvSim::set_aero_planes);
-    ClassDB::bind_method(D_METHOD("set_collision_boxes", "centers", "half_extents", "rotations"),
-                         &FpvSim::set_collision_boxes);
+    ClassDB::bind_method(D_METHOD("set_collision_boxes", "centers", "half_extents", "rotations", "kinds", "radii"),
+                         &FpvSim::set_collision_boxes, DEFVAL(PackedInt32Array()), DEFVAL(PackedVector2Array()));
     ClassDB::bind_method(D_METHOD("get_snapshot"), &FpvSim::get_snapshot);
     ClassDB::bind_method(D_METHOD("set_atmosphere", "air"), &FpvSim::set_atmosphere);
 }

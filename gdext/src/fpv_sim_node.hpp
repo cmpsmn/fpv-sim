@@ -45,7 +45,8 @@ public:
     /// Static boxes in Godot world space: centres, half extents in each box's own axes, and
     /// one Quaternion per box.
     void set_collision_boxes(const godot::PackedVector3Array& centers, const godot::PackedVector3Array& half_extents,
-                             const godot::Array& rotations);
+                             const godot::Array& rotations, const godot::PackedInt32Array& kinds = {},
+                             const godot::PackedVector2Array& radii = {});
     godot::Dictionary get_snapshot() const;
     /// Keys (all optional): temperature_c, elevation_m, room_volume_m3 (0 outdoors),
     /// turbulence_ms, turbulence_length_m.

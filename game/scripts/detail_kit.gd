@@ -183,6 +183,10 @@ func rbox(size: Vector3, pos: Vector3, key: String, r := 0.02, rot := Vector3.ZE
 	_collide(size, xf, key, solid)
 	if not parent:
 		return null
+	if r <= 0.0:  # a plain box (books: thousands of them, 12 triangles each)
+		var bm := BoxMesh.new()
+		bm.size = size
+		return _inst(bm, xf, mat(key, col))
 	return _inst(rbox_mesh(size, r), xf, mat(key, col))
 
 
@@ -203,14 +207,14 @@ func cyl(rt: float, rb: float, h: float, pos: Vector3, key: String, rot := Vecto
 		solid := true, caps := true) -> MeshInstance3D:
 	var xf := frame * xform(pos, rot)
 	var r := maxf(rt, rb)
-	_collide(Vector3(2 * r, h, 2 * r), xf, key, solid)
+	_collide(Vector3(2 * r, h, 2 * r), xf, key, solid, 1, Vector2(rt, rb))
 	if not parent:
 		return null
 	var c := CylinderMesh.new()
 	c.top_radius = rt
 	c.bottom_radius = rb
 	c.height = h
-	c.radial_segments = 32 if r > 0.03 else 12
+	c.radial_segments = 32 if r > 0.3 else (16 if r > 0.03 else 8)
 	c.rings = 1
 	c.cap_top = caps
 	c.cap_bottom = caps
@@ -232,16 +236,24 @@ func prism(size: Vector3, pos: Vector3, key: String, rot := Vector3.ZERO, solid 
 func ball(rad: float, pos: Vector3, key: String, scl := Vector3.ONE, rot := Vector3.ZERO,
 		solid := false) -> MeshInstance3D:
 	var xf := frame * xform(pos, rot)
-	_collide(Vector3.ONE * 2.0 * rad * Vector3(scl), xf, key, solid)
+	var s := Vector3(scl)
+	if s.x == s.y and s.y == s.z:
+		_collide(Vector3.ONE * 2.0 * rad * s, xf, key, solid, 2, Vector2(rad * s.x, 0))
+	elif solid and minf(s.x, minf(s.y, s.z)) / maxf(s.x, maxf(s.y, s.z)) > 0.75:
+		# A nearly round ball (a tree's leaf clump): a sphere that fits inside it.
+		var rr := rad * minf(s.x, minf(s.y, s.z))
+		_collide(Vector3.ONE * 2.0 * rr, xf, key, solid, 2, Vector2(rr, 0))
+	else:
+		_collide(Vector3.ONE * 2.0 * rad * s, xf, key, solid)
 	xf.basis = xf.basis.scaled_local(scl)
 	if not parent:
 		return null
-	var s := SphereMesh.new()
-	s.radius = rad
-	s.height = rad * 2
-	s.radial_segments = 24 if rad > 0.05 else 12
-	s.rings = 12 if rad > 0.05 else 6
-	return _inst(s, xf, mat(key))
+	var sm := SphereMesh.new()
+	sm.radius = rad
+	sm.height = rad * 2
+	sm.radial_segments = 20 if rad > 1.0 else (14 if rad > 0.05 else 10)
+	sm.rings = 10 if rad > 1.0 else (7 if rad > 0.05 else 5)
+	return _inst(sm, xf, mat(key))
 
 
 ## Mesh with an explicit transform (chairs built in their own frame).
@@ -255,7 +267,7 @@ func shape_at(size: Vector3, xf: Transform3D, key: String, r := 0.02, solid := t
 func cyl_at(rt: float, rb: float, h: float, xf: Transform3D, key: String, solid := true) -> void:
 	xf = frame * xf
 	var r := maxf(rt, rb)
-	_collide(Vector3(2 * r, h, 2 * r), xf, key, solid)
+	_collide(Vector3(2 * r, h, 2 * r), xf, key, solid, 1, Vector2(rt, rb))
 	if not parent:
 		return
 	var c := CylinderMesh.new()
@@ -276,11 +288,13 @@ static func xform(pos: Vector3, rot_deg: Vector3) -> Transform3D:
 	return Transform3D(Basis.from_euler(rot_deg * (PI / 180.0)), pos)
 
 
-func _collide(size: Vector3, xf: Transform3D, key: String, solid: bool) -> void:
+## Records a collision shape: kind 0 box (`size`), 1 cylinder or cone (radii top and
+## bottom, height size.y), 2 sphere (radius radii.x). Same layout as the simulator takes.
+func _collide(size: Vector3, xf: Transform3D, key: String, solid: bool, kind := 0, radii := Vector2.ZERO) -> void:
 	if solid:
-		# Collision boxes are unscaled: take the scale out into the size.
+		# Collision shapes are unscaled: take the scale out into the size.
 		var s := xf.basis.get_scale()
-		boxes.append([size * s, Transform3D(xf.basis.orthonormalized(), xf.origin), key, true])
+		boxes.append([size * s, Transform3D(xf.basis.orthonormalized(), xf.origin), key, true, kind, radii * s.x])
 
 
 func _inst(mesh: Mesh, xf: Transform3D, m: Material) -> MeshInstance3D:
@@ -356,8 +370,12 @@ func rbox_mesh(size: Vector3, r: float, seg := 3) -> ArrayMesh:
 		return _meshes[key]
 	var h := size / 2.0
 	r = minf(r, minf(h.x, minf(h.y, h.z)) * 0.999)
-	if r < 0.004:
+	# Fewer segments where the rounding is too small to see: it keeps the triangle count
+	# (and the frame time) down.
+	if r < 0.012:
 		seg = 1
+	elif r < 0.04 or maxf(size.x, maxf(size.y, size.z)) < 0.6:
+		seg = 2
 	var e := h - Vector3(r, r, r)
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()

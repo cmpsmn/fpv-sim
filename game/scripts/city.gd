@@ -17,7 +17,10 @@ static func house(k: DetailKit, p: Vector3, yaw: float, w: float, d: float, floo
 	k.place(p, yaw)
 	var ground := 4.2
 	var h := ground + floors * FLOOR_H
-	k.box(Vector3(w, h, d), Vector3(0, h / 2, 0), colour, Vector3.ZERO, solid)
+	# Without a roof something else covers the top (a roof terrace): stop 5 cm short of
+	# it, so the two surfaces don't flicker through each other.
+	var body := h if roof_on else h - 0.05
+	k.box(Vector3(w, body, d), Vector3(0, body / 2, 0), colour, Vector3.ZERO, solid)
 	var fz := d / 2
 	var cols := maxi(2, int(w / 2.6))
 	var step := w / cols

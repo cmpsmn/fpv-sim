@@ -20,9 +20,15 @@ namespace fpv {
 
 /// A static box in the map (world NED). `half` is in the box's own axes.
 struct CollisionBox {
+    /// Box; upright cylinder or cone along the shape's own z (half.z is half its height,
+    /// radius_top at -z, the "up" end); sphere of radius_top.
+    enum class Kind { Box, Cylinder, Sphere };
     Vec3 center;
     Vec3 half{0.5, 0.5, 0.5};
     Quat rotation;
+    Kind kind = Kind::Box;
+    double radius_top = 0.0;
+    double radius_bottom = 0.0;
 };
 
 /// A part of the drone's shape, in body FRD relative to the centre of mass.

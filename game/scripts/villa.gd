@@ -43,7 +43,7 @@ static func build(k: DetailKit) -> void:
 	_salon_library(k)
 	_dining_kitchen(k)
 	_upper(k)
-	k.outdoor_environment(1.7, 80.0)
+	k.outdoor_environment(1.7, 50.0)
 
 
 # ---------------------------------------------------------------- shell
@@ -193,12 +193,11 @@ static func _roof(k: DetailKit) -> void:
 	# Mansard: steep slate slopes on all four sides and a low top.
 	for sz in [-1.0, 1.0]:
 		var z: float = c.y + sz * (size.y / 2 - inset / 2)
-		k.box(Vector3(size.x, slope, 0.2), Vector3(c.x, base + rise / 2, z), "slate", Vector3(sz * (90.0 - ang), 0, 0), false)
+		k.box(Vector3(size.x, slope, 0.2), Vector3(c.x, base + rise / 2, z), "slate", Vector3(sz * (90.0 - ang), 0, 0))
 	for sx in [-1.0, 1.0]:
 		var x: float = c.x + sx * (size.x / 2 - inset / 2)
-		k.box(Vector3(0.2, slope, size.y), Vector3(x, base + rise / 2, c.y), "slate", Vector3(0, 0, -sx * (90.0 - ang)), false)
+		k.box(Vector3(0.2, slope, size.y), Vector3(x, base + rise / 2, c.y), "slate", Vector3(0, 0, -sx * (90.0 - ang)))
 	k.box(Vector3(size.x - 2 * inset + 0.2, 0.2, size.y - 2 * inset + 0.2), Vector3(c.x, base + rise, c.y), "slate")
-	k.solid_only(Vector3(size.x - inset, rise, size.y - inset), Vector3(c.x, base + rise / 2, c.y))
 	k.box(Vector3(size.x - 2 * inset + 0.4, 0.12, size.y - 2 * inset + 0.4), Vector3(c.x, base + rise + 0.05, c.y), "bronze", Vector3.ZERO, false)
 	# Dormers in the slopes, over the windows below.
 	for x in [-12.5, -9.5, -6.5, 0.0, 6.5, 9.5, 12.5]:
