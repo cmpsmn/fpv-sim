@@ -50,6 +50,7 @@ var history: Array = []
 var indoor_zones: Array = []
 var current_map: Dictionary = {}
 var _indoor_zone := -2
+var _bad_pose_logged := false
 
 
 func _ready() -> void:
@@ -230,6 +231,7 @@ func _load_map(new_map: String) -> void:
 	indoor_zones = map.get("indoor", [])
 	_indoor_zone = -2
 	_apply_air(map, -1)
+	sim.set_spawn(map.get("spawn", Vector3.ZERO), map.get("spawn_yaw", 0.0))
 	sim.reset_drone()
 	rc.clear_toggles()
 	history.clear()
@@ -401,8 +403,15 @@ func _process(delta: float) -> void:
 		if lap > 0.0:
 			_toast("Lap %.2f s%s" % [lap, "  BEST" if lap == laps.best_lap else ""])
 		var frame := _delayed(s)
-		drone.position = frame[1]
-		drone.quaternion = frame[2]
+		var pos: Vector3 = frame[1]
+		var rot: Quaternion = frame[2]
+		if pos.is_finite() and rot.is_finite() and rot.is_normalized():
+			drone.position = pos
+			drone.quaternion = rot
+		elif not _bad_pose_logged:
+			# Before the first physics step the snapshot pose can be empty; say so once.
+			_bad_pose_logged = true
+			print("Drone pose not valid yet (phase %s, map %s, time %.3f): %s %s" % [s.get("phase", "?"), map_name, s.time, pos, rot])
 		osd.set_rows(frame[3])
 	osd.visible = fpv_cam.current and not _menu_open()
 	_update_chase_cam()

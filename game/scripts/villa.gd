@@ -154,7 +154,7 @@ static func _shell(k: DetailKit) -> void:
 	k.wall(Vector2(-4, LO.y), Vector2(-4, HI.y), F, "wall_cream", [[2.8, 4.4, 0.0, 3.2]])
 	k.wall(Vector2(4, LO.y), Vector2(4, HI.y), F, "wall_cream", [[2.8, 4.4, 0.0, 3.2]])
 	k.wall(Vector2(LO.x, 2), Vector2(-4, 2), G, "wall_green", [[6.0, 7.2, 0.0, 2.8]])
-	k.wall(Vector2(4, 2), Vector2(HI.x, 2), G, "wall_blue", [[3.8, 5.0, 0.0, 2.8]])
+	k.wall(Vector2(4, 2), Vector2(HI.x, 2), G, "wall_blue", [[1.0, 2.2, 0.0, 2.8]])
 	# Upper floor: landing | wings, bedroom | bath, guest room | study.
 	k.wall(Vector2(-4, LO.y), Vector2(-4, HI.y), U, "wall_cream", [[2.4, 3.4, 0.0, 2.6]], true, 0.12, F)
 	k.wall(Vector2(4, LO.y), Vector2(4, HI.y), U, "wall_cream", [[2.4, 3.4, 0.0, 2.6]], true, 0.12, F)
@@ -262,7 +262,7 @@ static func _salon_library(k: DetailKit) -> void:
 	Furniture.chandelier(k, Vector3(-11.0, 0, fz), G, 3.1, 1.1, 1.0)
 	Furniture.floor_lamp(k, Vector3(-14.2, 0, 1.2))
 	Furniture.plant(k, Vector3(-4.6, 0, 1.4), 1.2)
-	Furniture.picture(k, Vector3(-9.5, 2.3, 1.92), 180.0, 2.2, 1.4, "art2", "gold")
+	Furniture.picture(k, Vector3(-12.0, 2.3, 1.92), 180.0, 2.2, 1.4, "art2", "gold")
 	# Library: shelves floor to ceiling, a desk, two leather armchairs by the shelves.
 	for p in [[-12.0, 4.6], [-6.0, 3.0]]:
 		Furniture.bookshelf(k, Vector3(p[0], 0, 2.3), 0.0, p[1], 3.8)

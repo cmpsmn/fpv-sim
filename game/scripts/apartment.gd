@@ -53,15 +53,15 @@ static func _shell(k: DetailKit) -> void:
 	# Inner walls: living | kitchen (a wide opening), front rooms | back rooms (three doors),
 	# bedroom | bathroom | office.
 	k.wall(Vector2(3, MIN.y), Vector2(3, 2.5), H, "wall", [[0.9, 4.0, 0.0, 2.25]])
-	k.wall(Vector2(MIN.x, 2.5), Vector2(MAX.x, 2.5), H, "wall", [[0.3, 1.1, 0.0, 2.1], [6.3, 7.1, 0.0, 2.1], [10.6, 11.4, 0.0, 2.1]])
+	k.wall(Vector2(MIN.x, 2.5), Vector2(MAX.x, 2.5), H, "wall", [[0.2, 1.2, 0.0, 2.1], [6.2, 7.2, 0.0, 2.1], [10.5, 11.5, 0.0, 2.1]])
 	k.wall(Vector2(2, 2.5), Vector2(2, MAX.y), H, "wall")
 	k.wall(Vector2(4.8, 2.5), Vector2(4.8, MAX.y), H, "wall")
 	# Door leaves standing open against the walls, and door frames.
-	for d in [[-2.7, -1.9], [3.3, 4.1], [7.6, 8.4]]:
+	for d in [[-2.8, -1.8], [3.2, 4.2], [7.5, 8.5]]:
 		for x in d:
 			k.rbox(Vector3(0.06, 2.12, 0.16), Vector3(x, 1.06, 2.5), "trim", 0.008, Vector3.ZERO, false)
-		k.rbox(Vector3(0.86, 0.06, 0.16), Vector3((d[0] + d[1]) / 2, 2.13, 2.5), "trim", 0.008, Vector3.ZERO, false)
-		k.rbox(Vector3(0.04, 2.04, 0.78), Vector3(d[1] - 0.05, 1.02, 2.95), "lacquer", 0.01)
+		k.rbox(Vector3(1.06, 0.06, 0.16), Vector3((d[0] + d[1]) / 2, 2.13, 2.5), "trim", 0.008, Vector3.ZERO, false)
+		k.rbox(Vector3(0.04, 2.04, 0.96), Vector3(d[1] - 0.05, 1.02, 3.05), "lacquer", 0.01)
 	# Skirting boards round each room.
 	for seg in [[Vector2(MIN.x, MIN.y), Vector2(MAX.x, MIN.y)], [Vector2(MIN.x, MAX.y), Vector2(MAX.x, MAX.y)],
 			[Vector2(MIN.x, MIN.y), Vector2(MIN.x, MAX.y)], [Vector2(MAX.x, MIN.y), Vector2(MAX.x, MAX.y)]]:
@@ -105,8 +105,8 @@ static func _bedroom(k: DetailKit) -> void:
 	Furniture.rug(k, Vector3(-0.5, 0, 5.6), 0.0, Vector2(2.8, 2.2), "pillow2", "rug_border")
 	Furniture.bed(k, Vector3(-0.5, 0, 6.4), 180.0)
 	Furniture.wardrobe(k, Vector3(1.64, 0, 4.0), -90.0, 2.0)
-	Furniture.armchair(k, Vector3(-2.3, 0, 3.4), 45.0)
-	Furniture.floor_lamp(k, Vector3(-2.65, 0, 2.95))
+	Furniture.armchair(k, Vector3(-0.6, 0, 3.3), 0.0)
+	Furniture.floor_lamp(k, Vector3(-2.65, 0, 4.0))
 	Furniture.picture(k, Vector3(-0.5, 1.6, 7.44), 180.0, 1.4, 0.6, "art3")
 	k.cyl(0.18, 0.2, 0.05, Vector3(-0.5, H - 0.025, 5.0), "ceramic")
 	k.lamp(Vector3(-0.5, H - 0.15, 5.0), 0.3, 5.0)

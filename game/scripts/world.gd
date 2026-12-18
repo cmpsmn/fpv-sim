@@ -95,6 +95,7 @@ static func _detailed(name: String) -> Dictionary:
 	return {
 		"room": c.ROOM, "center": c.get("CENTER", Vector3.ZERO), "boxes": k.boxes,
 		"pad": false, "detail": name, "outdoor": c.get("OUTDOOR", false), "indoor": c.get("INDOOR", []),
+		"spawn": c.get("SPAWN", Vector3.ZERO), "spawn_yaw": c.get("SPAWN_YAW", 0.0),
 		"floor": "grass", "wall": "fence", "ceiling": "fence", "lights": [], "ambient": 0.5,
 	}
 

@@ -36,6 +36,7 @@ public:
     /// 16 RC channels in microseconds, Betaflight AETR order.
     void set_channels(const godot::PackedInt32Array& channels);
     void reset_drone();
+    void set_spawn(const godot::Vector3& ground, double yaw_deg);
     void set_auto_upright(bool on);
     /// Inner faces of walls and ceilings (Godot coordinates; normals point into the room).
     void set_aero_planes(const godot::PackedVector3Array& points, const godot::PackedVector3Array& normals);

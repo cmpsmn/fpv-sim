@@ -75,6 +75,8 @@ public:
     void setCollisionWorld(std::shared_ptr<const CollisionWorld> world);
     /// Temperature, elevation, room volume or outdoor turbulence (applied between steps).
     void setAtmosphere(const Atmosphere& a);
+    /// Where the drone starts after the next reset (see LockstepSession::setSpawn).
+    void setSpawn(const Vec3& ground, double yaw);
 
     [[nodiscard]] SimSnapshot snapshot() const;
 
@@ -105,6 +107,8 @@ private:
     bool surfaces_dirty_ = false;
     Atmosphere atmosphere_;
     bool atmosphere_dirty_ = false;
+    Vec3 spawn_{};
+    double spawn_yaw_ = 0.0;
     std::shared_ptr<const CollisionWorld> world_;
     bool world_dirty_ = false;
     SimSnapshot snap_;

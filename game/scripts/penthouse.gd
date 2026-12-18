@@ -19,8 +19,8 @@ const OUTDOOR := true
 const INDOOR := [AABB(Vector3(-9.0, 22.2, -6.0), Vector3(18.0, 3.2, 12.0))]
 const ROOF := 22.2  # terrace level
 const H := 3.2
-## Where you start: in the living room (needs spawn support in the simulator).
-const SPAWN := Vector3(-3.0, ROOF + 0.05, 1.0)
+## Where you start: on the living room floor, facing the terrace and the pool.
+const SPAWN := Vector3(-3.0, ROOF + 0.02, 1.0)
 
 
 static func build(k: DetailKit) -> void:

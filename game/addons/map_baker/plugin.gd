@@ -9,7 +9,10 @@ extends EditorPlugin
 ## the lightmap inside a .res as BC6H so no import step is needed, and stamp the scene
 ## with the layout it was baked from.
 
-const MAPS := ["living_room"]
+## The detailed maps to bake; FPV_BAKE_ONLY=villa,park bakes just those.
+const MAPS := ["apartment", "villa", "park", "penthouse"]
+## Lightmap texel size (m) per map: coarser for the big houses so the bake stays small.
+const TEXEL := {"apartment": 0.04, "villa": 0.08, "park": 0.08, "penthouse": 0.06, "living_room": 0.03}
 
 
 func _enter_tree() -> void:
@@ -43,7 +46,8 @@ func _run() -> void:
 	if OS.get_environment("FPV_BAKE_SKIP_TEXTURES") == "":
 		print("map_baker: textures")
 		MapTextures.make_all(DetailKit.TEXTURE_DIR)
-	for name in MAPS:
+	var only := OS.get_environment("FPV_BAKE_ONLY")
+	for name in (only.split(",") if only != "" else MAPS):
 		var t := Time.get_ticks_msec()
 		var err := await _bake(name)
 		print("map_baker: %s %s in %.1f s" % [name, "OK" if err == "" else "FAILED: " + err,
@@ -65,15 +69,21 @@ func _bake(name: String) -> String:
 	var root := Node3D.new()
 	root.name = name.to_pascal_case()
 	var k := DetailKit.new(root, DetailKit.Mode.BAKE)
-	match name:
-		"living_room":
-			LivingRoom.build(k)
+	if name == "living_room":
+		LivingRoom.build(k)
+	else:
+		World.detail_script(name).build(k)
+	var outdoor: bool = map.get("outdoor", false)
+	# Join the shapes into a few hundred meshes (one per material and grid square), then
+	# give the joined meshes lightmap UVs.
+	k.merge(20.0 if outdoor else 8.0)
+	var texel: float = TEXEL.get(name, 0.05)
 	var unwrapped := {}
 	for n in root.get_children():
 		var mi := n as MeshInstance3D
 		if mi and mi.gi_mode == GeometryInstance3D.GI_MODE_STATIC and mi.mesh is ArrayMesh:
 			if not unwrapped.has(mi.mesh):
-				(mi.mesh as ArrayMesh).lightmap_unwrap(Transform3D.IDENTITY, 0.03)
+				(mi.mesh as ArrayMesh).lightmap_unwrap(Transform3D.IDENTITY, texel)
 				unwrapped[mi.mesh] = true
 		if mi and mi.material_override and (mi.material_override as StandardMaterial3D).emission_enabled \
 				and mi.mesh.get_aabb().size.length() > 5.0:
@@ -82,9 +92,9 @@ func _bake(name: String) -> String:
 	lm.name = "LightmapGI"
 	lm.quality = LightmapGI.BAKE_QUALITY_HIGH
 	lm.bounces = 3
-	lm.interior = true
+	lm.interior = not outdoor
 	lm.use_denoiser = true
-	lm.environment_mode = LightmapGI.ENVIRONMENT_MODE_DISABLED
+	lm.environment_mode = LightmapGI.ENVIRONMENT_MODE_SCENE if outdoor else LightmapGI.ENVIRONMENT_MODE_DISABLED
 	lm.max_texture_size = 4096
 	root.add_child(lm)
 	_own(root, root)

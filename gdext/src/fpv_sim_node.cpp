@@ -117,6 +117,13 @@ void FpvSim::reset_drone() {
     }
 }
 
+void FpvSim::set_spawn(const Vector3& ground, double yaw_deg) {
+    if (runner_) {
+        // Godot yaw turns counter-clockwise seen from above; NED heading clockwise.
+        runner_->setSpawn(fromGodot(ground), -yaw_deg * 3.14159265358979323846 / 180.0);
+    }
+}
+
 void FpvSim::set_auto_upright(bool on) {
     auto_upright_ = on;
     if (runner_) {
@@ -233,6 +240,7 @@ void FpvSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("stop"), &FpvSim::stop);
     ClassDB::bind_method(D_METHOD("set_channels", "channels"), &FpvSim::set_channels);
     ClassDB::bind_method(D_METHOD("reset_drone"), &FpvSim::reset_drone);
+    ClassDB::bind_method(D_METHOD("set_spawn", "ground", "yaw_deg"), &FpvSim::set_spawn);
     ClassDB::bind_method(D_METHOD("set_auto_upright", "on"), &FpvSim::set_auto_upright);
     ClassDB::bind_method(D_METHOD("set_aero_planes", "points", "normals"), &FpvSim::set_aero_planes);
     ClassDB::bind_method(D_METHOD("set_collision_boxes", "centers", "half_extents", "rotations"),

@@ -86,11 +86,21 @@ public:
     /// Betaflight's OSD as last drawn (connects to UART2 once SITL runs).
     [[nodiscard]] const OsdScreen& osd() const { return osd_; }
 
-    /// Level at the origin with the lowest point of the drone on the floor (z = 0).
+    /// Level at the spawn point (the origin unless set) with the lowest point of the drone
+    /// on the ground there.
     [[nodiscard]] RigidState restingAtOrigin() const;
+    /// Where the drone starts: a point on the map's floor (world NED) and its heading
+    /// (radians, clockwise from north). Takes effect at the next reset.
+    void setSpawn(const Vec3& ground, double yaw) {
+        spawn_ = ground;
+        spawn_yaw_ = yaw;
+    }
 
 private:
     bool boot(std::string& error, bool keep_drone = false);
+
+    Vec3 spawn_{};
+    double spawn_yaw_ = 0.0;
 
     std::string sitl_bin_;
     std::filesystem::path workdir_;

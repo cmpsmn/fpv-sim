@@ -21,8 +21,8 @@ static func sofa(k: DetailKit, p: Vector3, yaw: float, w := 2.2, key := "sofa", 
 		k.rbox(Vector3(0.2, 0.62, 0.92), Vector3(x, 0.38, 0), key, 0.08)
 	for i in n:
 		var x := -w / 2 + 0.2 + cw * (i + 0.5)
-		k.rbox(Vector3(cw - 0.01, 0.16, 0.7), Vector3(x, 0.39, 0.07), key, 0.06, Vector3.ZERO, false)
-		k.rbox(Vector3(cw - 0.02, 0.44, 0.18), Vector3(x, 0.68, -0.2), key, 0.08, Vector3(12, 0, 0), false)
+		k.rbox(Vector3(cw - 0.01, 0.16, 0.7), Vector3(x, 0.39, 0.07), key, 0.06)
+		k.rbox(Vector3(cw - 0.02, 0.44, 0.18), Vector3(x, 0.68, -0.2), key, 0.08, Vector3(12, 0, 0))
 	k.rbox(Vector3(0.42, 0.4, 0.13), Vector3(-w / 2 + 0.45, 0.64, -0.05), pillow, 0.06, Vector3(15, -12, 8), false)
 	k.rbox(Vector3(0.38, 0.38, 0.12), Vector3(w / 2 - 0.45, 0.63, -0.06), "pillow2", 0.06, Vector3(15, 10, -6), false)
 	for x in [-(w / 2 - 0.1), w / 2 - 0.1]:
@@ -36,8 +36,8 @@ static func armchair(k: DetailKit, p: Vector3, yaw: float, key := "velvet") -> v
 	k.rbox(Vector3(0.8, 0.22, 0.8), Vector3(0, 0.26, 0), key, 0.05)
 	k.rbox(Vector3(0.8, 0.5, 0.16), Vector3(0, 0.6, -0.32), key, 0.07, Vector3(-8, 0, 0))
 	for x in [-0.33, 0.33]:
-		k.rbox(Vector3(0.14, 0.32, 0.75), Vector3(x, 0.5, 0), key, 0.06, Vector3.ZERO, false)
-	k.rbox(Vector3(0.52, 0.12, 0.6), Vector3(0, 0.42, 0.05), key, 0.05, Vector3.ZERO, false)
+		k.rbox(Vector3(0.14, 0.32, 0.75), Vector3(x, 0.5, 0), key, 0.06)
+	k.rbox(Vector3(0.52, 0.12, 0.6), Vector3(0, 0.42, 0.05), key, 0.05)
 	for x in [-0.33, 0.33]:
 		for z in [-0.33, 0.33]:
 			k.cyl(0.02, 0.012, 0.15, Vector3(x, 0.075, z), "walnut", Vector3.ZERO, false)
@@ -230,12 +230,12 @@ static func island(k: DetailKit, p: Vector3, yaw: float, len := 2.0, stools := 3
 static func bed(k: DetailKit, p: Vector3, yaw: float, w := 1.8, l := 2.1, blanket := "blanket") -> void:
 	k.place(p, yaw)
 	k.rbox(Vector3(w + 0.1, 0.3, l + 0.05), Vector3(0, 0.2, 0), "walnut", 0.02)
-	k.rbox(Vector3(w, 0.22, l - 0.05), Vector3(0, 0.45, 0.02), "bedding", 0.06, Vector3.ZERO, false)
+	k.rbox(Vector3(w, 0.22, l - 0.05), Vector3(0, 0.45, 0.02), "bedding", 0.06)
 	k.rbox(Vector3(w + 0.12, 1.0, 0.1), Vector3(0, 0.6, -l / 2 - 0.02), "velvet", 0.04)
-	k.rbox(Vector3(w + 0.04, 0.06, l * 0.6), Vector3(0, 0.58, l * 0.2), blanket, 0.03, Vector3.ZERO, false)
+	k.rbox(Vector3(w + 0.04, 0.06, l * 0.6), Vector3(0, 0.58, l * 0.2), blanket, 0.03)
 	k.rbox(Vector3(w + 0.06, 0.4, 0.04), Vector3(0, 0.4, l / 2 - 0.04 + 0.1), blanket, 0.02, Vector3.ZERO, false)
 	for x in [-w / 4, w / 4]:
-		k.rbox(Vector3(w / 2 - 0.12, 0.14, 0.4), Vector3(x, 0.64, -l / 2 + 0.3), "bedding", 0.06, Vector3(-20, 0, 0), false)
+		k.rbox(Vector3(w / 2 - 0.12, 0.14, 0.4), Vector3(x, 0.64, -l / 2 + 0.3), "bedding", 0.06, Vector3(-20, 0, 0))
 	for side in [-1.0, 1.0]:
 		var x: float = side * (w / 2 + 0.32)
 		k.rbox(Vector3(0.45, 0.5, 0.4), Vector3(x, 0.25, -l / 2 + 0.22), "walnut", 0.015)
