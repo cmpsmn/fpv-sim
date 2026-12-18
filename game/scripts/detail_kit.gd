@@ -299,6 +299,49 @@ func _inst(mesh: Mesh, xf: Transform3D, m: Material) -> MeshInstance3D:
 	return mi
 
 
+## Static batching for the live (unbaked) look: joins the shapes under `parent` that share
+## a material, shadow and GI setting and lie in the same `cell` metre grid square into one
+## mesh, so thousands of shapes cost a few hundred draw calls. Collisions are unaffected.
+func merge(cell := 8.0) -> int:
+	if not parent:
+		return 0
+	var groups := {}
+	for n in parent.get_children():
+		var mi := n as MeshInstance3D
+		if mi == null or mi.mesh == null or mi.material_override == null:
+			continue
+		var o := mi.transform.origin
+		# Only meshes with the same vertex format can be joined (boxes carry tangents,
+		# rounded boxes do not).
+		var fmt := 1 if mi.mesh is ArrayMesh else 0
+		var key := [mi.material_override.get_instance_id(), mi.cast_shadow, mi.gi_mode, fmt,
+			floori(o.x / cell), floori(o.y / cell), floori(o.z / cell)]
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append(mi)
+	var made := 0
+	for key in groups:
+		var list: Array = groups[key]
+		if list.size() < 2:
+			continue
+		var st := SurfaceTool.new()
+		for mi in list:
+			for surf in (mi as MeshInstance3D).mesh.get_surface_count():
+				st.append_from(mi.mesh, surf, mi.transform)
+		var first: MeshInstance3D = list[0]
+		var joined := MeshInstance3D.new()
+		joined.mesh = st.commit()
+		joined.material_override = first.material_override
+		joined.cast_shadow = first.cast_shadow
+		joined.gi_mode = first.gi_mode
+		parent.add_child(joined)
+		for mi in list:
+			parent.remove_child(mi)
+			mi.free()
+		made += 1
+	return made
+
+
 ## Small things (books, fruit, leaves) skip the lightmap and take their light from the
 ## baked light probes instead: it keeps the bake small and fast.
 func dynamic_gi(mi: MeshInstance3D) -> void:
@@ -468,7 +511,9 @@ func _light_mode(l: Light3D) -> void:
 		l.shadow_enabled = true  # the bake uses it; static lights add no real-time cost
 	else:
 		l.light_bake_mode = Light3D.BAKE_DYNAMIC
-		l.shadow_enabled = true
+		# Live (unbaked) maps light every lamp in real time: omni shadows cost six shadow
+		# renders each, so only the sun casts shadows; SSAO grounds the furniture.
+		l.shadow_enabled = l is DirectionalLight3D
 
 
 ## Outdoor sky, sun-lit, a little haze.

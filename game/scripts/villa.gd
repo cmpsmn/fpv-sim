@@ -22,6 +22,8 @@ extends RefCounted
 const ROOM := Vector3(96.0, 40.0, 96.0)
 const CENTER := Vector3(0.0, 0.0, -10.0)
 const OUTDOOR := true
+## Inside the house the air is still (no garden breeze).
+const INDOOR := [AABB(Vector3(-15.0, 0.0, -6.0), Vector3(30.0, 8.1, 14.0))]
 const G := 4.2  # ground floor ceiling
 const F := 4.5  # upper floor level
 const U := 3.6  # upper floor height

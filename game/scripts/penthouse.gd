@@ -15,6 +15,8 @@ extends RefCounted
 
 const ROOM := Vector3(170.0, 70.0, 170.0)
 const OUTDOOR := true
+## Inside the pavilion the air is still (no breeze up there).
+const INDOOR := [AABB(Vector3(-9.0, 22.2, -6.0), Vector3(18.0, 3.2, 12.0))]
 const ROOF := 22.2  # terrace level
 const H := 3.2
 ## Where you start: in the living room (needs spawn support in the simulator).

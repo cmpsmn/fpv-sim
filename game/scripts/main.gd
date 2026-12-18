@@ -45,6 +45,11 @@ var latency_ms := 28
 
 # Snapshots kept for the video latency: [sim time, position, quaternion, osd rows].
 var history: Array = []
+## Indoor parts of an outdoor map (inside a house the air is still): [AABB...], and which
+## one the drone is in (-1: outside).
+var indoor_zones: Array = []
+var current_map: Dictionary = {}
+var _indoor_zone := -2
 
 
 func _ready() -> void:
@@ -221,14 +226,33 @@ func _load_map(new_map: String) -> void:
 	sim.set_aero_planes(planes[0], planes[1])
 	var boxes := World.collision_boxes(map)
 	sim.set_collision_boxes(boxes[0], boxes[1], boxes[2])
-	sim.set_atmosphere(World.atmosphere(map, settings.get_value("air", "temperature_c", 21.0),
-			settings.get_value("air", "elevation_m", 0.0)))
+	current_map = map
+	indoor_zones = map.get("indoor", [])
+	_indoor_zone = -2
+	_apply_air(map, -1)
 	sim.reset_drone()
 	rc.clear_toggles()
 	history.clear()
 	settings.set_value("game", "map", map_name)
 	settings.save(SETTINGS_PATH)
 	_toast(World.title(map_name))
+
+
+## Sets the air for the zone the drone is in: still room air inside a house on an outdoor
+## map, the map's own air everywhere else.
+func _apply_air(map: Dictionary, zone: int) -> void:
+	if zone == _indoor_zone:
+		return
+	_indoor_zone = zone
+	sim.set_atmosphere(World.atmosphere(map, settings.get_value("air", "temperature_c", 21.0),
+			settings.get_value("air", "elevation_m", 0.0), indoor_zones[zone] if zone >= 0 else null))
+
+
+func _zone_at(p: Vector3) -> int:
+	for i in indoor_zones.size():
+		if (indoor_zones[i] as AABB).has_point(p):
+			return i
+	return -1
 
 
 func _apply_camera() -> void:
@@ -369,6 +393,10 @@ func _process(delta: float) -> void:
 		if app.visible:
 			app.reconnect()
 	if s.has("position"):
+		if not indoor_zones.is_empty():
+			var zone := _zone_at(s.position)
+			if zone != _indoor_zone:
+				_apply_air(current_map, zone)
 		var lap := laps.update(s.position, s.time)
 		if lap > 0.0:
 			_toast("Lap %.2f s%s" % [lap, "  BEST" if lap == laps.best_lap else ""])

@@ -94,7 +94,7 @@ static func _detailed(name: String) -> Dictionary:
 	var c := detail_script(name).get_script_constant_map()
 	return {
 		"room": c.ROOM, "center": c.get("CENTER", Vector3.ZERO), "boxes": k.boxes,
-		"pad": false, "detail": name, "outdoor": c.get("OUTDOOR", false),
+		"pad": false, "detail": name, "outdoor": c.get("OUTDOOR", false), "indoor": c.get("INDOOR", []),
 		"floor": "grass", "wall": "fence", "ceiling": "fence", "lights": [], "ambient": 0.5,
 	}
 
@@ -374,10 +374,14 @@ static func collision_boxes(map: Dictionary) -> Array:
 
 ## The air for the simulator: room volume indoors (your downwash stirs it up), gusts
 ## outdoors. Temperature and elevation come from the settings ([air] section).
-static func atmosphere(map: Dictionary, temperature_c: float, elevation_m: float) -> Dictionary:
+## `indoor`: an AABB of the map's house the drone is in (still room air there), or null.
+static func atmosphere(map: Dictionary, temperature_c: float, elevation_m: float, indoor = null) -> Dictionary:
 	var room: Vector3 = map.room
 	var air := {"temperature_c": temperature_c, "elevation_m": elevation_m}
-	if map.get("outdoor", false):
+	if indoor is AABB:
+		air["room_volume_m3"] = (indoor as AABB).get_volume()
+		air["turbulence_ms"] = 0.0
+	elif map.get("outdoor", false):
 		air["room_volume_m3"] = 0.0
 		air["turbulence_ms"] = map.get("turbulence_ms", 0.8)
 		air["turbulence_length_m"] = 20.0
@@ -546,6 +550,7 @@ static func build_detail(parent: Node3D, map: Dictionary) -> String:
 		push_warning("%s is stale (the layout changed): drawing it live. Run scripts/bake_maps.sh." % path)
 	var k := DetailKit.new(parent, DetailKit.Mode.LIVE)
 	detail_script(map.detail).build(k)
+	k.merge(20.0 if map.get("outdoor", false) else 8.0)
 	return "live"
 
 

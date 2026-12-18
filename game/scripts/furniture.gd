@@ -317,15 +317,34 @@ static func vanity(k: DetailKit, p: Vector3, yaw: float, w := 1.2) -> void:
 
 static func tree(k: DetailKit, p: Vector3, h := 8.0, crown := 4.0, low := 2.5) -> void:
 	k.place(p, k.rng.randf() * 360.0)
-	k.cyl(0.14 + h * 0.012, 0.2 + h * 0.018, low + 1.0, Vector3(0, (low + 1.0) / 2, 0), "bark")
 	var top := h - low
-	k.solid_only(Vector3(crown * 0.8, top * 0.8, crown * 0.8), Vector3(0, low + top * 0.45, 0))
+	var balls: Array = []
+	var lowest := h
 	for i in 9:
 		var a := k.rng.randf() * TAU
 		var rr := k.rng.randf_range(0.0, crown * 0.3)
 		var y := low + k.rng.randf_range(0.25, 0.8) * top
 		var r := crown * k.rng.randf_range(0.28, 0.42) * (1.2 - (y - low) / top * 0.5)
-		k.ball(r, Vector3(cos(a) * rr, y, sin(a) * rr), "foliage" if i % 3 else "foliage_light", Vector3(1, 0.8, 1))
+		balls.append([Vector3(cos(a) * rr, y, sin(a) * rr), r])
+		lowest = minf(lowest, y)
+	# The trunk runs up into the crown, and a branch reaches into each outer leaf cluster,
+	# so no clump floats.
+	var trunk_top := maxf(low + 1.0, lowest + 0.4)
+	var rb := 0.2 + h * 0.018
+	k.cyl(0.12 + h * 0.01, rb, trunk_top, Vector3(0, trunk_top / 2, 0), "bark")
+	var fork := Vector3(0, minf(trunk_top, low + 0.6), 0)
+	for b in balls:
+		var c: Vector3 = b[0]
+		var reach := c - fork
+		if Vector2(c.x, c.z).length() < 0.4 * float(b[1]) or reach.length() < 0.3:
+			continue
+		var yv := reach.normalized()
+		var xv := yv.cross(Vector3.FORWARD if absf(yv.z) < 0.9 else Vector3.RIGHT).normalized()
+		var xf := Transform3D(Basis(xv, yv, xv.cross(yv)), fork + reach * 0.5)
+		k.cyl_at(0.05 + h * 0.004, 0.08 + h * 0.007, reach.length(), xf, "bark", false)
+	k.solid_only(Vector3(crown * 0.8, top * 0.8, crown * 0.8), Vector3(0, low + top * 0.45, 0))
+	for i in balls.size():
+		k.ball(balls[i][1], balls[i][0], "foliage" if i % 3 else "foliage_light", Vector3(1, 0.8, 1))
 	k.unplace()
 
 
