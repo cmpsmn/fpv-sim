@@ -342,11 +342,19 @@ static func _race_track() -> Dictionary:
 ## Solid boxes for the simulator, in world space: [centers, half extents, rotations].
 ## Floor, walls and ceiling are WALL thick slabs outside the room, so a hard hit cannot
 ## push through them.
+## How far past an outdoor map's edge you can fly before the invisible wall (m).
+const OUTDOOR_MARGIN := 80.0
+
+
 static func collision_boxes(map: Dictionary) -> Array:
 	var centers := PackedVector3Array()
 	var halves := PackedVector3Array()
 	var rotations := []
 	var room: Vector3 = map.room
+	if map.get("outdoor", false):
+		# Outdoors the edge is an invisible wall: keep it far out, so drifting past a hedge
+		# or the last house by mistake doesn't end the flight.
+		room += Vector3(2 * OUTDOOR_MARGIN, OUTDOOR_MARGIN, 2 * OUTDOOR_MARGIN)
 	var hx := room.x / 2.0
 	var hz := room.z / 2.0
 	var t := WALL
