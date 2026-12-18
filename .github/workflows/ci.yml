@@ -112,7 +112,7 @@ jobs:
         shell: bash
         run: |
           curl -sSL -o "$RUNNER_TEMP/godot.zip" "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_win64.exe.zip"
-          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          7z x -y -bd "$RUNNER_TEMP/godot.zip" -o"$RUNNER_TEMP/godot" > /dev/null
           echo "GODOT=$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}-stable_win64_console.exe" >> "$GITHUB_ENV"
       - name: Godot smoke test (arm and climb through the extension)
         shell: bash
@@ -131,8 +131,10 @@ jobs:
           fi
           dest="$APPDATA/Godot/export_templates/${GODOT_VERSION}.stable"
           mkdir -p "$dest"
-          unzip -q -j -o "$tpz" templates/windows_release_x86_64.exe templates/windows_release_x86_64_console.exe \
-            templates/windows_debug_x86_64.exe templates/windows_debug_x86_64_console.exe templates/version.txt -d "$dest"
+          # Git Bash on the runner has no unzip; 7-Zip is there. "e" drops the templates/ folder.
+          7z e -y -bd -tzip "$tpz" -o"$dest" templates/windows_release_x86_64.exe templates/windows_release_x86_64_console.exe \
+            templates/windows_debug_x86_64.exe templates/windows_debug_x86_64_console.exe templates/version.txt > /dev/null
+          ls "$dest"
           out=build/export/windows
           mkdir -p "$out/sitl"
           "$GODOT" --headless --path game --export-release "Windows Desktop" "$PWD/$out/fpv-sim.exe"
