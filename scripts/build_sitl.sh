@@ -47,12 +47,10 @@ if [ "$WINDOWS" = 1 ]; then
     MAKE_ARGS+=(PYTHON=python3)  # Betaflight's windows.mk expects "python"; Cygwin has python3
     # Cygwin's gcc 14 crashes in link-time optimisation (lto1 internal compiler error), so
     # build without -flto; the other optimisation flags stay as Betaflight sets them.
-    # Without LTO, code for hardware SITL lacks (GPS, HoTT, I2C, beeper audio) is linked in
-    # and references functions that are not built; LTO drops it as unreachable, and on ELF
-    # --gc-sections does, but the PE linker reports them first. They are never called, so
-    # report them as warnings (the CI lockstep flight would crash if one were reached).
-    # (OPTIMISATION_BASE goes into the SITL link flags too; gcc ignores -Wl when compiling.)
-    MAKE_ARGS+=("OPTIMISATION_BASE=-ffast-math -fmerge-all-constants -Wl,--warn-unresolved-symbols")
+    # Without LTO the Windows linker needs stubs for code SITL never reaches (see the file).
+    MAKE_ARGS+=("OPTIMISATION_BASE=-ffast-math -fmerge-all-constants")
+    cp "$ROOT/third_party/betaflight-windows/cygwin_stubs.c" src/platform/SIMULATOR/cygwin_stubs.c
+    echo 'MCU_COMMON_SRC += SIMULATOR/cygwin_stubs.c' >> src/platform/SIMULATOR/mk/SITL.mk
 fi
 make TARGET=SITL ARM_SDK_DIR="$FAKE_SDK" EXTRA_FLAGS="-DSIMULATOR_LOCKSTEP" ${MAKE_ARGS[@]+"${MAKE_ARGS[@]}"} -j"$JOBS"
 
