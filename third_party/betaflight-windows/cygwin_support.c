@@ -1,14 +1,37 @@
 /*
- * Windows (Cygwin) build of Betaflight SITL only: placeholders for symbols that SITL code
+ * Windows (Cygwin) build of Betaflight SITL only. scripts/build_sitl.sh adds this file to
+ * the SITL sources on Cygwin.
+ *
+ * 1. A 1 ms system timer. Windows sleeps in 15.6 ms steps by default (per process since
+ *    Windows 10 2004), which would make every usleep() in SITL, such as the TCP thread's
+ *    poll for the Betaflight App and the OSD, take 15 ms.
+ *
+ * 2. Placeholders for symbols that SITL code
  * references but SITL never builds (GPS, HoTT text mode, I2C pins, beeper audio, MPU
  * gyros, DMA). The Linux and macOS builds use link-time optimisation, which drops the
  * unreachable code that references them; Cygwin's gcc crashes in LTO, and the Windows
  * (PE) linker reports undefined symbols before removing unused sections, so they need a
- * definition. None of them is reached in SITL. scripts/build_sitl.sh adds this file to
- * the SITL sources on Cygwin only.
+ * definition. None of them is reached in SITL.
  */
 
 #include <stdint.h>
+
+/* kernel32 (linked by default; x86_64 has one calling convention); winmm is loaded at run time so the link needs no change. */
+extern void *LoadLibraryA(const char *name);
+extern void *GetProcAddress(void *module, const char *name);
+
+typedef unsigned int (*timeBeginPeriodFn)(unsigned int);
+
+__attribute__((constructor)) static void cygwinFineTimer(void)
+{
+    void *winmm = LoadLibraryA("winmm.dll");
+    if (winmm) {
+        const timeBeginPeriodFn begin = (timeBeginPeriodFn)GetProcAddress(winmm, "timeBeginPeriod");
+        if (begin) {
+            begin(1);
+        }
+    }
+}
 
 /* Data: never read in SITL; sized generously. */
 uint8_t dmaDescriptors[4096] __attribute__((aligned(16)));

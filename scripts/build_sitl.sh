@@ -47,10 +47,15 @@ if [ "$WINDOWS" = 1 ]; then
     MAKE_ARGS+=(PYTHON=python3)  # Betaflight's windows.mk expects "python"; Cygwin has python3
     # Cygwin's gcc 14 crashes in link-time optimisation (lto1 internal compiler error), so
     # build without -flto; the other optimisation flags stay as Betaflight sets them.
-    # Without LTO the Windows linker needs stubs for code SITL never reaches (see the file).
+    # Without LTO the Windows linker needs stubs for code SITL never reaches (cygwin_support.c).
     MAKE_ARGS+=("OPTIMISATION_BASE=-ffast-math -fmerge-all-constants")
-    cp "$ROOT/third_party/betaflight-windows/cygwin_stubs.c" src/platform/SIMULATOR/cygwin_stubs.c
-    echo 'MCU_COMMON_SRC += SIMULATOR/cygwin_stubs.c' >> src/platform/SIMULATOR/mk/SITL.mk
+    # Windows-only patches and support code (third_party/betaflight-windows).
+    for p in "$ROOT"/third_party/betaflight-windows/*.patch; do
+        echo "Applying $p"
+        git apply "$p"
+    done
+    cp "$ROOT/third_party/betaflight-windows/cygwin_support.c" src/platform/SIMULATOR/cygwin_support.c
+    echo 'MCU_COMMON_SRC += SIMULATOR/cygwin_support.c' >> src/platform/SIMULATOR/mk/SITL.mk
 fi
 make TARGET=SITL ARM_SDK_DIR="$FAKE_SDK" EXTRA_FLAGS="-DSIMULATOR_LOCKSTEP" ${MAKE_ARGS[@]+"${MAKE_ARGS[@]}"} -j"$JOBS"
 
