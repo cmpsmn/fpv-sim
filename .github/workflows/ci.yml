@@ -45,3 +45,122 @@ jobs:
           echo "GODOT=$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" >> "$GITHUB_ENV"
       - name: Godot smoke test (arm and climb through the extension)
         run: scripts/run_game.sh --smoke
+
+  # Windows: Betaflight SITL built with Cygwin (a normal .exe with cygwin1.dll beside it),
+  # the sim and Godot extension with MSVC, then the same tests as on Linux and an exported
+  # game as a build artifact (fpv-sim-windows).
+  windows:
+    runs-on: windows-2022
+    env:
+      GODOT_VERSION: 4.7.2
+    steps:
+      - name: Keep LF line endings (bash scripts, Betaflight patches)
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: cygwin/cygwin-install-action@v4
+        with:
+          packages: gcc-core make git python3 which
+          # Only the SITL step uses Cygwin (by its bash); its git on PATH would break checkout's cleanup.
+          add-to-path: false
+      - name: Build Betaflight SITL (Cygwin)
+        shell: C:\cygwin\bin\bash.exe --noprofile --norc -eo pipefail -o igncr '{0}'
+        run: |
+          export PATH=/usr/bin:$PATH
+          git config --global core.autocrlf false
+          git config --global --add safe.directory '*'
+          scripts/build_sitl.sh
+          ls -l build/sitl
+      - name: Build sim and Godot extension (MSVC)
+        shell: bash
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DFPV_BUILD_GDEXT=ON
+          cmake --build build --config Release --parallel 4
+      - name: Test
+        shell: bash
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Lockstep hover with Betaflight in the loop (20 s sim)
+        shell: bash
+        env:
+          FPV_DEBUG_CLI: "1"
+        run: build/apps/Release/fpv-headless.exe build/sitl/betaflight_SITL.exe 20 "$RUNNER_TEMP/fpv-headless"
+      - name: Betaflight log of the lockstep hover
+        if: failure()
+        shell: bash
+        run: |
+          ls -la "$RUNNER_TEMP/fpv-headless" || true
+          cat "$RUNNER_TEMP/fpv-headless/sitl.log" || true
+      - name: Betaflight crash dump, if any
+        if: failure()
+        shell: C:\cygwin\bin\bash.exe --noprofile --norc -eo pipefail -o igncr '{0}'
+        run: |
+          export PATH=/usr/bin:$PATH
+          # cygwin_support.c logs "[crash] ... rip=0x..." and stack words on a crash.
+          log="$(cygpath -u "$RUNNER_TEMP")/fpv-headless/sitl.log"
+          if grep -q '^\[crash\]' "$log" 2>/dev/null; then
+            grep '^\[crash\]' "$log" | head -2
+            grep -o '^\[crash\] [A-Za-z ]*=*0x[0-9a-f]*' "$log" | grep -o '0x[0-9a-f]*' |
+              addr2line -f -i -e build/betaflight/obj/main/betaflight_SITL.elf | paste - - | grep -v '^??' || true
+          fi
+          for f in "$(cygpath -u "$RUNNER_TEMP")"/fpv-headless/*.stackdump; do
+            [ -f "$f" ] || continue
+            cat "$f"
+            # Exception line "...at rip=00100401234" and frame lines "<frame> <function> (args)".
+            { grep -o 'rip=[0-9A-Fa-f]*' "$f" | cut -d= -f2; awk '/^[0-9A-Fa-f]+ +[0-9A-Fa-f]+ /{print $2}' "$f"; } |
+              sed 's/^/0x/' | addr2line -f -e build/betaflight/obj/main/betaflight_SITL.elf || true
+          done
+      - name: Install Godot
+        shell: bash
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/godot.zip" "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_win64.exe.zip"
+          7z x -y -bd "$RUNNER_TEMP/godot.zip" -o"$RUNNER_TEMP/godot" > /dev/null
+          echo "GODOT=$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}-stable_win64_console.exe" >> "$GITHUB_ENV"
+      - name: Godot smoke test (arm and climb through the extension)
+        shell: bash
+        run: scripts/run_game.sh --smoke
+      - name: Cache Godot export templates
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/templates.tpz
+          key: godot-templates-${{ env.GODOT_VERSION }}
+      - name: Export the game
+        shell: bash
+        run: |
+          tpz="$RUNNER_TEMP/templates.tpz"
+          if [ ! -f "$tpz" ]; then
+            curl -sSL -o "$tpz" "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          fi
+          dest="$APPDATA/Godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$dest"
+          # Git Bash on the runner has no unzip; 7-Zip is there. "e" drops the templates/ folder.
+          7z e -y -bd -tzip "$tpz" -o"$dest" templates/windows_release_x86_64.exe templates/windows_release_x86_64_console.exe \
+            templates/windows_debug_x86_64.exe templates/windows_debug_x86_64_console.exe templates/version.txt > /dev/null
+          ls "$dest"
+          out=build/export/windows
+          mkdir -p "$out/sitl"
+          "$GODOT" --headless --path game --export-release "Windows Desktop" "$PWD/$out/fpv-sim.exe"
+          cp build/sitl/betaflight_SITL.exe build/sitl/*.dll "$out/sitl/"
+          ls -lR "$out"
+      - name: Exported game starts Betaflight, and Betaflight ends with it
+        shell: bash
+        run: |
+          out=build/export/windows
+          FPV_SITL= "$out/fpv-sim.console.exe" --headless > "$RUNNER_TEMP/export-run.log" 2>&1 &
+          sleep 30
+          echo "--- processes after 30 s"
+          tasklist | grep -iE "fpv-sim|betaflight" || true
+          tasklist | grep -qi betaflight_SITL
+          # Force-quit the game like a crash: its job object must take SITL down too.
+          taskkill //F //IM fpv-sim.exe > /dev/null 2>&1 || true
+          taskkill //F //IM fpv-sim.console.exe > /dev/null 2>&1 || true
+          sleep 3
+          echo "--- processes after killing the game"
+          tasklist | grep -iE "fpv-sim|betaflight" || true
+          echo "--- game log"
+          cat "$RUNNER_TEMP/export-run.log"
+          ! tasklist | grep -qi betaflight_SITL
+          ! grep -E "SCRIPT ERROR|Can't open dynamic library|SITL binary not found|USER ERROR" "$RUNNER_TEMP/export-run.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fpv-sim-windows
+          path: build/export/windows
+          retention-days: 30

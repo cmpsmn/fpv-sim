@@ -1,0 +1,27 @@
+diff --git a/src/platform/SIMULATOR/udplink.c b/src/platform/SIMULATOR/udplink.c
+index 21658f6..10f4bcf 100644
+--- a/src/platform/SIMULATOR/udplink.c
++++ b/src/platform/SIMULATOR/udplink.c
+@@ -51,6 +51,22 @@ int udpSend(udpLink_t* link, const void* data, size_t size)
+ 
+ int udpRecv(udpLink_t* link, void* data, size_t size, uint32_t timeout_ms)
+ {
++#if defined(__CYGWIN__)
++    // Cygwin's select() waits through a helper thread, which adds about a millisecond to
++    // every packet: lockstep then runs at a tenth of real time. A blocking receive with a
++    // timeout wakes as soon as the packet is there. (Only the UDP threads receive, each on
++    // its own socket, so switching the socket to blocking here is safe.)
++    const int flags = fcntl(link->fd, F_GETFL, 0);
++    if (flags & O_NONBLOCK) {
++        struct timeval rcvTimeout;
++        rcvTimeout.tv_sec = timeout_ms / 1000;
++        rcvTimeout.tv_usec = (timeout_ms % 1000) * 1000UL;
++        setsockopt(link->fd, SOL_SOCKET, SO_RCVTIMEO, &rcvTimeout, sizeof(rcvTimeout));
++        fcntl(link->fd, F_SETFL, flags & ~O_NONBLOCK);
++    }
++    socklen_t rcvLen = sizeof(link->si);
++    return recvfrom(link->fd, data, size, 0, (struct sockaddr *)&link->si, &rcvLen);
++#endif
+     fd_set fds;
+     struct timeval tv;
+ 

@@ -13,9 +13,7 @@ var probed := false
 func _initialize() -> void:
 	sim = FpvSim.new()
 	root.add_child(sim)
-	var sitl := OS.get_environment("FPV_SITL")
-	if sitl.is_empty():
-		sitl = ProjectSettings.globalize_path("res://").path_join("../build/sitl/betaflight_SITL").simplify_path()
+	var sitl := SitlPath.find()
 	if not sim.start(sitl, OS.get_user_data_dir().path_join("sitl-app-test")):
 		_finish(false, "SITL not found at " + sitl)
 
@@ -33,7 +31,7 @@ func _process(_delta: float) -> bool:
 		# The sim runs on its own thread, so blocking here is fine.
 		var probe := ProjectSettings.globalize_path("res://").path_join("../tools/applink/msp_ws_probe.py").simplify_path()
 		var out := []
-		var code := OS.execute("python3", [probe, "--reboot"], out, true)
+		var code := OS.execute("python" if OS.get_name() == "Windows" else "python3", [probe, "--reboot"], out, true)
 		print("".join(out).strip_edges())
 		if code != 0:
 			return _finish(false, "MSP over WebSocket failed; sim: %s" % [sim.get_snapshot()])

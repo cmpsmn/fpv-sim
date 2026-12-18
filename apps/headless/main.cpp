@@ -51,7 +51,12 @@ int main(int argc, char** argv) {
     const DroneParams params = buildDrone(spec);
     const ThrottleMap throttle = throttleMapFromCli(spec.betaflight_cli);
     const DerivedStats stats = deriveStats(params, throttle);
+#ifdef _WIN32
+    // The Windows C runtime has no line buffering (and rejects a zero size for it).
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+#else
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
+#endif
     std::printf("Drone: %s, %.1f g, T/W %.2f, model hover duty %.3f\n", params.name.c_str(),
                 stats.all_up_mass_kg * 1000.0, stats.thrust_to_weight, stats.hover_throttle);
 
