@@ -36,6 +36,7 @@ public:
     /// 16 RC channels in microseconds, Betaflight AETR order.
     void set_channels(const godot::PackedInt32Array& channels);
     void reset_drone();
+    void set_spawn(const godot::Vector3& ground, double yaw_deg);
     void set_auto_upright(bool on);
     /// Inner faces of walls and ceilings (Godot coordinates; normals point into the room).
     void set_aero_planes(const godot::PackedVector3Array& points, const godot::PackedVector3Array& normals);
@@ -44,7 +45,8 @@ public:
     /// Static boxes in Godot world space: centres, half extents in each box's own axes, and
     /// one Quaternion per box.
     void set_collision_boxes(const godot::PackedVector3Array& centers, const godot::PackedVector3Array& half_extents,
-                             const godot::Array& rotations);
+                             const godot::Array& rotations, const godot::PackedInt32Array& kinds = {},
+                             const godot::PackedVector2Array& radii = {});
     godot::Dictionary get_snapshot() const;
     /// Keys (all optional): temperature_c, elevation_m, room_volume_m3 (0 outdoors),
     /// turbulence_ms, turbulence_length_m.

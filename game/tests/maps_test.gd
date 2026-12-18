@@ -13,6 +13,34 @@ func _initialize() -> void:
 	for m in World.MAPS:
 		var map := World.get_map(m)
 		_check(map.has("room") and map.has("boxes"), "%s has a room and boxes" % m)
+	# The detailed living room: furniture to hit, and its bake matches the layout.
+	var lr := World.get_map("living_room")
+	_check(lr.boxes.size() > 40, "living room has %d collision boxes" % lr.boxes.size())
+	var half_lr: Vector3 = lr.room / 2.0 + Vector3(0.05, 0.05, 0.05)
+	var outside := 0
+	for b in lr.boxes:
+		var o: Vector3 = (b[1] as Transform3D).origin
+		if absf(o.x) > half_lr.x or absf(o.z) > half_lr.z or o.y < 0.0 or o.y > lr.room.y:
+			outside += 1
+	_check(outside == 0, "living room collision boxes inside the room (%d outside)" % outside)
+	var spawn_clear := true
+	for b in lr.boxes:
+		var xf: Transform3D = b[1]
+		var local := xf.affine_inverse() * Vector3(0, 0.05, 0)
+		var hs: Vector3 = b[0] / 2.0 + Vector3(0.1, 0.1, 0.1)
+		if absf(local.x) < hs.x and absf(local.y) < hs.y and absf(local.z) < hs.z:
+			spawn_clear = false
+	_check(spawn_clear, "living room spawn point is clear")
+	_check(World.get_map("living_room").boxes == lr.boxes, "living room layout is the same every time")
+	var baked := World.baked_path(lr.detail)
+	if ResourceLoader.exists(baked):
+		var scene := (load(baked) as PackedScene).instantiate()
+		_check(scene.get_meta("layout_stamp", 0) == World.detail_stamp(lr),
+			"living room bake matches the layout (else run scripts/bake_maps.sh)")
+		_check(scene.get_node_or_null("LightmapGI") != null and (scene.get_node("LightmapGI") as LightmapGI).light_data != null,
+			"living room bake has its lightmap")
+		scene.free()
+
 	var race := World.get_map("race_track")
 	var gates: Array = race.get("gates", [])
 	_check(gates.size() >= 6, "race track has %d gates" % gates.size())

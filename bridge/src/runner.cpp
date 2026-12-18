@@ -52,6 +52,12 @@ void SimRunner::setAtmosphere(const Atmosphere& a) {
     atmosphere_dirty_ = true;
 }
 
+void SimRunner::setSpawn(const Vec3& ground, double yaw) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    spawn_ = ground;
+    spawn_yaw_ = yaw;
+}
+
 void SimRunner::setSurfaces(std::vector<AeroPlane> planes) {
     std::lock_guard<std::mutex> lock(mutex_);
     surfaces_ = std::move(planes);
@@ -172,6 +178,10 @@ void SimRunner::run() {
         if (reset_.exchange(false)) {
             // A fresh pack: on a real quad plugging it in powers the flight controller up
             // again, so Betaflight's timers, mAh used and arming state start over.
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                session_.setSpawn(spawn_, spawn_yaw_);
+            }
             session_.resetDrone(session_.restingAtOrigin());
             upright_.reset();
             session_.stop();
