@@ -12,7 +12,7 @@ extends EditorPlugin
 ## The detailed maps to bake; FPV_BAKE_ONLY=villa,park bakes just those.
 const MAPS := ["apartment", "villa", "park", "penthouse"]
 ## Lightmap texel size (m) per map: coarser for the big houses so the bake stays small.
-const TEXEL := {"apartment": 0.04, "villa": 0.08, "park": 0.08, "penthouse": 0.06, "living_room": 0.03}
+const TEXEL := {"apartment": 0.04, "villa": 0.08, "park": 0.2, "penthouse": 0.06, "living_room": 0.03}
 
 
 func _enter_tree() -> void:
@@ -104,7 +104,7 @@ func _bake(name: String) -> String:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 	var ps := PackedScene.new()
 	ps.pack(root)
-	if ResourceSaver.save(ps, path) != OK:
+	if ResourceSaver.save(ps, path, ResourceSaver.FLAG_COMPRESS) != OK:
 		return "can't save " + path
 	root.free()
 	print("map_baker: %s scene saved, %d collision boxes" % [name, map.boxes.size()])
@@ -157,7 +157,7 @@ func _bake(name: String) -> String:
 	lmn.light_data = load(base + "_light.res")
 	var out := PackedScene.new()
 	out.pack(er)
-	if ResourceSaver.save(out, path) != OK:
+	if ResourceSaver.save(out, path, ResourceSaver.FLAG_COMPRESS) != OK:
 		return "can't save the baked scene"
 	for f in [base + ".exr", base + ".exr.import", base + ".lmbake"]:
 		if FileAccess.file_exists(f):
