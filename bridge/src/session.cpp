@@ -174,7 +174,8 @@ bool LockstepSession::boot(std::string& error, bool keep_drone) {
             return true;
         }
     }
-    error = proc_->running() ? "SITL did not answer" : "SITL exited during boot (see sitl.log)";
+    error = proc_->running() ? "SITL did not answer"
+                             : "SITL exited during boot, code " + std::to_string(proc_->exitCode()) + " (see sitl.log)";
     proc_->stop();
     return false;
 }
@@ -215,7 +216,11 @@ bool LockstepSession::ensureConfigured(const std::vector<std::string>& commands,
     }
     cli_transcript_ = cli.transcript();
     if (!cli.done()) {
-        error = "CLI configuration did not finish:\n" + cli.transcript();
+        error = "CLI configuration did not finish";
+        if (!proc_->running()) {
+            error += " (SITL exited, code " + std::to_string(proc_->exitCode()) + ", see sitl.log)";
+        }
+        error += ":\n" + cli.transcript();
         proc_->stop();
         return false;
     }
