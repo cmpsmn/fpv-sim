@@ -94,6 +94,13 @@ jobs:
         shell: C:\cygwin\bin\bash.exe --noprofile --norc -eo pipefail -o igncr '{0}'
         run: |
           export PATH=/usr/bin:$PATH
+          # cygwin_support.c logs "[crash] ... rip=0x..." and stack words on a crash.
+          log="$(cygpath -u "$RUNNER_TEMP")/fpv-headless/sitl.log"
+          if grep -q '^\[crash\]' "$log" 2>/dev/null; then
+            grep '^\[crash\]' "$log" | head -2
+            grep -o '^\[crash\] [A-Za-z ]*=*0x[0-9a-f]*' "$log" | grep -o '0x[0-9a-f]*' |
+              addr2line -f -i -e build/betaflight/obj/main/betaflight_SITL.elf | paste - - | grep -v '^??' || true
+          fi
           for f in "$(cygpath -u "$RUNNER_TEMP")"/fpv-headless/*.stackdump; do
             [ -f "$f" ] || continue
             cat "$f"
