@@ -140,17 +140,25 @@ jobs:
           "$GODOT" --headless --path game --export-release "Windows Desktop" "$PWD/$out/fpv-sim.exe"
           cp build/sitl/betaflight_SITL.exe build/sitl/*.dll "$out/sitl/"
           ls -lR "$out"
-      - name: Exported game starts Betaflight and flies (headless, 20 s)
+      - name: Exported game starts Betaflight, and Betaflight ends with it
         shell: bash
         run: |
           out=build/export/windows
-          set +e
-          FPV_SITL= timeout 120 "$out/fpv-sim.console.exe" --headless --quit-after 2400 > "$RUNNER_TEMP/export-run.log" 2>&1
-          code=$?
-          set -e
+          FPV_SITL= "$out/fpv-sim.console.exe" --headless > "$RUNNER_TEMP/export-run.log" 2>&1 &
+          sleep 30
+          echo "--- processes after 30 s"
+          tasklist | grep -iE "fpv-sim|betaflight" || true
+          tasklist | grep -qi betaflight_SITL
+          # Force-quit the game like a crash: its job object must take SITL down too.
+          taskkill //F //IM fpv-sim.exe > /dev/null 2>&1 || true
+          taskkill //F //IM fpv-sim.console.exe > /dev/null 2>&1 || true
+          sleep 3
+          echo "--- processes after killing the game"
+          tasklist | grep -iE "fpv-sim|betaflight" || true
+          echo "--- game log"
           cat "$RUNNER_TEMP/export-run.log"
-          test "$code" = 0
-          ! grep -E "SCRIPT ERROR|Can't open dynamic library|SITL binary not found" "$RUNNER_TEMP/export-run.log"
+          ! tasklist | grep -qi betaflight_SITL
+          ! grep -E "SCRIPT ERROR|Can't open dynamic library|SITL binary not found|USER ERROR" "$RUNNER_TEMP/export-run.log"
       - uses: actions/upload-artifact@v4
         with:
           name: fpv-sim-windows
