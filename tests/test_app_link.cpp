@@ -184,11 +184,14 @@ TEST_CASE("The flight log writes a CSV per pack and keeps the newest", "[log]") 
         files += e.path().extension() == ".csv" ? 1 : 0;
     }
     CHECK(files == fpv::sitl::FlightLog::kKeep);
-    std::ifstream in(path);
-    std::string line;
     int rows = -1;  // header
-    while (std::getline(in, line)) {
-        ++rows;
+    {
+        // Closed before the clean-up: Windows cannot delete a file that is open.
+        std::ifstream in(path);
+        std::string line;
+        while (std::getline(in, line)) {
+            ++rows;
+        }
     }
     CHECK(rows == 32);  // 1000 steps of 1/8000 s = 0.125 s at 250 rows/s, both ends
     std::filesystem::remove_all(dir);

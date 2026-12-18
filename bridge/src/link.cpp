@@ -80,7 +80,7 @@ bool SitlLink::exchange(const FdmPacket& fdm, MotorOutputs& out, int timeout_ms)
     while (true) {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
             deadline - std::chrono::steady_clock::now());
-        const long n = raw_rx_.receive(&raw, sizeof(raw), static_cast<int>(std::max<long>(0, left.count())));
+        const long n = raw_rx_.receive(&raw, sizeof(raw), static_cast<int>(std::max<long long>(0, static_cast<long long>(left.count()))));
         if (n == static_cast<long>(sizeof(raw))) {
             break;
         }
