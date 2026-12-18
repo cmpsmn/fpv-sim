@@ -137,6 +137,50 @@ bool connectLocal(Socket s, uint16_t port) {
     return ::connect(native(s), reinterpret_cast<const sockaddr*>(&a), sizeof(a)) == 0;
 }
 
+int connectStart(Socket s, uint16_t port) {
+    setNonBlocking(s);
+    const sockaddr_in a = localhost(port);
+    if (::connect(native(s), reinterpret_cast<const sockaddr*>(&a), sizeof(a)) == 0) {
+        return 1;
+    }
+#ifdef _WIN32
+    return ::WSAGetLastError() == WSAEWOULDBLOCK ? 0 : -1;
+#else
+    return errno == EINPROGRESS ? 0 : -1;
+#endif
+}
+
+int connectCheck(Socket s) {
+#ifdef _WIN32
+    // select(), not WSAPoll: older Windows 10 builds never report a failed connect to WSAPoll.
+    fd_set wr;
+    fd_set ex;
+    FD_ZERO(&wr);
+    FD_ZERO(&ex);
+    FD_SET(native(s), &wr);
+    FD_SET(native(s), &ex);
+    timeval tv{0, 0};
+    if (::select(0, nullptr, &wr, &ex, &tv) <= 0) {
+        return 0;
+    }
+    if (FD_ISSET(native(s), &ex)) {
+        return -1;
+    }
+    return FD_ISSET(native(s), &wr) ? 1 : 0;
+#else
+    pollfd p{s, POLLOUT, 0};
+    if (::poll(&p, 1, 0) <= 0) {
+        return 0;
+    }
+    int err = 0;
+    socklen_t len = sizeof(err);
+    if (::getsockopt(s, SOL_SOCKET, SO_ERROR, &err, &len) != 0 || err != 0) {
+        return -1;
+    }
+    return 1;
+#endif
+}
+
 bool listen(Socket s, int backlog) { return ::listen(native(s), backlog) == 0; }
 
 Socket accept(Socket s) {
@@ -174,6 +218,14 @@ bool wouldBlock() {
     return ::WSAGetLastError() == WSAEWOULDBLOCK;
 #else
     return errno == EAGAIN || errno == EWOULDBLOCK;
+#endif
+}
+
+int lastError() {
+#ifdef _WIN32
+    return ::WSAGetLastError();
+#else
+    return errno;
 #endif
 }
 

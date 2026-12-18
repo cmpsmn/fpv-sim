@@ -247,7 +247,7 @@ bool LockstepSession::step(const RcChannels& rc, int timeout_ms) {
     ++steps_;
     // OSD at 500 Hz; (re)connect every 0.25 s until UART2 accepts.
     if (steps_ % kRcDivider == 0) {
-        if (!osd_link_.connected() && steps_ % 2000 == 0) {
+        if (!osd_link_.connected() && !osd_link_.connecting() && steps_ % 2000 == 0) {
             osd_link_.connect(kPortUart2);
         }
         osd_link_.poll();

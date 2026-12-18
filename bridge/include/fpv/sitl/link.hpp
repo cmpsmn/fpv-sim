@@ -115,10 +115,12 @@ public:
 
 private:
     enum class State { Idle, Connecting, WaitPrompt, Done };
+    /// Non-blocking: starts or continues the connection; true once it is up.
     bool connect();
     void sendLine(const std::string& s);
 
     net::Socket fd_ = net::kNoSocket;
+    bool connecting_ = false;
     uint16_t port_ = 0;
     State state_ = State::Idle;
     std::vector<std::string> commands_;
@@ -136,13 +138,17 @@ public:
     MspClient(const MspClient&) = delete;
     MspClient& operator=(const MspClient&) = delete;
 
+    /// Starts connecting without blocking; false when it failed at once. connected() turns
+    /// true once poll() sees the connection up.
     bool connect(uint16_t port);
     void close();
-    [[nodiscard]] bool connected() const { return fd_ != net::kNoSocket; }
+    [[nodiscard]] bool connected() const { return fd_ != net::kNoSocket && !connecting_; }
+    /// A connection is being set up (see connect); poll() finishes it.
+    [[nodiscard]] bool connecting() const { return fd_ != net::kNoSocket && connecting_; }
     /// Called for every complete frame from the firmware (replies and pushed messages
     /// such as MSP_DISPLAYPORT), in order.
     std::function<void(uint8_t cmd, const uint8_t* payload, std::size_t size)> on_frame;
-    /// Sends a request without payload.
+    /// Sends a request without payload (queued while the connection is being set up).
     void request(uint8_t cmd);
     /// Reads what has arrived; complete replies are kept by command (latest wins).
     void poll();
@@ -156,6 +162,8 @@ public:
 
 private:
     net::Socket fd_ = net::kNoSocket;
+    bool connecting_ = false;
+    std::vector<uint8_t> pending_;  ///< requests made while connecting
     std::vector<uint8_t> buf_;
     std::map<uint8_t, std::vector<uint8_t>> replies_;
 };

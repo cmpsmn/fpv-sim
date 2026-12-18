@@ -80,6 +80,8 @@ jobs:
         run: ctest --test-dir build -C Release --output-on-failure
       - name: Lockstep hover with Betaflight in the loop (20 s sim)
         shell: bash
+        env:
+          FPV_DEBUG_CLI: "1"
         run: build/apps/Release/fpv-headless.exe build/sitl/betaflight_SITL.exe 20 "$RUNNER_TEMP/fpv-headless"
       - name: Betaflight log of the lockstep hover
         if: failure()

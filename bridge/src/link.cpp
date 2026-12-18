@@ -126,27 +126,44 @@ void CliSession::begin(uint16_t port, std::vector<std::string> commands) {
 
 namespace {
 
-/// A non-blocking TCP connection to 127.0.0.1:`port`, or kNoSocket.
-net::Socket connectTcp(uint16_t port) {
+/// Starts a non-blocking TCP connection to 127.0.0.1:`port`. Returns the socket (or
+/// kNoSocket on failure) and whether it is still connecting.
+net::Socket startTcp(uint16_t port, bool& connecting) {
+    connecting = false;
     const net::Socket s = net::tcpSocket();
     if (s == net::kNoSocket) {
         return s;
     }
-    if (!net::connectLocal(s, port)) {
+    const int r = net::connectStart(s, port);
+    if (r < 0) {
         net::close(s);
         return net::kNoSocket;
     }
     net::setNoDelay(s);
-    net::setNonBlocking(s);
+    connecting = r == 0;
     return s;
 }
 
 }  // namespace
 
 bool CliSession::connect() {
-    net::close(fd_);
-    fd_ = connectTcp(port_);
-    return fd_ != net::kNoSocket;
+    if (fd_ == net::kNoSocket) {
+        fd_ = startTcp(port_, connecting_);
+        if (fd_ == net::kNoSocket) {
+            return false;
+        }
+    }
+    if (connecting_) {
+        const int r = net::connectCheck(fd_);
+        if (r < 0) {
+            net::close(fd_);
+            fd_ = net::kNoSocket;
+            connecting_ = false;
+            return false;
+        }
+        connecting_ = r == 0;
+    }
+    return !connecting_;
 }
 
 void CliSession::sendLine(const std::string& s) {
@@ -160,7 +177,7 @@ bool CliSession::poll() {
         case State::Done:
             return state_ == State::Done;
         case State::Connecting:
-            if (++connect_attempts_ % 200 != 1) {
+            if (fd_ == net::kNoSocket && ++connect_attempts_ % 200 != 1) {
                 return false;  // retry occasionally while SITL boots
             }
             if (connect()) {
@@ -174,11 +191,27 @@ bool CliSession::poll() {
             if (n > 0) {
                 buffer_.append(tmp, static_cast<std::size_t>(n));
                 transcript_.append(tmp, static_cast<std::size_t>(n));
-            } else if (n == 0 || !net::wouldBlock()) {
-                // Connection closed: after "save" the firmware stores and exits. (Windows
-                // may report the exit as a reset, an error, rather than an orderly close.)
+            } else if (n == 0) {
+                // Connection closed: after "save" the firmware stores and exits.
                 state_ = State::Done;
                 return true;
+            } else if (!net::wouldBlock()) {
+                // Windows may report the firmware's exit as a reset (an error) rather than
+                // an orderly close. Only after "save" is that the end.
+                const int err = net::lastError();
+                transcript_ += "\n[connection error " + std::to_string(err) + "]\n";
+                if (next_ >= commands_.size()) {
+                    state_ = State::Done;
+                    return true;
+                }
+                // Lost mid-way: connect again and send everything from the start.
+                net::close(fd_);
+                fd_ = net::kNoSocket;
+                connecting_ = false;
+                next_ = 0;
+                buffer_.clear();
+                state_ = State::Connecting;
+                return false;
             }
             if (buffer_.size() >= 2 && buffer_.compare(buffer_.size() - 2, 2, "# ") == 0) {
                 buffer_.clear();
@@ -202,17 +235,23 @@ MspClient::~MspClient() { close(); }
 void MspClient::close() {
     net::close(fd_);
     fd_ = net::kNoSocket;
+    connecting_ = false;
+    pending_.clear();
     buf_.clear();
 }
 
 bool MspClient::connect(uint16_t port) {
     close();
-    fd_ = connectTcp(port);
+    fd_ = startTcp(port, connecting_);
     return fd_ != net::kNoSocket;
 }
 
 void MspClient::request(uint8_t cmd) {
-    if (fd_ == net::kNoSocket) {
+    if (connecting()) {
+        pending_.push_back(cmd);
+        return;
+    }
+    if (!connected()) {
         return;
     }
     const uint8_t frame[6] = {'$', 'M', '<', 0, cmd, cmd};  // size 0; checksum = size ^ cmd
@@ -222,6 +261,22 @@ void MspClient::request(uint8_t cmd) {
 void MspClient::poll() {
     if (fd_ == net::kNoSocket) {
         return;
+    }
+    if (connecting_) {
+        const int r = net::connectCheck(fd_);
+        if (r < 0) {
+            close();  // nobody listening yet: the caller tries again later
+            return;
+        }
+        if (r == 0) {
+            return;
+        }
+        connecting_ = false;
+        const std::vector<uint8_t> queued = std::move(pending_);
+        pending_.clear();
+        for (const uint8_t cmd : queued) {
+            request(cmd);
+        }
     }
     uint8_t tmp[1024];
     while (true) {
