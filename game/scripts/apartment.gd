@@ -19,6 +19,7 @@ const CENTER := Vector3(3.0, 0.0, 2.5)
 
 
 static func build(k: DetailKit) -> void:
+	k.models = true  # CC0 furniture models where built (tools/models)
 	_shell(k)
 	_living(k)
 	_kitchen(k)
