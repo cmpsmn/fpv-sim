@@ -341,6 +341,7 @@ static func collision_boxes(map: Dictionary) -> Array:
 	var rotations := []
 	var kinds := PackedInt32Array()
 	var radii := PackedVector2Array()
+	var hulls := []
 	var room: Vector3 = map.room
 	if map.get("outdoor", false):
 		# Outdoors the edge is an invisible wall: keep it far out, so drifting past a hedge
@@ -364,6 +365,7 @@ static func collision_boxes(map: Dictionary) -> Array:
 		rotations.push_back(Quaternion.IDENTITY)
 		kinds.push_back(0)
 		radii.push_back(Vector2.ZERO)
+		hulls.append(PackedVector3Array())
 	for box in map.boxes:
 		if not box[3]:
 			continue
@@ -374,7 +376,8 @@ static func collision_boxes(map: Dictionary) -> Array:
 		# Detailed maps say what each shape is (box, cylinder, sphere); the rest are boxes.
 		kinds.push_back(box[4] if box.size() > 5 else 0)
 		radii.push_back(box[5] if box.size() > 5 else Vector2.ZERO)
-	return [centers, halves, rotations, kinds, radii]
+		hulls.append(box[6] if box.size() > 6 else PackedVector3Array())
+	return [centers, halves, rotations, kinds, radii, hulls]
 
 
 ## The air for the simulator: room volume indoors (your downwash stirs it up), gusts

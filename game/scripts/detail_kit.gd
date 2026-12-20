@@ -18,7 +18,9 @@ var parent: Node3D
 ## Local frame: every shape and light below is placed relative to it (furniture pieces
 ## set it to their own position and heading).
 var frame := Transform3D.IDENTITY
-## Collision boxes in World's map format: [size, Transform3D, material key, solid].
+## Collision boxes in World's map format: [size, Transform3D, material key, solid, kind,
+## radii, hull points]. Kind 0 box, 1 cylinder or cone, 2 sphere, 3 convex hull (points
+## relative to the box centre, world axes).
 var boxes: Array = []
 var rng := RandomNumberGenerator.new()
 var _mats := {}
@@ -277,6 +279,55 @@ func cyl_at(rt: float, rb: float, h: float, xf: Transform3D, key: String, solid 
 	c.radial_segments = 12
 	c.rings = 1
 	_inst(c, xf, mat(key))
+
+
+const MODEL_DIR := "res://assets/models/"
+static var _models := {}
+
+
+## A furniture model (tools/models: a CC0 Poly Haven model as flat-colour mesh plus convex
+## collision parts) at `pos`, turned `yaw` degrees. `fit`: target size per axis in metres
+## (0 keeps the model's own size on that axis). False if the model isn't there; callers
+## then build the piece from shapes.
+func model(piece: String, pos := Vector3.ZERO, yaw := 0.0, fit := Vector3.ZERO) -> bool:
+	var mesh := model_mesh(piece)
+	if mesh == null:
+		return false
+	var sz := mesh.get_aabb().size
+	var scl := Vector3.ONE
+	for i in 3:
+		if fit[i] > 0.0 and sz[i] > 1e-3:
+			scl[i] = fit[i] / sz[i]
+	var xf := frame * Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)).scaled_local(scl), pos)
+	if parent:
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.transform = xf
+		if not bake_area.has_point(xf.origin):
+			mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		parent.add_child(mi)
+	for h in mesh.get_meta("hulls", []):
+		var pts := PackedVector3Array()
+		var lo := Vector3.INF
+		var hi := -Vector3.INF
+		for q in h:
+			var w: Vector3 = xf * q
+			pts.append(w)
+			lo = lo.min(w)
+			hi = hi.max(w)
+		var c := (lo + hi) / 2.0
+		for j in pts.size():
+			pts[j] -= c
+		boxes.append([hi - lo, Transform3D(Basis(), c), piece, true, 3, Vector2.ZERO, pts])
+	return true
+
+
+## The model's mesh (cached), or null when tools/models hasn't built it.
+static func model_mesh(piece: String) -> ArrayMesh:
+	if not _models.has(piece):
+		var path := MODEL_DIR + piece + ".res"
+		_models[piece] = load(path) as ArrayMesh if ResourceLoader.exists(path) else null
+	return _models[piece]
 
 
 ## Only a collision box, nothing drawn (a whole shelf of books, say).

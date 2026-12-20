@@ -16,6 +16,7 @@
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/TaperedCylinderShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
@@ -83,6 +84,23 @@ CollisionWorld::CollisionWorld(const std::vector<CollisionBox>& boxes) : impl_(s
         case CollisionBox::Kind::Sphere:
             settings.AddShape(toJ(b.center), JPH::Quat::sIdentity(), new JPH::SphereShape(rt));
             break;
+        case CollisionBox::Kind::Hull: {
+            JPH::Array<JPH::Vec3> pts;
+            pts.reserve(b.points.size());
+            for (const Vec3& p : b.points) {
+                pts.push_back(toJ(p));
+            }
+            // Small convex radius: model parts can be thin (chair legs, shelf boards).
+            JPH::ConvexHullShapeSettings hs(pts, 0.005f);
+            const JPH::ShapeSettings::ShapeResult r = pts.size() >= 4 ? hs.Create() : JPH::ShapeSettings::ShapeResult();
+            if (pts.size() >= 4 && !r.HasError()) {
+                settings.AddShape(toJ(b.center), toJ(b.rotation), r.Get());
+            } else {
+                // Flat or degenerate point set: fall back to its box.
+                settings.AddShape(toJ(b.center), toJ(b.rotation), new JPH::BoxShape(toJ(h), convexRadius(h)));
+            }
+            break;
+        }
         case CollisionBox::Kind::Cylinder: {
             const float cr = std::min(0.005f, 0.5f * std::min(hh, std::min(rt, rb)));
             const JPH::Quat q = toJ(b.rotation) * y_to_up;
