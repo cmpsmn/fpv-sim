@@ -213,7 +213,7 @@ static func outline(id: String, params: Dictionary) -> Array:
 		var size: Vector3 = b[0]
 		var fwd := xf.basis.x
 		out.append([Vector2(xf.origin.x, xf.origin.z), Vector2(size.x, size.z) / 2.0,
-			rad_to_deg(atan2(-fwd.z, fwd.x)), b[4] != 0 if b.size() > 4 else false])
+			rad_to_deg(atan2(-fwd.z, fwd.x)), b[4] in [1, 2] if b.size() > 4 else false])
 	if out.is_empty():
 		match id:
 			"rug": out.append([Vector2.ZERO, Vector2(p.width, p.depth) / 2.0, 0.0, false])

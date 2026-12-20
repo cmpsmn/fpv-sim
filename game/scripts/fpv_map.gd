@@ -613,4 +613,7 @@ static func collision_hash(world_map: Dictionary) -> String:
 		rows.append("%.3f,%.3f,%.3f|%.3f,%.3f,%.3f|%.4f,%.4f,%.4f,%.4f|%d|%.3f,%.3f" % [
 			cb[0][i].x, cb[0][i].y, cb[0][i].z, cb[1][i].x, cb[1][i].y, cb[1][i].z,
 			q.x, q.y, q.z, q.w, cb[3][i], cb[4][i].x, cb[4][i].y])
+		if cb.size() > 5 and cb[5][i] is PackedVector3Array:
+			for v in cb[5][i]:
+				rows[-1] += "|%.3f,%.3f,%.3f" % [v.x, v.y, v.z]  # convex hull points
 	return "\n".join(rows).sha256_text().left(16)
