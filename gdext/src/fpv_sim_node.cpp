@@ -150,7 +150,7 @@ void FpvSim::set_aero_planes(const PackedVector3Array& points, const PackedVecto
 
 void FpvSim::set_collision_boxes(const PackedVector3Array& centers, const PackedVector3Array& half_extents,
                                  const Array& rotations, const PackedInt32Array& kinds,
-                                 const PackedVector2Array& radii) {
+                                 const PackedVector2Array& radii, const Array& hulls) {
     if (!runner_) {
         return;
     }
@@ -176,6 +176,14 @@ void FpvSim::set_collision_boxes(const PackedVector3Array& centers, const Packed
             } else if (kind == 2) {
                 b.kind = fpv::CollisionBox::Kind::Sphere;
                 b.radius_top = r.x;
+            } else if (kind == 3 && i < hulls.size()) {
+                // Convex hull: points in the shape's own axes, relative to its centre.
+                const PackedVector3Array pts = hulls[i];
+                b.kind = fpv::CollisionBox::Kind::Hull;
+                b.points.reserve(static_cast<std::size_t>(pts.size()));
+                for (int64_t k = 0; k < pts.size(); ++k) {
+                    b.points.push_back(fromGodot(pts[k]));
+                }
             }
         }
         boxes.push_back(b);
@@ -257,8 +265,9 @@ void FpvSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("set_spawn", "ground", "yaw_deg"), &FpvSim::set_spawn);
     ClassDB::bind_method(D_METHOD("set_auto_upright", "on"), &FpvSim::set_auto_upright);
     ClassDB::bind_method(D_METHOD("set_aero_planes", "points", "normals"), &FpvSim::set_aero_planes);
-    ClassDB::bind_method(D_METHOD("set_collision_boxes", "centers", "half_extents", "rotations", "kinds", "radii"),
-                         &FpvSim::set_collision_boxes, DEFVAL(PackedInt32Array()), DEFVAL(PackedVector2Array()));
+    ClassDB::bind_method(D_METHOD("set_collision_boxes", "centers", "half_extents", "rotations", "kinds", "radii", "hulls"),
+                         &FpvSim::set_collision_boxes, DEFVAL(PackedInt32Array()), DEFVAL(PackedVector2Array()),
+                         DEFVAL(Array()));
     ClassDB::bind_method(D_METHOD("get_snapshot"), &FpvSim::get_snapshot);
     ClassDB::bind_method(D_METHOD("set_atmosphere", "air"), &FpvSim::set_atmosphere);
 }

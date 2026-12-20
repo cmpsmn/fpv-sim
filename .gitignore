@@ -13,3 +13,6 @@ game/bin/*.dll
 game/bin/*.framework/
 game/addons/godot_wry/
 build-gd/
+
+# Downloaded model sources (tools/models/fetch_polyhaven.py)
+tools/models/src/
