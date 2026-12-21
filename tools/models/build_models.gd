@@ -25,10 +25,19 @@ func _init() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
 	var only := OS.get_environment("FPV_MODEL_ONLY").split(",", false)
 	var failed := 0
+	var rehull := OS.get_environment("FPV_MODEL_REHULL") != ""
 	for piece in manifest.models:
 		if not only.is_empty() and not only.has(piece):
 			continue
-		if not _build(piece, manifest.models[piece]):
+		if rehull:
+			# Only the collision parts again, from the built mesh (no sources needed).
+			var path: String = OUT + piece + ".res"
+			var mesh: ArrayMesh = load(path)
+			var hulls := _hulls(mesh, manifest.models[piece])
+			mesh.set_meta("hulls", hulls)
+			ResourceSaver.save(mesh, path, ResourceSaver.FLAG_COMPRESS)
+			print("models: %-18s %3d hulls" % [piece, hulls.size()])
+		elif not _build(piece, manifest.models[piece]):
 			failed += 1
 	print("models: done, %d failed" % failed)
 	quit(1 if failed else 0)
@@ -212,13 +221,156 @@ func _decimate(mesh: ArrayMesh, ratio: float) -> ArrayMesh:
 	return out
 
 
-## Convex parts for the simulator: V-HACD, each part's points in the model frame.
+## Convex parts for the simulator. Furniture is mostly made of separate pieces (legs, a
+## top, drawers, cushions): each connected piece gets its own hull, and a big piece that
+## is far from convex (a desk with a knee hole, a shelf unit) is split further by V-HACD.
+## Pieces smaller than `min_part` metres are left out (screws, handles). Points are in the
+## model frame.
 func _hulls(mesh: ArrayMesh, m: Dictionary) -> Array:
+	var min_part := float(m.get("min_part", 0.03))
+	var verts := PackedVector3Array()
+	var tris := PackedInt32Array()
+	var weld := {}
+	for s in mesh.get_surface_count():
+		var a := mesh.surface_get_arrays(s)
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+		var remap := PackedInt32Array()
+		remap.resize(v.size())
+		for i in v.size():
+			var key := Vector3i((v[i] * 500.0).round())  # weld within 2 mm
+			if not weld.has(key):
+				weld[key] = verts.size()
+				verts.append(v[i])
+			remap[i] = weld[key]
+		for i in idx:
+			tris.append(remap[i])
+	# Foliage: hundreds of leaves, one V-HACD over the whole plant is plenty.
+	if m.get("hull_mode", "") == "vhacd":
+		return _vhacd(verts, tris, m)
+	# Connected pieces (union-find over shared vertices).
+	var parent := PackedInt32Array()
+	parent.resize(verts.size())
+	for i in verts.size():
+		parent[i] = i
+	for t in range(0, tris.size(), 3):
+		_union(parent, tris[t], tris[t + 1])
+		_union(parent, tris[t], tris[t + 2])
+	var pieces := {}
+	for t in range(0, tris.size(), 3):
+		var r := _find(parent, tris[t])
+		if not pieces.has(r):
+			pieces[r] = []
+		(pieces[r] as Array).append_array([tris[t], tris[t + 1], tris[t + 2]])
+	var hulls := []
+	for r in pieces:
+		var idx := PackedInt32Array(pieces[r])
+		var pts := PackedVector3Array()
+		var used := {}
+		for i in idx:
+			if not used.has(i):
+				used[i] = true
+				pts.append(verts[i])
+		var box := AABB(pts[0], Vector3.ZERO)
+		for q in pts:
+			box = box.expand(q)
+		if box.size.length() < min_part:
+			continue
+		# How much of the piece's hull it fills: area-weighted, via a voxel count would be
+		# exact; the hull-to-mesh volume ratio is cheap and good enough for closed pieces.
+		var hull := _simple_hull(pts)
+		var concave := false
+		if box.size.length() > 0.35:
+			var mv := absf(_mesh_volume(verts, idx))
+			var hv := _hull_volume(hull)
+			concave = hv > 1e-6 and mv < 0.6 * hv
+		if concave:
+			hulls.append_array(_vhacd(verts, idx, m))
+		elif hull.size() >= 4:
+			hulls.append(hull)
+	return hulls
+
+
+func _find(parent: PackedInt32Array, i: int) -> int:
+	while parent[i] != i:
+		parent[i] = parent[parent[i]]
+		i = parent[i]
+	return i
+
+
+func _union(parent: PackedInt32Array, a: int, b: int) -> void:
+	var ra := _find(parent, a)
+	var rb := _find(parent, b)
+	if ra != rb:
+		parent[ra] = rb
+
+
+## The hull's corner points, at most ~32 (Godot's simplified convex shape).
+func _simple_hull(pts: PackedVector3Array) -> PackedVector3Array:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = pts
+	var pm := ArrayMesh.new()
+	# A point cloud as a triangle list: pad to a multiple of 3.
+	var p := pts.duplicate()
+	while p.size() % 3 != 0:
+		p.append(p[0])
+	arrays[Mesh.ARRAY_VERTEX] = p
+	pm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var shape := pm.create_convex_shape(true, p.size() > 96)
+	return shape.points if shape else PackedVector3Array()
+
+
+## Signed volume of a closed triangle mesh (open meshes give a rough number).
+func _mesh_volume(verts: PackedVector3Array, idx: PackedInt32Array) -> float:
+	var v := 0.0
+	for t in range(0, idx.size(), 3):
+		v += verts[idx[t]].dot(verts[idx[t + 1]].cross(verts[idx[t + 2]]))
+	return v / 6.0
+
+
+## Volume of a convex point set: tetrahedra from its centre to its faces.
+func _hull_volume(pts: PackedVector3Array) -> float:
+	if pts.size() < 4:
+		return 0.0
+	var c := Vector3.ZERO
+	for q in pts:
+		c += q
+	c /= pts.size()
+	var vol := 0.0
+	var n := pts.size()
+	for a in n:
+		for b in range(a + 1, n):
+			for d in range(b + 1, n):
+				var pl := Plane(pts[a], pts[b], pts[d])
+				if pl.normal.length_squared() < 0.5:
+					continue
+				var pos := 0
+				var neg := 0
+				for q in pts:
+					var dist := pl.distance_to(q)
+					if dist > 1e-5:
+						pos += 1
+					elif dist < -1e-5:
+						neg += 1
+				if pos == 0 or neg == 0:
+					vol += absf((pts[a] - c).dot((pts[b] - c).cross(pts[d] - c))) / 6.0
+	return vol
+
+
+## V-HACD on one piece.
+func _vhacd(verts: PackedVector3Array, idx: PackedInt32Array, m: Dictionary) -> Array:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var pm := ArrayMesh.new()
+	pm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
+	mi.mesh = pm
 	root.add_child(mi)
 	var s := MeshConvexDecompositionSettings.new()
-	s.max_convex_hulls = int(m.get("hulls", 24))
+	s.max_convex_hulls = int(m.get("hulls", 16))
 	s.max_concavity = float(m.get("concavity", 0.0025))
 	s.resolution = int(m.get("resolution", 200000))
 	s.max_num_vertices_per_convex_hull = 32
@@ -234,5 +386,5 @@ func _hulls(mesh: ArrayMesh, m: Dictionary) -> Array:
 					w.append(xf * p)
 				if w.size() >= 4:
 					hulls.append(w)
-	mi.queue_free()
+	mi.free()
 	return hulls

@@ -12,14 +12,17 @@ const BOOKS := [Color(0.85, 0.3, 0.3), Color(0.3, 0.5, 0.8), Color(0.95, 0.8, 0.
 # ---------------------------------------------------------------- living
 
 ## Model turns: degrees that make each model face +z (checked on the review sheet).
-const MODEL_YAW := {}
+const MODEL_YAW := {"coffee_modern": 90.0}
 
 
 ## Places a CC0 model in the current frame (see DetailKit.model); false when the map
 ## doesn't use models or it isn't built.
 static func _model(k: DetailKit, name: String, fit := Vector3.ZERO, pos := Vector3.ZERO, yaw := 0.0,
 		uniform := false) -> bool:
-	return k.model(name, pos, yaw + float(MODEL_YAW.get(name, 0.0)), fit, uniform)
+	var turn := float(MODEL_YAW.get(name, 0.0))
+	if absf(fposmod(turn, 180.0) - 90.0) < 1.0:
+		fit = Vector3(fit.z, fit.y, fit.x)  # the model's own width runs along the piece's depth
+	return k.model(name, pos, yaw + turn, fit, uniform)
 
 
 static func sofa(k: DetailKit, p: Vector3, yaw: float, w := 2.2, key := "sofa", pillow := "pillow") -> void:

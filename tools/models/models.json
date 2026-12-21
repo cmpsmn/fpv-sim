@@ -24,19 +24,19 @@
     "cabinet_drawers":  {"polyhaven": "drawer_cabinet"},
     "cabinet_vintage":  {"polyhaven": "vintage_cabinet_01"},
     "bookshelf_wood":   {"polyhaven": "wooden_bookshelf_worn"},
-    "shelves_steel":    {"polyhaven": "steel_frame_shelves_01"},
+    "shelves_steel":    {"polyhaven": "steel_frame_shelves_01", "scale": 0.1},
     "desk_metal":       {"polyhaven": "metal_office_desk"},
     "desk_lamp":        {"polyhaven": "desk_lamp_arm_01", "max_tris": 4000},
     "chandelier":       {"polyhaven": "Chandelier_01"},
     "ceiling_lamp":     {"polyhaven": "modern_ceiling_lamp_01"},
     "clock_grandfather":{"polyhaven": "vintage_grandfather_clock_01"},
-    "plant_potted":     {"polyhaven": "potted_plant_02"},
-    "plant_potted2":    {"polyhaven": "potted_plant_01"},
+    "plant_potted":     {"polyhaven": "potted_plant_02", "hull_mode": "vhacd"},
+    "plant_potted2":    {"polyhaven": "potted_plant_01", "hull_mode": "vhacd"},
     "planter_box":      {"polyhaven": "planter_box_01"},
     "bench_painted":    {"polyhaven": "painted_wooden_bench"},
     "picnic_table":     {"polyhaven": "wooden_picnic_table"},
     "outdoor_set":      {"polyhaven": "outdoor_table_chair_set_01"},
     "street_lamp":      {"polyhaven": "street_lamp_01"},
-    "shrub":            {"polyhaven": "shrub_02"}
+    "shrub":            {"polyhaven": "shrub_02", "hull_mode": "vhacd"}
   }
 }
