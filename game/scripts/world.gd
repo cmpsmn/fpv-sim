@@ -7,9 +7,10 @@ extends RefCounted
 ##
 ## Godot axes: x right, y up, -z forward. The drone spawns at the origin, facing -z.
 
-const MAPS := ["hall", "living_room", "warehouse", "park", "race_track"]
-const TITLES := {"hall": "Sports hall", "living_room": "Living room", "warehouse": "Warehouse",
-	"park": "Park", "race_track": "Race track"}
+const MAPS := ["hall", "apartment", "warehouse", "park", "race_track", "villa", "penthouse"]
+const TITLES := {"hall": "Sports hall", "apartment": "Apartment", "living_room": "Living room",
+	"warehouse": "Warehouse", "park": "Park", "race_track": "Race track", "villa": "Villa",
+	"penthouse": "Penthouse"}
 const WALL := 1.0  # collision thickness of floor, walls and ceiling, outside the room
 
 
@@ -21,9 +22,17 @@ static func get_map(map_name: String) -> Dictionary:
 	match map_name:
 		"living_room":
 			return _living_room()
+		"apartment":
+			return _detailed("apartment")
+		"villa":
+			return _detailed("villa")
+		"penthouse":
+			return _detailed("penthouse")
 		"warehouse":
 			return _warehouse()
 		"park":
+			return _detailed("park")
+		"park_classic":
 			return _park()
 		"race_track":
 			return _race_track()
@@ -65,54 +74,43 @@ static func _hall() -> Dictionary:
 	}
 
 
+## The living room is drawn in detail (LivingRoom, through a DetailKit); its collision
+## boxes are the bounding boxes of the furniture it draws.
 static func _living_room() -> Dictionary:
-	var b: Array = []
-	# Sofa against the back wall (+z), facing the TV.
-	b.append([Vector3(2.2, 0.42, 0.9), _at(Vector3(0, 0.21, 1.95)), "sofa", true])
-	b.append([Vector3(2.2, 0.45, 0.2), _at(Vector3(0, 0.645, 2.3)), "sofa", true])
-	b.append([Vector3(0.2, 0.62, 0.9), _at(Vector3(-1.2, 0.31, 1.95)), "sofa", true])
-	b.append([Vector3(0.2, 0.62, 0.9), _at(Vector3(1.2, 0.31, 1.95)), "sofa", true])
-	# Coffee table.
-	b.append([Vector3(1.1, 0.04, 0.55), _at(Vector3(0, 0.42, 0.9)), "wood", true])
-	for x in [-0.5, 0.5]:
-		for z in [0.68, 1.12]:
-			b.append([Vector3(0.04, 0.4, 0.04), _at(Vector3(x, 0.2, z)), "wood", true])
-	# TV on a low stand at the front wall (-z).
-	b.append([Vector3(1.8, 0.5, 0.4), _at(Vector3(0, 0.25, -2.3)), "wood", true])
-	b.append([Vector3(1.4, 0.8, 0.05), _at(Vector3(0, 0.95, -2.45)), "screen", true])
-	# Dining table with four chairs, front left.
-	var dt := Vector3(-1.7, 0, -1.0)
-	b.append([Vector3(1.4, 0.04, 0.8), _at(dt + Vector3(0, 0.74, 0)), "wood", true])
-	for x in [-0.64, 0.64]:
-		for z in [-0.34, 0.34]:
-			b.append([Vector3(0.05, 0.72, 0.05), _at(dt + Vector3(x, 0.36, z)), "wood", true])
-	for c in [[Vector3(-0.35, 0, -0.65), 0.0], [Vector3(0.35, 0, -0.65), 0.0],
-			[Vector3(-0.35, 0, 0.65), 180.0], [Vector3(0.35, 0, 0.65), 180.0]]:
-		var cx := _at(dt + c[0], c[1])
-		b.append([Vector3(0.42, 0.04, 0.42), cx * _at(Vector3(0, 0.45, 0)), "chair", true])
-		b.append([Vector3(0.42, 0.45, 0.04), cx * _at(Vector3(0, 0.7, -0.19)), "chair", true])
-		for lx in [-0.18, 0.18]:
-			for lz in [-0.18, 0.18]:
-				b.append([Vector3(0.03, 0.43, 0.03), cx * _at(Vector3(lx, 0.215, lz)), "chair", true])
-	# Pendant lamp over the table: a cord and a shade to dodge.
-	b.append([Vector3(0.01, 0.6, 0.01), _at(dt + Vector3(0, 2.3, 0)), "dark", true])
-	b.append([Vector3(0.4, 0.18, 0.4), _at(dt + Vector3(0, 1.91, 0)), "lampshade", true])
-	# Bookshelf on the left wall, floor lamp and a plant on the right.
-	b.append([Vector3(0.35, 1.9, 1.0), _at(Vector3(-2.82, 0.95, 1.3)), "wood_dark", true])
-	b.append([Vector3(0.03, 1.55, 0.03), _at(Vector3(2.55, 0.775, 2.2)), "dark", true])
-	b.append([Vector3(0.38, 0.28, 0.38), _at(Vector3(2.55, 1.66, 2.2)), "lampshade", true])
-	b.append([Vector3(0.35, 0.4, 0.35), _at(Vector3(2.6, 0.2, -2.1)), "pot", true])
-	b.append([Vector3(0.6, 0.7, 0.6), _at(Vector3(2.6, 0.75, -2.1)), "plant", true])
-	# Rug and a window (visual only).
-	b.append([Vector3(2.6, 0.006, 1.8), _at(Vector3(0, 0.003, 0.7)), "rug", false])
-	b.append([Vector3(0.02, 1.2, 1.6), _at(Vector3(2.99, 1.45, 0.2)), "window", false])
+	var k := DetailKit.new()
+	LivingRoom.build(k)
 	return {
-		"room": Vector3(6.0, 2.6, 5.0), "boxes": b, "pad": false,
-		"floor": "parquet", "wall": "plaster", "ceiling": "white",
-		"lights": [["omni", Vector3(0, 2.45, 0.5), 0.55, 6.0], ["omni", Vector3(2.55, 1.5, 2.2), 0.35, 3.0],
-			["omni", dt + Vector3(0, 1.75, 0), 0.4, 3.5]],
-		"ambient": 0.3,
+		"room": LivingRoom.ROOM, "boxes": k.boxes, "pad": false, "detail": "living_room",
+		"floor": "parquet", "wall": "plaster", "ceiling": "white", "lights": [], "ambient": 0.3,
 	}
+
+
+## A detailed map: its layout script draws it and lists its collision boxes.
+## room: the simulator's shell (walls, ceiling; outdoors only the boundary), centred on
+## `center`; the start is at the origin.
+static func _detailed(name: String) -> Dictionary:
+	var k := DetailKit.new()
+	detail_script(name).build(k)
+	var c := detail_script(name).get_script_constant_map()
+	return {
+		"room": c.ROOM, "center": c.get("CENTER", Vector3.ZERO), "boxes": k.boxes,
+		"pad": false, "detail": name, "outdoor": c.get("OUTDOOR", false), "indoor": c.get("INDOOR", []),
+		"spawn": c.get("SPAWN", Vector3.ZERO), "spawn_yaw": c.get("SPAWN_YAW", 0.0),
+		"floor": "grass", "wall": "fence", "ceiling": "fence", "lights": [], "ambient": 0.5,
+	}
+
+
+static func detail_script(name: String) -> GDScript:
+	match name:
+		"apartment":
+			return Apartment
+		"park":
+			return ParkMap
+		"villa":
+			return Villa
+		"penthouse":
+			return Penthouse
+	return LivingRoom
 
 
 static func _warehouse() -> Dictionary:
@@ -344,11 +342,22 @@ static func _race_track() -> Dictionary:
 ## Solid boxes for the simulator, in world space: [centers, half extents, rotations].
 ## Floor, walls and ceiling are WALL thick slabs outside the room, so a hard hit cannot
 ## push through them.
+## How far past an outdoor map's edge you can fly before the invisible wall (m).
+const OUTDOOR_MARGIN := 80.0
+
+
 static func collision_boxes(map: Dictionary) -> Array:
 	var centers := PackedVector3Array()
 	var halves := PackedVector3Array()
 	var rotations := []
+	var kinds := PackedInt32Array()
+	var radii := PackedVector2Array()
+	var hulls := []
 	var room: Vector3 = map.room
+	if map.get("outdoor", false):
+		# Outdoors the edge is an invisible wall: keep it far out, so drifting past a hedge
+		# or the last house by mistake doesn't end the flight.
+		room += Vector3(2 * OUTDOOR_MARGIN, OUTDOOR_MARGIN, 2 * OUTDOOR_MARGIN)
 	var hx := room.x / 2.0
 	var hz := room.z / 2.0
 	var t := WALL
@@ -360,10 +369,14 @@ static func collision_boxes(map: Dictionary) -> Array:
 		[Vector3(t, room.y, room.z), Vector3(-hx - t / 2, room.y / 2, 0)],
 		[Vector3(t, room.y, room.z), Vector3(hx + t / 2, room.y / 2, 0)],
 	]
+	var center: Vector3 = map.get("center", Vector3.ZERO)
 	for s in shell:
-		centers.push_back(s[1])
+		centers.push_back(s[1] + center)
 		halves.push_back(s[0] / 2.0)
 		rotations.push_back(Quaternion.IDENTITY)
+		kinds.push_back(0)
+		radii.push_back(Vector2.ZERO)
+		hulls.append(PackedVector3Array())
 	for box in map.boxes:
 		if not box[3]:
 			continue
@@ -371,15 +384,23 @@ static func collision_boxes(map: Dictionary) -> Array:
 		centers.push_back(xf.origin)
 		halves.push_back(box[0] / 2.0)
 		rotations.push_back(xf.basis.get_rotation_quaternion())
-	return [centers, halves, rotations]
+		# Detailed maps say what each shape is (box, cylinder, sphere); the rest are boxes.
+		kinds.push_back(box[4] if box.size() > 5 else 0)
+		radii.push_back(box[5] if box.size() > 5 else Vector2.ZERO)
+		hulls.append(box[6] if box.size() > 6 else PackedVector3Array())
+	return [centers, halves, rotations, kinds, radii, hulls]
 
 
 ## The air for the simulator: room volume indoors (your downwash stirs it up), gusts
 ## outdoors. Temperature and elevation come from the settings ([air] section).
-static func atmosphere(map: Dictionary, temperature_c: float, elevation_m: float) -> Dictionary:
+## `indoor`: an AABB of the map's house the drone is in (still room air there), or null.
+static func atmosphere(map: Dictionary, temperature_c: float, elevation_m: float, indoor = null) -> Dictionary:
 	var room: Vector3 = map.room
 	var air := {"temperature_c": temperature_c, "elevation_m": elevation_m}
-	if map.get("outdoor", false):
+	if indoor is AABB:
+		air["room_volume_m3"] = (indoor as AABB).get_volume()
+		air["turbulence_ms"] = 0.0
+	elif map.get("outdoor", false):
 		air["room_volume_m3"] = 0.0
 		air["turbulence_ms"] = map.get("turbulence_ms", 0.8)
 		air["turbulence_length_m"] = 20.0
@@ -401,6 +422,9 @@ static func aero_planes(map: Dictionary) -> Array:
 		Vector3(0, room.y, 0), Vector3(0, 0, -hz), Vector3(0, 0, hz), Vector3(-hx, 0, 0), Vector3(hx, 0, 0)])
 	var normals := PackedVector3Array([
 		Vector3.DOWN, Vector3.BACK, Vector3.FORWARD, Vector3.RIGHT, Vector3.LEFT])
+	var center: Vector3 = map.get("center", Vector3.ZERO)
+	for i in points.size():
+		points[i] += center
 	return [points, normals]
 
 
@@ -520,8 +544,40 @@ static func _box(parent: Node3D, size: Vector3, xf: Transform3D, mat: Material) 
 	return mi
 
 
+## Where a detailed map's baked scene lives (made by scripts/bake_maps.sh).
+static func baked_path(detail: String) -> String:
+	return "res://maps/%s.scn" % detail
+
+
+## A stamp of a detailed map's layout (its collision boxes). The bake stores it, so a stale
+## bake (layout changed since) is noticed and not used.
+static func detail_stamp(map: Dictionary) -> int:
+	return var_to_str(map.boxes).hash()
+
+
+## Builds a detailed map: its baked scene (lightmapped, cheap to draw) when there is one
+## for this layout, else the same scene drawn live with real-time lights.
+static func build_detail(parent: Node3D, map: Dictionary) -> String:
+	var path := baked_path(map.detail)
+	if ResourceLoader.exists(path):
+		var scene: PackedScene = load(path)
+		var root := scene.instantiate()
+		if root.get_meta("layout_stamp", 0) == detail_stamp(map):
+			parent.add_child(root)
+			return "baked"
+		root.free()
+		push_warning("%s is stale (the layout changed): drawing it live. Run scripts/bake_maps.sh." % path)
+	var k := DetailKit.new(parent, DetailKit.Mode.LIVE)
+	detail_script(map.detail).build(k)
+	k.merge(20.0 if map.get("outdoor", false) else 8.0)
+	return "live"
+
+
 ## Builds the map's room, furniture, lights and environment under `parent`.
 static func build(parent: Node3D, map: Dictionary) -> void:
+	if map.has("detail"):
+		build_detail(parent, map)
+		return
 	var cache := {}
 	var room: Vector3 = map.room
 	var hx := room.x / 2.0

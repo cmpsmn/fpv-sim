@@ -16,6 +16,9 @@
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/TaperedCylinderShape.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/Collision/Shape/SubShapeID.h>
 #include <Jolt/RegisterTypes.h>
@@ -70,9 +73,53 @@ CollisionWorld::CollisionWorld(const std::vector<CollisionBox>& boxes) : impl_(s
         return;
     }
     JPH::StaticCompoundShapeSettings settings;
+    // Jolt cylinders run along their y with the top at +y; ours along z, the top at -z (up).
+    const JPH::Quat y_to_up = JPH::Quat::sRotation(JPH::Vec3::sAxisX(), -0.5f * JPH::JPH_PI);
     for (const CollisionBox& b : boxes) {
         const Vec3 h{std::max(b.half.x, 1e-3), std::max(b.half.y, 1e-3), std::max(b.half.z, 1e-3)};
-        settings.AddShape(toJ(b.center), toJ(b.rotation), new JPH::BoxShape(toJ(h), convexRadius(h)));
+        const float rt = static_cast<float>(std::max(b.radius_top, 1e-3));
+        const float rb = static_cast<float>(std::max(b.radius_bottom, 1e-3));
+        const float hh = static_cast<float>(h.z);
+        switch (b.kind) {
+        case CollisionBox::Kind::Sphere:
+            settings.AddShape(toJ(b.center), JPH::Quat::sIdentity(), new JPH::SphereShape(rt));
+            break;
+        case CollisionBox::Kind::Hull: {
+            JPH::Array<JPH::Vec3> pts;
+            pts.reserve(b.points.size());
+            for (const Vec3& p : b.points) {
+                pts.push_back(toJ(p));
+            }
+            // Small convex radius: model parts can be thin (chair legs, shelf boards).
+            JPH::ConvexHullShapeSettings hs(pts, 0.005f);
+            const JPH::ShapeSettings::ShapeResult r = pts.size() >= 4 ? hs.Create() : JPH::ShapeSettings::ShapeResult();
+            if (pts.size() >= 4 && !r.HasError()) {
+                settings.AddShape(toJ(b.center), toJ(b.rotation), r.Get());
+            } else {
+                // Flat or degenerate point set: fall back to its box.
+                settings.AddShape(toJ(b.center), toJ(b.rotation), new JPH::BoxShape(toJ(h), convexRadius(h)));
+            }
+            break;
+        }
+        case CollisionBox::Kind::Cylinder: {
+            const float cr = std::min(0.005f, 0.5f * std::min(hh, std::min(rt, rb)));
+            const JPH::Quat q = toJ(b.rotation) * y_to_up;
+            if (std::fabs(rt - rb) < 1e-3f) {
+                settings.AddShape(toJ(b.center), q, new JPH::CylinderShape(hh, rt, cr));
+            } else {
+                JPH::TaperedCylinderShapeSettings tc(hh, rt, rb, cr);
+                const JPH::ShapeSettings::ShapeResult r = tc.Create();
+                if (r.HasError()) {
+                    settings.AddShape(toJ(b.center), toJ(b.rotation), new JPH::BoxShape(toJ(h), convexRadius(h)));
+                } else {
+                    settings.AddShape(toJ(b.center), q, r.Get());
+                }
+            }
+            break;
+        }
+        default:
+            settings.AddShape(toJ(b.center), toJ(b.rotation), new JPH::BoxShape(toJ(h), convexRadius(h)));
+        }
     }
     impl_->shape = buildCompound(settings);
     box_count_ = impl_->shape ? boxes.size() : 0;

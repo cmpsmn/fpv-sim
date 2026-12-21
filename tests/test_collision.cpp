@@ -204,3 +204,48 @@ TEST_CASE("upright assist turns a drone resting on its back over, disarmed only"
     CHECK(d.state().position.z > -0.05);  // back on the floor, not floating
     CHECK(d.state().velocity.norm() < 0.05);
 }
+
+TEST_CASE("Map cylinders, cones and spheres collide as their real shape, not their box") {
+    // A cone 2 m tall standing on the floor (top radius 0.1, bottom 0.5) and a 1 m ball.
+    fpv::CollisionBox cone;
+    cone.center = {0.0, 0.0, -1.0};
+    cone.half = {0.5, 0.5, 1.0};
+    cone.kind = fpv::CollisionBox::Kind::Cylinder;
+    cone.radius_top = 0.1;
+    cone.radius_bottom = 0.5;
+    fpv::CollisionBox ball;
+    ball.center = {0.0, 5.0, -1.0};
+    ball.kind = fpv::CollisionBox::Kind::Sphere;
+    ball.radius_top = 1.0;
+    const fpv::CollisionWorld world({cone, ball});
+    double d = 0.0;
+    const fpv::Vec3 down{0.0, 0.0, 1.0};
+    REQUIRE(world.rayCast({0.0, 0.0, -5.0}, down, 10.0, d));
+    CHECK(5.0 - d == Catch::Approx(2.0).margin(0.01));  // the tip is up
+    REQUIRE(world.rayCast({0.45, 0.0, -5.0}, down, 10.0, d));
+    CHECK(5.0 - d == Catch::Approx(0.25).margin(0.02));  // the slope
+    CHECK_FALSE(world.rayCast({0.45, 0.45, -5.0}, down, 10.0, d));  // inside the box, outside the cone
+    CHECK_FALSE(world.rayCast({0.8, 5.8, -5.0}, down, 10.0, d));    // inside the box, outside the ball
+}
+
+TEST_CASE("Map convex hulls collide as their hull, not their box") {
+    // A wedge 1 m long (x), 1 m wide (y): 1 m tall at x = -0.5, 0 m at x = +0.5, on the floor.
+    fpv::CollisionBox wedge;
+    wedge.center = {0.0, 0.0, -0.5};
+    wedge.half = {0.5, 0.5, 0.5};
+    wedge.kind = fpv::CollisionBox::Kind::Hull;
+    for (const double y : {-0.5, 0.5}) {
+        wedge.points.push_back({-0.5, y, 0.5});
+        wedge.points.push_back({0.5, y, 0.5});
+        wedge.points.push_back({-0.5, y, -0.5});
+    }
+    const fpv::CollisionWorld world({wedge});
+    double d = 0.0;
+    const fpv::Vec3 down{0.0, 0.0, 1.0};
+    REQUIRE(world.rayCast({-0.4, 0.0, -5.0}, down, 10.0, d));
+    CHECK(5.0 - d == Catch::Approx(0.9).margin(0.02));
+    REQUIRE(world.rayCast({0.0, 0.0, -5.0}, down, 10.0, d));
+    CHECK(5.0 - d == Catch::Approx(0.5).margin(0.02));  // the slope
+    REQUIRE(world.rayCast({0.4, 0.0, -5.0}, down, 10.0, d));
+    CHECK(5.0 - d == Catch::Approx(0.1).margin(0.02));
+}

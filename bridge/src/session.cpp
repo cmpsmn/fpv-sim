@@ -1,5 +1,6 @@
 #include "fpv/sitl/session.hpp"
 
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 #include <map>
@@ -130,7 +131,8 @@ std::vector<std::string> cliChanges(const std::vector<std::string>& before, cons
 
 RigidState LockstepSession::restingAtOrigin() const {
     RigidState s;
-    s.position = {0.0, 0.0, -drone_.lowestPoint()};
+    s.position = spawn_ + Vec3{0.0, 0.0, -drone_.lowestPoint()};
+    s.attitude = {std::cos(spawn_yaw_ / 2), 0.0, 0.0, std::sin(spawn_yaw_ / 2)};
     return s;
 }
 

@@ -36,6 +36,7 @@ public:
     /// 16 RC channels in microseconds, Betaflight AETR order.
     void set_channels(const godot::PackedInt32Array& channels);
     void reset_drone();
+    void set_spawn(const godot::Vector3& ground, double yaw_deg);
     /// Pause menu: the flight stands still until unpaused.
     void set_paused(bool paused);
     bool is_paused() const;
@@ -47,7 +48,8 @@ public:
     /// Static boxes in Godot world space: centres, half extents in each box's own axes, and
     /// one Quaternion per box.
     void set_collision_boxes(const godot::PackedVector3Array& centers, const godot::PackedVector3Array& half_extents,
-                             const godot::Array& rotations);
+                             const godot::Array& rotations, const godot::PackedInt32Array& kinds = {},
+                             const godot::PackedVector2Array& radii = {}, const godot::Array& hulls = {});
     godot::Dictionary get_snapshot() const;
     /// Keys (all optional): temperature_c, elevation_m, room_volume_m3 (0 outdoors),
     /// turbulence_ms, turbulence_length_m.

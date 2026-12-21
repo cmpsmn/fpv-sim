@@ -123,6 +123,13 @@ video latency (0 to 60 ms), B drone builder, T quick tune, F2 or A Betaflight Ap
 screen), Esc menu (pause). Camera settings, the
 map and the drone are saved.
 
+The living room is drawn in detail: rounded furniture, wood, fabric and plaster
+textures, sunlight through a window and lamp light baked into a lightmap, so it looks
+real but costs little to draw. Its collision boxes are the furniture's bounding boxes.
+After changing its layout (game/scripts/living_room.gd), bake it again with
+`scripts/bake_maps.sh` (opens the Godot editor for a minute, then closes it) and commit
+game/maps/; until then the game draws it with real-time lights.
+
 The park is about 90 by 70 m of lawn with trees, paths, a stream under a footbridge, a
 pavilion, a playground, a hedge with a gap, a wall with a window and a football goal to
 fly through. The race track has a timed lap: start through the checkered gate, then the
