@@ -11,8 +11,25 @@ const BOOKS := [Color(0.85, 0.3, 0.3), Color(0.3, 0.5, 0.8), Color(0.95, 0.8, 0.
 
 # ---------------------------------------------------------------- living
 
+## Model turns: degrees that make each model face +z (checked on the review sheet).
+const MODEL_YAW := {"coffee_modern": 90.0}
+
+
+## Places a CC0 model in the current frame (see DetailKit.model); false when the map
+## doesn't use models or it isn't built.
+static func _model(k: DetailKit, name: String, fit := Vector3.ZERO, pos := Vector3.ZERO, yaw := 0.0,
+		uniform := false) -> bool:
+	var turn := float(MODEL_YAW.get(name, 0.0))
+	if absf(fposmod(turn, 180.0) - 90.0) < 1.0:
+		fit = Vector3(fit.z, fit.y, fit.x)  # the model's own width runs along the piece's depth
+	return k.model(name, pos, yaw + turn, fit, uniform)
+
+
 static func sofa(k: DetailKit, p: Vector3, yaw: float, w := 2.2, key := "sofa", pillow := "pillow") -> void:
 	k.place(p, yaw)
+	if _model(k, "sofa_modern", Vector3(w, 0, 0)):
+		k.unplace()
+		return
 	var arm := 0.2
 	var n := maxi(2, int(round((w - 2 * arm) / 0.7)))
 	var cw := (w - 2 * arm) / n
@@ -41,6 +58,9 @@ static func sofa(k: DetailKit, p: Vector3, yaw: float, w := 2.2, key := "sofa", 
 
 static func armchair(k: DetailKit, p: Vector3, yaw: float, key := "velvet") -> void:
 	k.place(p, yaw)
+	if _model(k, "armchair_lounge" if key == "leather" else "armchair_modern"):
+		k.unplace()
+		return
 	k.rbox(Vector3(0.86, 0.14, 0.84), Vector3(0, 0.17, 0), key, 0.03)
 	k.rbox(Vector3(0.86, 0.6, 0.18), Vector3(0, 0.52, -0.33), key, 0.07, Vector3(-6, 0, 0))
 	for side in [-1.0, 1.0]:
@@ -57,6 +77,9 @@ static func armchair(k: DetailKit, p: Vector3, yaw: float, key := "velvet") -> v
 
 static func coffee_table(k: DetailKit, p: Vector3, yaw: float, w := 1.1, d := 0.55) -> void:
 	k.place(p, yaw)
+	if _model(k, "coffee_modern", Vector3(w, 0, d)):
+		k.unplace()
+		return
 	k.rbox(Vector3(w, 0.04, d), Vector3(0, 0.42, 0), "oak", 0.018)
 	k.rbox(Vector3(w - 0.1, 0.025, d - 0.1), Vector3(0, 0.12, 0), "oak", 0.01, Vector3.ZERO, false)
 	for x in [-w / 2 + 0.05, w / 2 - 0.05]:
@@ -96,6 +119,9 @@ static func picture(k: DetailKit, p: Vector3, yaw: float, w: float, h: float, ar
 
 static func bookshelf(k: DetailKit, p: Vector3, yaw: float, w := 1.0, h := 1.9) -> void:
 	k.place(p, yaw)
+	if _model(k, "shelves_steel", Vector3(w, h, 0.34)):
+		k.unplace()
+		return
 	k.solid_only(Vector3(w + 0.03, h + 0.02, 0.34), Vector3(0, h / 2, 0))
 	for x in [-w / 2, w / 2]:
 		k.rbox(Vector3(0.03, h, 0.32), Vector3(x, h / 2, 0), "walnut", 0.008, Vector3.ZERO, false)
@@ -122,6 +148,9 @@ static func bookshelf(k: DetailKit, p: Vector3, yaw: float, w := 1.0, h := 1.9) 
 
 static func plant(k: DetailKit, p: Vector3, size := 1.0) -> void:
 	k.place(p, k.rng.randf() * 360.0)
+	if _model(k, "plant_potted", Vector3(0, 1.3 * size, 0), Vector3.ZERO, 0.0, true):
+		k.unplace()
+		return
 	k.cyl(0.2 * size, 0.15 * size, 0.4 * size, Vector3(0, 0.2 * size, 0), "pot")
 	k.solid_only(Vector3(0.7, 1.1, 0.7) * size, Vector3(0, 0.95 * size, 0))
 	for i in int(22 * size):
@@ -169,6 +198,15 @@ static func _chair(k: DetailKit, cx: Transform3D, seat := "black", wood := "oak"
 ## A dining table `len` long (along x) with chairs on both long sides, two per 0.7 m.
 static func dining(k: DetailKit, p: Vector3, yaw: float, len := 1.4, wid := 0.8, seat := "black") -> void:
 	k.place(p, yaw)
+	if k.models and DetailKit.model_mesh("dining_table") and DetailKit.model_mesh("chair_dining"):
+		_model(k, "dining_table", Vector3(len, 0.76, wid))
+		var n := maxi(1, int(len / 0.7))
+		for i in n:
+			var x := -len / 2 + len * (i + 0.5) / n
+			_model(k, "chair_dining", Vector3.ZERO, Vector3(x, 0, -wid / 2 - 0.22), 0.0)
+			_model(k, "chair_dining", Vector3.ZERO, Vector3(x, 0, wid / 2 + 0.22), 180.0)
+		k.unplace()
+		return
 	# A thick top with a soft edge on an apron and square tapered legs.
 	k.rbox(Vector3(len, 0.05, wid), Vector3(0, 0.745, 0), "oak", 0.02)
 	k.rbox(Vector3(len - 0.14, 0.08, wid - 0.14), Vector3(0, 0.68, 0), "oak", 0.005, Vector3.ZERO, false)
@@ -298,9 +336,10 @@ static func wardrobe(k: DetailKit, p: Vector3, yaw: float, w := 2.0, h := 2.3) -
 
 static func desk(k: DetailKit, p: Vector3, yaw: float, w := 1.6) -> void:
 	k.place(p, yaw)
-	k.rbox(Vector3(w, 0.035, 0.75), Vector3(0, 0.74, 0), "oak", 0.01)
-	for x in [-w / 2 + 0.05, w / 2 - 0.05]:
-		k.rbox(Vector3(0.05, 0.72, 0.68), Vector3(x, 0.36, 0), "black", 0.01)
+	if not _model(k, "desk_metal", Vector3(w, 0.757, 0.75)):
+		k.rbox(Vector3(w, 0.035, 0.75), Vector3(0, 0.74, 0), "oak", 0.01)
+		for x in [-w / 2 + 0.05, w / 2 - 0.05]:
+			k.rbox(Vector3(0.05, 0.72, 0.68), Vector3(x, 0.36, 0), "black", 0.01)
 	k.rbox(Vector3(0.7, 0.4, 0.03), Vector3(0, 1.13, -0.22), "black", 0.006)
 	k.rbox(Vector3(0.67, 0.37, 0.01), Vector3(0, 1.13, -0.205), "screen", 0.002, Vector3.ZERO, false)
 	k.cyl(0.02, 0.02, 0.2, Vector3(0, 0.86, -0.25), "black", Vector3.ZERO, false)
