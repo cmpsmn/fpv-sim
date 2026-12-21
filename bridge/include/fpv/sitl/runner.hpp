@@ -66,6 +66,10 @@ public:
     /// A fresh pack: the drone back on the pad, full battery, and Betaflight restarted
     /// (as plugging in a pack powers the flight controller up), so its timer and mAh reset.
     void requestReset();
+    /// Freezes the flight (pause menu): no physics steps and no Betaflight steps, so the
+    /// drone hangs where it is, armed or not, and carries on from there when unpaused.
+    void setPaused(bool paused) { paused_ = paused; }
+    [[nodiscard]] bool paused() const { return paused_; }
     /// Turn the drone the right way up after it rests tipped over, disarmed (default on).
     void setAutoUpright(bool on) { auto_upright_ = on; }
 
@@ -98,6 +102,7 @@ private:
     std::thread thread_;
     std::atomic<bool> stop_{false};
     std::atomic<bool> reset_{false};
+    std::atomic<bool> paused_{false};
     std::atomic<bool> auto_upright_{true};
     UprightAssist upright_;
 
