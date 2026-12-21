@@ -117,6 +117,16 @@ void FpvSim::reset_drone() {
     }
 }
 
+void FpvSim::set_paused(bool paused) {
+    if (runner_) {
+        runner_->setPaused(paused);
+    }
+}
+
+bool FpvSim::is_paused() const {
+    return runner_ && runner_->paused();
+}
+
 void FpvSim::set_auto_upright(bool on) {
     auto_upright_ = on;
     if (runner_) {
@@ -233,6 +243,8 @@ void FpvSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("stop"), &FpvSim::stop);
     ClassDB::bind_method(D_METHOD("set_channels", "channels"), &FpvSim::set_channels);
     ClassDB::bind_method(D_METHOD("reset_drone"), &FpvSim::reset_drone);
+    ClassDB::bind_method(D_METHOD("set_paused", "paused"), &FpvSim::set_paused);
+    ClassDB::bind_method(D_METHOD("is_paused"), &FpvSim::is_paused);
     ClassDB::bind_method(D_METHOD("set_auto_upright", "on"), &FpvSim::set_auto_upright);
     ClassDB::bind_method(D_METHOD("set_aero_planes", "points", "normals"), &FpvSim::set_aero_planes);
     ClassDB::bind_method(D_METHOD("set_collision_boxes", "centers", "half_extents", "rotations"),
