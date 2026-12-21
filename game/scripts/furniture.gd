@@ -243,8 +243,9 @@ static func island(k: DetailKit, p: Vector3, yaw: float, len := 2.0, stools := 3
 
 # ---------------------------------------------------------------- bedroom and office
 
-## A bed, headboard at -z.
-static func bed(k: DetailKit, p: Vector3, yaw: float, w := 1.8, l := 2.1, blanket := "blanket") -> void:
+## A bed, headboard at -z; `bedside`: bedside tables with lamps either side.
+static func bed(k: DetailKit, p: Vector3, yaw: float, w := 1.8, l := 2.1, blanket := "blanket",
+		bedside := true) -> void:
 	k.place(p, yaw)
 	# Frame on legs, mattress, a duvet that hangs over the sides and the foot.
 	k.rbox(Vector3(w + 0.1, 0.22, l + 0.05), Vector3(0, 0.22, 0), "walnut", 0.02)
@@ -272,6 +273,9 @@ static func bed(k: DetailKit, p: Vector3, yaw: float, w := 1.8, l := 2.1, blanke
 		k.rbox(Vector3(w / 2 - 0.1, 0.5, 0.15), Vector3(x, 0.84, -l / 2 + 0.16), "bedding", 0.08, Vector3(-16, 0, 0))
 		k.rbox(Vector3(w / 2 - 0.18, 0.16, 0.42), Vector3(x, 0.68, -l / 2 + 0.42), "pillow", 0.07, Vector3(-24, 0, 0), false)
 	# Bedside tables with a drawer and a lamp.
+	if not bedside:
+		k.unplace()
+		return
 	for side in [-1.0, 1.0]:
 		var x: float = side * (w / 2 + 0.34)
 		k.rbox(Vector3(0.48, 0.52, 0.42), Vector3(x, 0.3, -l / 2 + 0.24), "walnut", 0.015)

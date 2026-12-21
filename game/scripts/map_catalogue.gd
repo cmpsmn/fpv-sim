@@ -32,10 +32,14 @@ const ITEMS := {
 	"kitchen_run": {"title": "Kitchen counter", "group": "Dining and kitchen",
 		"params": {"length": [2.4, 0.6, 6.0], "upper": [1.0, 0.0, 1.0]}},
 	"fridge": {"title": "Fridge", "group": "Dining and kitchen", "params": {}},
+	"table": {"title": "Table", "group": "Dining and kitchen",
+		"params": {"width": [1.2, 0.4, 4.0], "depth": [0.8, 0.3, 2.0], "height": [0.75, 0.3, 1.2]}},
+	"chair": {"title": "Chair", "group": "Dining and kitchen", "params": {}},
 	"island": {"title": "Kitchen island", "group": "Dining and kitchen",
 		"params": {"length": [2.0, 1.0, 3.5], "stools": [3.0, 0.0, 5.0]}},
 	# Bedroom
-	"bed": {"title": "Bed", "group": "Bedroom", "params": {"width": [1.8, 0.9, 2.2], "length": [2.1, 1.9, 2.3]}},
+	"bed": {"title": "Bed", "group": "Bedroom", "params": {"width": [1.8, 0.9, 2.2], "length": [2.1, 1.9, 2.3],
+		"bedside": [1.0, 0.0, 1.0]}},
 	"wardrobe": {"title": "Wardrobe", "group": "Bedroom",
 		"params": {"width": [2.0, 0.6, 4.0], "height": [2.3, 1.6, 2.6]}},
 	# Bathroom
@@ -139,8 +143,20 @@ static func build(k: DetailKit, id: String, pos: Vector3, yaw: float, params: Di
 		"dining": Furniture.dining(k, pos, yaw, p.length, p.width)
 		"kitchen_run": Furniture.kitchen_run(k, pos, yaw, p.length, p.upper >= 0.5)
 		"fridge": Furniture.fridge(k, pos, yaw)
+		"table":
+			# A plain table: top and four legs, open underneath.
+			k.place(pos, yaw)
+			k.rbox(Vector3(p.width, 0.04, p.depth), Vector3(0, p.height - 0.02, 0), "oak", 0.015)
+			for x in [-p.width / 2 + 0.05, p.width / 2 - 0.05]:
+				for z in [-p.depth / 2 + 0.05, p.depth / 2 - 0.05]:
+					k.cyl(0.025, 0.02, p.height - 0.04, Vector3(x, (p.height - 0.04) / 2, z), "oak")
+			k.unplace()
+		"chair":
+			k.place(pos, yaw)
+			Furniture._chair(k, Transform3D.IDENTITY)
+			k.unplace()
 		"island": Furniture.island(k, pos, yaw, p.length, int(p.stools))
-		"bed": Furniture.bed(k, pos, yaw, p.width, p.length)
+		"bed": Furniture.bed(k, pos, yaw, p.width, p.length, "blanket", p.bedside >= 0.5)
 		"wardrobe": Furniture.wardrobe(k, pos, yaw, p.width, p.height)
 		"bathtub": Furniture.bathtub(k, pos, yaw)
 		"shower": Furniture.shower(k, pos, yaw, p.width)

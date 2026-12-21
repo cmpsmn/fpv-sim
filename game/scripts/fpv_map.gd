@@ -449,8 +449,15 @@ static func new_user_id(title: String) -> String:
 
 
 ## Imports a map file into the player's maps (checked first). Returns {ok, error, id, warnings}.
+## A RoomPlan room scan (.json, or a .zip holding one) is converted on the way in.
 static func import_file(src: String) -> Dictionary:
 	var r := read_file(src)
+	var ext := src.get_extension().to_lower()
+	if not r.ok and ext in ["json", "zip"]:
+		var scan := RoomPlanImport.read_file(src)
+		if scan.ok or ext == "zip":
+			scan.images = {}
+			r = scan
 	if not r.ok:
 		return {"ok": false, "error": r.error, "id": "", "warnings": r.warnings}
 	var id := new_user_id(r.data.title)

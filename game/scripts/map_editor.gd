@@ -390,8 +390,9 @@ func _pick_file(mode: String) -> void:
 			_file_dialog.title = "Floor plan picture"
 		"import":
 			_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-			_file_dialog.filters = PackedStringArray(["*.fpvmap ; FPV maps"])
-			_file_dialog.title = "Import a map"
+			_file_dialog.filters = PackedStringArray(["*.fpvmap ; FPV maps",
+				"*.json, *.zip ; iPhone room scans (RoomPlan)"])
+			_file_dialog.title = "Import a map or a room scan"
 		"export":
 			_file_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 			_file_dialog.filters = PackedStringArray(["*.fpvmap ; FPV maps"])
