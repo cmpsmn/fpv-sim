@@ -1,5 +1,7 @@
 #include "fpv/sitl/link.hpp"
 
+#include <cmath>
+
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -122,7 +124,10 @@ bool SitlLink::exchange(const FdmPacket& fdm, MotorOutputs& out, int timeout_ms)
     for (int i = 0; i < kMotorCount; ++i) {
         const auto idx = static_cast<std::size_t>(i);
         out.raw[idx] = raw.pwm_output_raw[idx];
-        out.cmd[idx] = clamp((static_cast<double>(raw.pwm_output_raw[idx]) - raw_min) / (raw_max - raw_min), 0.0, 1.0);
+        // A negative value: the motor is to spin reversed (crash flip, patch 0005).
+        const double v = static_cast<double>(raw.pwm_output_raw[idx]);
+        const double c = clamp((std::fabs(v) - raw_min) / (raw_max - raw_min), 0.0, 1.0);
+        out.cmd[idx] = v < 0.0 ? -c : c;
     }
     return true;
 }

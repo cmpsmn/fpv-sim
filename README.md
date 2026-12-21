@@ -49,7 +49,7 @@ moves through the entries, roll right picks, roll left goes back). Esc in flight
 the flight freezes (physics and Betaflight both stop) and the menu comes back; Resume
 carries on once roll, pitch and yaw are centred.
 
-The Radio screen draws the radio: both gimbals with the sticks where they are, the
+The Radio screen draws the radio (the DJI RC3 as a 3D model, game/assets/rc3, CC0): both gimbals with the sticks where they are, the
 switches, the 12 channels Betaflight gets with the drone's modes shaded on the AUX
 channels (lit when on, as in Betaflight's Modes tab) and the raw USB inputs. The stick
 setup runs there: the stick to move is shown on the radio, and holding it at full
@@ -117,8 +117,8 @@ Betaflight's own OSD menu works as on the real quad: disarmed, hold throttle mid
 left and pitch up; the sticks move through it.
 
 Keys: R reset the drone with a fresh pack (Betaflight starts again, as when you plug in a
-pack, so its timer and mAh start at 0), C FPV or chase camera, M next map (sports
-hall, living room, warehouse, park, race track), H debug overlay, Up/Down camera uptilt, Left/Right camera FOV, L
+pack, so its timer and mAh start at 0; about a second), C FPV or chase camera, M next map (sports
+hall, living room, warehouse, park, race track), U auto flip-over on or off, H debug overlay, Up/Down camera uptilt, Left/Right camera FOV, L
 video latency (0 to 60 ms), B drone builder, T quick tune, F2 or A Betaflight App (F2 closes it again), F1 radio sticks, F3 radio switches, F11 window or full screen (the game starts full
 screen), Esc menu (pause). Camera settings, the
 map and the drone are saved.
@@ -133,6 +133,15 @@ The FPV view shows Betaflight's own OSD, as HD goggles would: SITL runs the real
 CMS code and sends them over MSP DisplayPort, so warnings (LOW BATTERY and friends),
 post-flight stats and the stick menus work, and the Configurator's OSD tab changes it.
 Each drone keeps its own Betaflight EEPROM, in `sitl/<drone>/` under Godot's user folder.
+
+Every pack (each start and each R) writes a flight log, `sitl/<drone>/logs/flight-*.csv`
+(on macOS under `~/Library/Application Support/Godot/app_userdata/fpv-sim/`): 250 rows a
+second with battery voltage and current, motor outputs and rpm, attitude, gyro, position,
+sticks and switches. The newest 10 are kept.
+
+Crash flip (turtle mode) works as on the real quad: arm with the crash flip switch on and
+the motors spin backwards (patch 0005 tells the sim). Without it, a drone lying upside
+down and disarmed for 2 s turns itself over (U switches that off).
 
 The drone collides with everything solid in the hall: floor, ceiling, walls, gates and
 blocks. The HUD counts hits faster than 1 m/s and shows CONTACT while touching. There is

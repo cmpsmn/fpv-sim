@@ -374,6 +374,21 @@ static func collision_boxes(map: Dictionary) -> Array:
 	return [centers, halves, rotations]
 
 
+## The air for the simulator: room volume indoors (your downwash stirs it up), gusts
+## outdoors. Temperature and elevation come from the settings ([air] section).
+static func atmosphere(map: Dictionary, temperature_c: float, elevation_m: float) -> Dictionary:
+	var room: Vector3 = map.room
+	var air := {"temperature_c": temperature_c, "elevation_m": elevation_m}
+	if map.get("outdoor", false):
+		air["room_volume_m3"] = 0.0
+		air["turbulence_ms"] = map.get("turbulence_ms", 0.8)
+		air["turbulence_length_m"] = 20.0
+	else:
+		air["room_volume_m3"] = room.x * room.y * room.z
+		air["turbulence_ms"] = 0.0
+	return air
+
+
 ## Inner faces of the ceiling and walls for the aero surface effects (the floor is built
 ## in). Returns [points, normals]; none outdoors.
 static func aero_planes(map: Dictionary) -> Array:

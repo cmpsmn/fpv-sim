@@ -117,6 +117,34 @@ TEST_CASE("motor reaches the no-load speed and brakes actively", "[motor]") {
     CHECK(braked.phaseCurrent() < 0.0);
 }
 
+TEST_CASE("a punch-out is current limited by the ESC, so the pack sags without a spike", "[motor][drone]") {
+    // Simon (2026-12-11): punch-outs glitched and the cell voltage jumped. Stepping the
+    // duty from hover to full drew ~94 A (2.1 V/cell) and the chop pushed ~10 A back
+    // (4.55 V/cell). Real ESCs cap the power while the rotor is slow and the pack barely sees the braking.
+    Drone d(pavo20ProII4SIdeal(), 1.0);
+    RigidState s;
+    s.position = {0.0, 0.0, -5.0};
+    d.reset(s, 1.0);
+    const double dt = 1.0 / 8000.0;
+    const double rest_v = d.battery().terminalVoltage(0.0);
+    double min_v = 1e9;
+    double max_v = 0.0;
+    double max_a = 0.0;
+    for (int i = 0; i < 8000 * 2; ++i) {
+        const double t = i * dt;
+        const double c = t < 0.8 ? 0.45 : (t < 1.3 ? 1.0 : 0.2);
+        d.step({c, c, c, c}, dt);
+        if (t > 0.5) {
+            min_v = std::min(min_v, d.sensors().battery_v);
+            max_v = std::max(max_v, d.sensors().battery_v);
+            max_a = std::max(max_a, d.sensors().battery_a);
+        }
+    }
+    CHECK(max_a < 55.0);           // ~47 A peak, ~33 A steady full throttle
+    CHECK(min_v / 4.0 > 3.1);      // no collapse below ~3.2 V/cell
+    CHECK(max_v < rest_v + 0.4);   // the chop doesn't lift the pack far above rest
+}
+
 TEST_CASE("Pavo20 preset derived stats are in the reviewed range", "[presets]") {
     const DroneSpec spec = pavo20ProII4SSpec();
     const DroneParams p = buildDrone(spec);
@@ -158,7 +186,7 @@ RigidState restingOnFloor() {
 }  // namespace
 
 TEST_CASE("drone rests on the floor and its accelerometer reads 1 g up", "[drone]") {
-    Drone d(pavo20ProII4S());
+    Drone d(pavo20ProII4SIdeal());
     d.reset(restingOnFloor());
     const double dt = 1.0 / 8000.0;
     for (int i = 0; i < 16000; ++i) {
@@ -171,7 +199,7 @@ TEST_CASE("drone rests on the floor and its accelerometer reads 1 g up", "[drone
 }
 
 TEST_CASE("drone falls freely with motors off", "[drone]") {
-    Drone d(pavo20ProII4S());
+    Drone d(pavo20ProII4SIdeal());
     RigidState s;
     s.position = {0.0, 0.0, -10.0};
     d.reset(s);
@@ -187,7 +215,7 @@ TEST_CASE("drone falls freely with motors off", "[drone]") {
 }
 
 TEST_CASE("hover duty from the analysis holds the drone in the air", "[drone]") {
-    const DroneParams p = pavo20ProII4S();
+    const DroneParams p = pavo20ProII4SIdeal();
     Drone d(p, 0.5);
     RigidState s;
     s.position = {0.0, 0.0, -2.0};  // out of ground effect
@@ -218,7 +246,7 @@ TEST_CASE("hover duty from the analysis holds the drone in the air", "[drone]") 
 }
 
 TEST_CASE("differential thrust rolls the right way", "[drone]") {
-    const DroneParams p = pavo20ProII4S();
+    const DroneParams p = pavo20ProII4SIdeal();
     Drone d(p, 0.5);
     RigidState s;
     s.position = {0.0, 0.0, -2.0};
@@ -243,7 +271,7 @@ TEST_CASE("differential thrust rolls the right way", "[drone]") {
 
 TEST_CASE("simulation is deterministic", "[drone]") {
     auto run = [] {
-        Drone d(pavo20ProII4S());
+        Drone d(pavo20ProII4SIdeal());
         d.reset(restingOnFloor());
         const double dt = 1.0 / 8000.0;
         for (int i = 0; i < 24000; ++i) {

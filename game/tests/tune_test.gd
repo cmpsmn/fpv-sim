@@ -40,9 +40,10 @@ func _check_panel() -> void:
 	var v := {}
 	for k in t._inputs:
 		v[k] = int(t._inputs[k].value)
-	# Simon's diff: rate profile 0 "Indoor", PID profile 1 "DJI O4".
-	var want := {"roll_rc_rate": 8, "roll_srate": 20, "yaw_srate": 50, "thr_hover": 63, "thr_expo": 90,
-		"simplified_master_multiplier": 90, "angle_limit": 15}
+	# Simon's setup: rate profile 0 "Indoor" (real-estate rates), PID profile 0 "O4 Pro",
+	# which sets no angle limit (Betaflight's default 60).
+	var want := {"roll_rc_rate": 6, "roll_srate": 20, "yaw_srate": 30, "thr_hover": 63, "thr_expo": 90,
+		"simplified_master_multiplier": 105, "simplified_feedforward_gain": 20, "angle_limit": 60}
 	for k in want:
 		if v[k] != want[k]:
 			fails.append("%s reads %d, want %d" % [k, v[k], want[k]])
@@ -56,7 +57,7 @@ func _check_panel() -> void:
 	var after := QuickTune.effective(preset.cli + "\n" + extra)
 	if int(after.angle_limit) != 30 or int(after.roll_srate) != 40 or int(after.simplified_master_multiplier) != 100:
 		fails.append("overlay does not take effect: %s" % after)
-	if after._pid_profile != 1 or after._rate_profile != 0:
+	if after._pid_profile != 0 or after._rate_profile != 0:
 		fails.append("overlay changed the active profiles")
 	var a := FpvDroneLab.analyze(preset.json, preset.cli + "\n" + extra)
 	if not "simplified_tuning apply" in a.cli_used:

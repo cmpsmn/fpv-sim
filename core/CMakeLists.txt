@@ -57,6 +57,7 @@ add_library(fpvcore STATIC
     src/sensors.cpp
     src/collision.cpp
     src/drone.cpp
+    src/upright.cpp
     src/drone_spec.cpp
     src/presets.cpp
     src/analysis.cpp

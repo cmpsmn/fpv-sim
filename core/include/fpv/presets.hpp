@@ -15,5 +15,8 @@ namespace fpv {
 /// battery resistance.
 DroneSpec pavo20ProII4SSpec();
 DroneParams pavo20ProII4S();
+/// The same with four identical, perfect powertrains and sensors (no build spread), for
+/// tests that need exact symmetry.
+DroneParams pavo20ProII4SIdeal();
 
 }  // namespace fpv

@@ -93,7 +93,11 @@ func _process(_delta: float) -> bool:
 		max_tilt = maxf(max_tilt, rad_to_deg(up.angle_to(Vector3.UP)))
 	if e >= 3.0:
 		print("flight %d: armed=%s max_alt=%.2f m max_tilt=%.2f deg slips=%d lag=%d" % [flight, s.armed, max_alt, max_tilt, s.slips, s.lag_events])
-		var ok := max_alt > 0.3 and max_tilt < 10.0 and int(s.slips) == 0
+		# Betaflight must have detected the pack before the pilot arms, or the OSD shows
+		# 0.00 V per cell the whole flight.
+		var cell := _osd_cell_voltage(s)
+		print("flight %d: OSD cell voltage %.2f V" % [flight, cell])
+		var ok := max_alt > 0.3 and max_tilt < 10.0 and int(s.slips) == 0 and cell > 3.0
 		if not ok or flight == 2:
 			_finish(ok, "")
 			return true
@@ -105,6 +109,16 @@ func _process(_delta: float) -> bool:
 		sim.set_channels(_channels(1000, false))
 		sim.reset_drone()
 	return false
+
+
+func _osd_cell_voltage(s: Dictionary) -> float:
+	var re := RegEx.new()
+	re.compile("(\\d+\\.\\d\\d)V")
+	for row in s.get("osd", []):
+		var m := re.search(str(row))
+		if m:
+			return float(m.get_string(1))
+	return 0.0
 
 
 func _finish(ok: bool, why: String) -> void:

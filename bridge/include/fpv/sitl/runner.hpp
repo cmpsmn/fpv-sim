@@ -4,12 +4,15 @@
 // wall clock. The physics thread owns the clock; the renderer only reads snapshots, so a
 // slow frame never changes the flight.
 
+#include "fpv/upright.hpp"
+
 #include <atomic>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 
+#include "fpv/sitl/flight_log.hpp"
 #include "fpv/sitl/session.hpp"
 #include "fpv/sitl/ws_bridge.hpp"
 
@@ -31,6 +34,10 @@ struct SimSnapshot {
     long slips = 0;
     long lag_events = 0;  ///< times the host fell behind real time and sim time was dropped
     double propwash = 0.0;  ///< strongest vortex ring / propwash intensity of the rotors, 0..1
+    double gust = 0.0;           ///< speed of the room gust or outdoor turbulence, m/s
+    double motor_temp_c = 0.0;   ///< hottest motor
+    double battery_temp_c = 0.0;
+    double prop_damage = 0.0;    ///< most damaged prop, 0..1
     int contacts = 0;           ///< current overlaps with the map
     long impacts = 0;           ///< hits faster than 1 m/s since the last reset
     double last_impact_speed = 0.0;  ///< m/s
@@ -38,6 +45,7 @@ struct SimSnapshot {
     long osd_draws = 0;
     int app_clients = 0;  ///< Betaflight App connections through the WebSocket bridge
     long reboots = 0;     ///< times Betaflight rebooted itself (App "Save and reboot")
+    std::string log_path; ///< this pack's flight log CSV (empty when logging failed)
 };
 
 class SimRunner {
@@ -62,21 +70,30 @@ public:
     /// drone hangs where it is, armed or not, and carries on from there when unpaused.
     void setPaused(bool paused) { paused_ = paused; }
     [[nodiscard]] bool paused() const { return paused_; }
+    /// Turn the drone the right way up after it rests tipped over, disarmed (default on).
+    void setAutoUpright(bool on) { auto_upright_ = on; }
 
     /// Walls and ceilings for the aero surface effects (world NED; the floor is implicit).
     void setSurfaces(std::vector<AeroPlane> planes);
     /// Static map for collisions (built by the caller; null removes it).
     void setCollisionWorld(std::shared_ptr<const CollisionWorld> world);
+    /// Temperature, elevation, room volume or outdoor turbulence (applied between steps).
+    void setAtmosphere(const Atmosphere& a);
 
     [[nodiscard]] SimSnapshot snapshot() const;
 
-    /// Sim time fast-forwarded after boot so Betaflight's arming grace time has passed
-    /// before the pilot gets control.
-    static constexpr double kBootFastForward = 5.0;
+    /// Sim time fast-forwarded after boot, before the pilot gets control.
+    /// The boot grace time is off in the sim (pwr_on_arm_grace 0: a real quad has booted
+    /// while the goggles start), so this only covers the gyro calibration (1.25 s by
+    /// default). It keeps a fresh pack (R) quick.
+    static constexpr double kBootFastForward = 1.5;
+    /// Longest extra fast-forward at rest until Betaflight has detected the pack.
+    static constexpr double kBatteryWaitMax = 4.0;
 
 private:
     void run();
     void publish(RunnerPhase phase, const std::string& message = {});
+    void waitForBattery(const RcChannels& neutral);
 
     LockstepSession session_;
     std::vector<std::string> drone_cli_;
@@ -84,17 +101,22 @@ private:
     std::atomic<bool> stop_{false};
     std::atomic<bool> reset_{false};
     std::atomic<bool> paused_{false};
+    std::atomic<bool> auto_upright_{true};
+    UprightAssist upright_;
 
     mutable std::mutex mutex_;
     RcChannels rc_ = neutralRc();
     std::vector<AeroPlane> surfaces_;
     bool surfaces_dirty_ = false;
+    Atmosphere atmosphere_;
+    bool atmosphere_dirty_ = false;
     std::shared_ptr<const CollisionWorld> world_;
     bool world_dirty_ = false;
     SimSnapshot snap_;
     long lag_events_ = 0;
     long reboots_ = 0;
     WsBridge app_bridge_;
+    FlightLog log_;
 };
 
 }  // namespace fpv::sitl

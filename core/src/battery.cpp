@@ -32,7 +32,7 @@ double interp(const std::array<double, 12>& table, double soc) {
 
 }  // namespace
 
-Battery::Battery(const BatteryParams& p, double soc) : p_(p), soc_(clamp(soc, 0.0, 1.0)) {}
+Battery::Battery(const BatteryParams& p, double soc) : p_(p), soc_(clamp(soc, 0.0, 1.0)), temp_c_(p.start_temp_c) {}
 
 double Battery::cellOcv(Chemistry chem, double soc) {
     switch (chem) {
@@ -52,7 +52,11 @@ double Battery::openCircuitVoltage() const {
 
 double Battery::resistanceFactor() const {
     const double empty = 1.0 - soc_;
-    return 1.0 + p_.r_low_soc_gain * empty * empty;
+    double f = 1.0 + p_.r_low_soc_gain * empty * empty;
+    if (p_.thermal) {
+        f *= clamp(std::exp(p_.r_temp_coeff * (p_.reference_temp_c - temp_c_)), 0.5, 4.0);
+    }
+    return f;
 }
 
 double Battery::terminalVoltage(double current_a) const {
@@ -75,6 +79,13 @@ void Battery::step(double current_a, double dt) {
     const double mah = current_a * dt / 3.6;  // A*s -> mAh
     consumed_mah_ += mah;
     soc_ = clamp(soc_ - mah / p_.capacity_mah, 0.0, 1.0);
+
+    if (p_.thermal && p_.mass_kg > 0.0) {
+        const double r0 = static_cast<double>(p_.cells) * p_.r_cell_ohm * resistanceFactor();
+        const double heat = current_a * current_a * r0 + current_a * v_rc_;
+        const double c = p_.specific_heat_j_per_gk * p_.mass_kg * 1000.0;
+        temp_c_ += dt * (heat - p_.cooling_w_per_k * (temp_c_ - p_.ambient_c)) / c;
+    }
 }
 
 }  // namespace fpv

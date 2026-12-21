@@ -1,6 +1,7 @@
 #include "fpv/sitl/runner.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <chrono>
 
 namespace fpv::sitl {
@@ -45,6 +46,12 @@ void SimRunner::setCollisionWorld(std::shared_ptr<const CollisionWorld> world) {
     world_dirty_ = true;
 }
 
+void SimRunner::setAtmosphere(const Atmosphere& a) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    atmosphere_ = a;
+    atmosphere_dirty_ = true;
+}
+
 void SimRunner::setSurfaces(std::vector<AeroPlane> planes) {
     std::lock_guard<std::mutex> lock(mutex_);
     surfaces_ = std::move(planes);
@@ -68,22 +75,40 @@ void SimRunner::publish(RunnerPhase phase, const std::string& message) {
     snap_.battery_a = d.sensors().battery_a;
     snap_.used_mah = d.battery().consumedMah();
     // Disarmed, Betaflight outputs exactly the minimum (1000); armed it idles above it.
-    snap_.armed = session_.motors().raw[0] > 1000.5F;
+    // (Negative while crash flip reverses the motors.)
+    snap_.armed = std::fabs(session_.motors().raw[0]) > 1000.5F;
     snap_.on_ground = d.onGround();
     snap_.slips = session_.slips();
     snap_.lag_events = lag_events_;
     snap_.propwash = 0.0;
+    snap_.motor_temp_c = 0.0;
+    snap_.prop_damage = 0.0;
     for (int i = 0; i < kMotorCount; ++i) {
         snap_.propwash = std::max(snap_.propwash, d.vortexRing(i));
+        snap_.motor_temp_c = std::max(snap_.motor_temp_c, d.motor(i).temperature());
+        snap_.prop_damage = std::max(snap_.prop_damage, d.propDamage(i));
     }
+    snap_.gust = d.gust().norm();
+    snap_.battery_temp_c = d.battery().temperature();
     snap_.contacts = static_cast<int>(d.contacts().size());
     snap_.app_clients = app_bridge_.clients();
     snap_.reboots = reboots_;
+    snap_.log_path = log_.path().string();
     snap_.impacts = d.impacts();
     snap_.last_impact_speed = d.lastImpactSpeed();
     if (session_.osd().draws() != snap_.osd_draws) {
         snap_.osd_draws = session_.osd().draws();
         snap_.osd = session_.osd().text();
+    }
+}
+
+void SimRunner::waitForBattery(const RcChannels& neutral) {
+    // Betaflight sets the cell count once the voltage has read steady for about a second
+    // at rest; armed under load it never does, and the OSD shows 0.00 V per cell all
+    // flight. A real quad has long done this by the time the goggles show a picture.
+    const double until = session_.time() + kBatteryWaitMax;
+    while (!stop_ && session_.time() < until && session_.batteryCells() <= 0) {
+        session_.step(neutral);
     }
 }
 
@@ -117,10 +142,12 @@ void SimRunner::run() {
             publish(RunnerPhase::Booting);
         }
     }
+    waitForBattery(neutral);
 
     // The Betaflight App in a browser connects through this (ws://127.0.0.1:5770). If the
     // port is taken (a second sim), the App can still use tcp://127.0.0.1:5761 directly.
     app_bridge_.start();
+    log_.open(session_.workdir() / "logs");
 
     auto wall0 = Clock::now();
     double sim0 = session_.time();
@@ -146,6 +173,7 @@ void SimRunner::run() {
             // A fresh pack: on a real quad plugging it in powers the flight controller up
             // again, so Betaflight's timers, mAh used and arming state start over.
             session_.resetDrone(session_.restingAtOrigin());
+            upright_.reset();
             session_.stop();
             ++reboots_;
             publish(RunnerPhase::Booting, "Fresh pack: Betaflight starts again");
@@ -158,6 +186,8 @@ void SimRunner::run() {
             while (!stop_ && session_.time() < until) {
                 session_.step(neutral);
             }
+            waitForBattery(neutral);
+            log_.open(session_.workdir() / "logs");
             wall0 = Clock::now();
             sim0 = session_.time();
         }
@@ -181,6 +211,10 @@ void SimRunner::run() {
                 session_.drone().environment().world = world_;
                 world_dirty_ = false;
             }
+            if (atmosphere_dirty_) {
+                session_.drone().setAtmosphere(atmosphere_);
+                atmosphere_dirty_ = false;
+            }
         }
         const double wall = std::chrono::duration<double>(Clock::now() - wall0).count();
         double target = sim0 + wall;
@@ -198,11 +232,16 @@ void SimRunner::run() {
             if (!session_.step(rc) && !session_.running()) {
                 break;
             }
+            if (auto_upright_) {
+                upright_.update(session_.drone(), std::fabs(session_.motors().raw[0]) > 1000.5F, LockstepSession::kDt);
+            }
+            log_.sample(session_.time(), session_.drone(), session_.motors(), rc, session_.slips());
         }
         publish(RunnerPhase::Running);
         std::this_thread::sleep_for(std::chrono::microseconds(500));
     }
     app_bridge_.stop();
+    log_.close();
     session_.stop();
     publish(RunnerPhase::Stopped);
 }

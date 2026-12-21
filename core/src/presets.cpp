@@ -20,4 +20,10 @@ DroneSpec pavo20ProII4SSpec() {
 
 DroneParams pavo20ProII4S() { return buildDrone(pavo20ProII4SSpec()); }
 
+DroneParams pavo20ProII4SIdeal() {
+    DroneSpec spec = pavo20ProII4SSpec();
+    spec.advanced["variation_scale"] = {0.0};
+    return buildDrone(spec);
+}
+
 }  // namespace fpv

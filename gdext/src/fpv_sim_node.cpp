@@ -87,6 +87,7 @@ bool FpvSim::start(const String& sitl_path, const String& workdir, const String&
     }
     drone_name_ = String::utf8(spec.name.c_str());
     runner_ = std::make_unique<fpv::sitl::SimRunner>(fpv::buildDrone(spec), spec.betaflight_cli, bin.string(), dir);
+    runner_->setAutoUpright(auto_upright_);
     runner_->start();
     return true;
 }
@@ -124,6 +125,13 @@ void FpvSim::set_paused(bool paused) {
 
 bool FpvSim::is_paused() const {
     return runner_ && runner_->paused();
+}
+
+void FpvSim::set_auto_upright(bool on) {
+    auto_upright_ = on;
+    if (runner_) {
+        runner_->setAutoUpright(on);
+    }
 }
 
 void FpvSim::set_aero_planes(const PackedVector3Array& points, const PackedVector3Array& normals) {
@@ -164,6 +172,19 @@ void FpvSim::set_collision_boxes(const PackedVector3Array& centers, const Packed
     runner_->setCollisionWorld(boxes.empty() ? nullptr : std::make_shared<const fpv::CollisionWorld>(boxes));
 }
 
+void FpvSim::set_atmosphere(const Dictionary& air) {
+    if (!runner_) {
+        return;
+    }
+    fpv::Atmosphere a;
+    a.temperature_c = air.get("temperature_c", a.temperature_c);
+    a.elevation_m = air.get("elevation_m", a.elevation_m);
+    a.room_volume_m3 = air.get("room_volume_m3", a.room_volume_m3);
+    a.turbulence_ms = air.get("turbulence_ms", a.turbulence_ms);
+    a.turbulence_length_m = air.get("turbulence_length_m", a.turbulence_length_m);
+    runner_->setAtmosphere(a);
+}
+
 Dictionary FpvSim::get_snapshot() const {
     Dictionary d;
     if (!runner_) {
@@ -191,6 +212,10 @@ Dictionary FpvSim::get_snapshot() const {
     d["slips"] = static_cast<int64_t>(s.slips);
     d["lag_events"] = static_cast<int64_t>(s.lag_events);
     d["propwash"] = s.propwash;
+    d["gust"] = s.gust;
+    d["motor_temp_c"] = s.motor_temp_c;
+    d["battery_temp_c"] = s.battery_temp_c;
+    d["prop_damage"] = s.prop_damage;
     d["contacts"] = s.contacts;
     d["impacts"] = static_cast<int64_t>(s.impacts);
     d["last_impact_speed"] = s.last_impact_speed;
@@ -202,6 +227,7 @@ Dictionary FpvSim::get_snapshot() const {
     d["osd_draws"] = static_cast<int64_t>(s.osd_draws);
     d["app_clients"] = static_cast<int64_t>(s.app_clients);
     d["reboots"] = static_cast<int64_t>(s.reboots);
+    d["log_path"] = String::utf8(s.log_path.c_str());
     return d;
 }
 
@@ -219,10 +245,12 @@ void FpvSim::_bind_methods() {
     ClassDB::bind_method(D_METHOD("reset_drone"), &FpvSim::reset_drone);
     ClassDB::bind_method(D_METHOD("set_paused", "paused"), &FpvSim::set_paused);
     ClassDB::bind_method(D_METHOD("is_paused"), &FpvSim::is_paused);
+    ClassDB::bind_method(D_METHOD("set_auto_upright", "on"), &FpvSim::set_auto_upright);
     ClassDB::bind_method(D_METHOD("set_aero_planes", "points", "normals"), &FpvSim::set_aero_planes);
     ClassDB::bind_method(D_METHOD("set_collision_boxes", "centers", "half_extents", "rotations"),
                          &FpvSim::set_collision_boxes);
     ClassDB::bind_method(D_METHOD("get_snapshot"), &FpvSim::get_snapshot);
+    ClassDB::bind_method(D_METHOD("set_atmosphere", "air"), &FpvSim::set_atmosphere);
 }
 
 }  // namespace fpv::gd

@@ -24,7 +24,7 @@ Quat pitchedDown(double deg) {
 }  // namespace
 
 TEST_CASE("edgewise flow adds thrust and relieves torque at the same rpm", "[aero]") {
-    const DroneParams p = pavo20ProII4S();
+    const DroneParams p = pavo20ProII4SIdeal();
     const double omega = rpmToRadS(27000.0);
     const EdgewiseResult hover = edgewiseFlow(p.prop, true, omega, 0.0, 0.0);
     CHECK(hover.thrust_ratio == Approx(1.0));
@@ -47,7 +47,7 @@ TEST_CASE("edgewise flow adds thrust and relieves torque at the same rpm", "[aer
 }
 
 TEST_CASE("prop drags like a plate below the table, even when stopped", "[aero][prop]") {
-    const DroneParams p = pavo20ProII4S();
+    const DroneParams p = pavo20ProII4SIdeal();
     const double omega = rpmToRadS(9000.0);
     const double nd = omega / (2.0 * kPi) * p.prop.diameter_m;
     // Continuous at the table edge.
@@ -109,7 +109,7 @@ TEST_CASE("vortex ring state sits around one induced velocity of descent", "[aer
 }
 
 TEST_CASE("descending into its own wake costs thrust and shakes the quad", "[aero][drone]") {
-    const DroneParams p = pavo20ProII4S();
+    const DroneParams p = pavo20ProII4SIdeal();
     const double duty = deriveStats(p).hover_throttle;
     auto run = [&](double v_down, double& mean_thrust, double& rate_noise) {
         Drone d(p, 0.8);
@@ -152,7 +152,7 @@ TEST_CASE("descending into its own wake costs thrust and shakes the quad", "[aer
 }
 
 TEST_CASE("forward flight: ram drag slows it and the duct lips pitch it up", "[aero][drone]") {
-    const DroneParams p = pavo20ProII4S();
+    const DroneParams p = pavo20ProII4SIdeal();
     REQUIRE(p.aero.ducted);
     const double duty = deriveStats(p).hover_throttle;
 

@@ -23,8 +23,8 @@ var modes := {}
 var arm_aux := 0
 var error := ""
 
-var _radio: RadioView
-var _rc3: Rc3View  ## the DJI RC3 in 3D, shown instead of the drawing for that radio
+var _radio: StickDrawing
+var _rc3: RadioView  ## the DJI RC3 in 3D (game/assets/rc3), instead of the drawing
 var _bars: ChannelBars
 var _raw: RawInputs
 var _device: OptionButton
@@ -134,12 +134,11 @@ func _ready() -> void:
 	radio_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	radio_card.add_theme_stylebox_override("panel", UiTheme.card())
 	left.add_child(radio_card)
-	_radio = RadioView.new()
+	_radio = StickDrawing.new()
 	_radio.screen = self
 	_radio.custom_minimum_size = Vector2(480, 260)
 	radio_card.add_child(_radio)
-	_rc3 = Rc3View.new()
-	_rc3.screen = self
+	_rc3 = RadioView.new()
 	_rc3.custom_minimum_size = Vector2(480, 260)
 	_rc3.visible = false
 	radio_card.add_child(_rc3)
@@ -357,8 +356,14 @@ func _process(delta: float) -> void:
 	_switches_btn.disabled = not rc.is_complete()
 	if Time.get_ticks_msec() / 1000.0 > _status_until:
 		_status.text = ""
-	var in_3d := rc.device >= 0 and rc.preset == RadioPresets.DJI_RC3
+	var in_3d := rc.device >= 0 and rc.preset == RadioPresets.DJI_RC3 and ResourceLoader.exists(RadioView.MODEL)
 	_rc3.visible = in_3d
+	if in_3d:
+		var v := rc.stick_values()
+		var left := Vector2(v.get("yaw", 0.0), float(v.get("throttle", 0.0)) * 2.0 - 1.0 if v.has("throttle") else -1.0)
+		var right := Vector2(v.get("roll", 0.0), v.get("pitch", 0.0))
+		var step := rc.wizard_key()
+		_rc3.show_sticks(left, right, step if step in RcInput.REQUIRED else "")
 	_radio.visible = not in_3d
 	if not in_3d:
 		_radio.queue_redraw()
@@ -430,7 +435,7 @@ func target() -> Dictionary:
 
 ## The transmitter (mode 2): throttle and yaw on the left gimbal, pitch and roll on the
 ## right, the AUX switches along the top.
-class RadioView extends Control:
+class StickDrawing extends Control:
 	var screen: RadioScreen
 
 	func _draw() -> void:

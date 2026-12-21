@@ -25,6 +25,7 @@ struct DroneSpec {
         double size_mm = 90.0;        ///< motor-to-motor diagonal
         std::string layout = "quad_x";
         std::string ducts = "none";   ///< "none" or a duct type, e.g. "whoop_pa12"
+        double duct_tip_gap_mm = 0.75; ///< gap between prop tips and duct wall
     } frame;
 
     struct Weight {
@@ -36,6 +37,7 @@ struct DroneSpec {
         std::string stator = "1104";  ///< diameter and height in mm, as printed on the motor
         double kv = 5500.0;
         double mass_g = 5.0;
+        int poles = 12;               ///< magnets (Betaflight motor_poles)
     } motor;
 
     struct Prop {
@@ -92,6 +94,13 @@ inline const std::vector<std::string> kAdvancedKeys = {
     "ceiling_effect_coeff", "wall_effect_coeff",
     "vibration_scale",        // multiplies all gyro and accel vibration amplitudes
     "frame_resonance_hz",
+    "build_seed",             // draws this build's part-to-part spread (motors, props, CoM, IMU)
+    "variation_scale",        // multiplies that spread; 0 = four identical, perfect powertrains
+    "com_offset_mm",          // [x, y, z] centre of mass offset (FRD), added to the drawn one
+    "motor_inductance_uh",    // phase-to-phase; default from a 60 us L/R time constant
+    "motor_no_load_speed_share",  // share of the no-load current that grows with speed
+    "ground_effect_kb",       // multirotor ground effect body factor
+    "esc_command_delay_us",   // motor command to duty change
 };
 
 /// Parses drone.json text. On error returns nullopt and sets `error`.

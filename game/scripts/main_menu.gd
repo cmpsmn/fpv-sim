@@ -193,7 +193,7 @@ func _build_home() -> Control:
 		cv.add_child(body)
 		_status_cards[c] = [t, body, dot]
 	var keys := UiTheme.label(
-		"In flight:  Esc menu   R fresh pack   C camera   M next map   H flight data\n" +
+		"In flight:  Esc menu   R fresh pack   C camera   M next map   U auto flip-over   H flight data\n" +
 		"Shortcuts:  B drones   T tune   F2 Betaflight App   F1 sticks   F3 switches   F11 full screen", 14, UiTheme.MUTED)
 	v.add_child(keys)
 	return v
@@ -277,6 +277,9 @@ func _build_settings() -> Control:
 	v.add_child(UiTheme.heading("Screen"))
 	_check(v, "fullscreen", "Full screen (F11)")
 	_check(v, "debug_overlay", "Flight data overlay (H): altitude, speed, battery, timing")
+
+	v.add_child(UiTheme.heading("Flight"))
+	_check(v, "auto_upright", "Auto flip-over (U): turns over by itself after resting upside down")
 	return scroll
 
 

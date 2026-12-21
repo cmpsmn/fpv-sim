@@ -12,3 +12,4 @@ game/bin/*.dylib
 game/bin/*.dll
 game/bin/*.framework/
 game/addons/godot_wry/
+build-gd/

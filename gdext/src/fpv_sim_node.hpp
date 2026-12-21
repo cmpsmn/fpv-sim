@@ -39,6 +39,7 @@ public:
     /// Pause menu: the flight stands still until unpaused.
     void set_paused(bool paused);
     bool is_paused() const;
+    void set_auto_upright(bool on);
     /// Inner faces of walls and ceilings (Godot coordinates; normals point into the room).
     void set_aero_planes(const godot::PackedVector3Array& points, const godot::PackedVector3Array& normals);
     /// phase, message, time, position, quaternion, velocity, armed, on_ground, battery_v,
@@ -48,6 +49,9 @@ public:
     void set_collision_boxes(const godot::PackedVector3Array& centers, const godot::PackedVector3Array& half_extents,
                              const godot::Array& rotations);
     godot::Dictionary get_snapshot() const;
+    /// Keys (all optional): temperature_c, elevation_m, room_volume_m3 (0 outdoors),
+    /// turbulence_ms, turbulence_length_m.
+    void set_atmosphere(const godot::Dictionary& air);
 
     void _notification(int what);
 
@@ -57,6 +61,7 @@ protected:
 private:
     godot::String drone_name_;
     std::unique_ptr<fpv::sitl::SimRunner> runner_;
+    bool auto_upright_ = true;
 };
 
 }  // namespace fpv::gd

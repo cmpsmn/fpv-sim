@@ -152,6 +152,7 @@ func _ready() -> void:
 
 	sim = FpvSim.new()
 	add_child(sim)
+	sim.set_auto_upright(settings.get_value("game", "auto_upright", true))
 	sitl = OS.get_environment("FPV_SITL")
 	if sitl.is_empty():
 		sitl = ProjectSettings.globalize_path("res://").path_join("../build/sitl/betaflight_SITL").simplify_path()
@@ -239,7 +240,7 @@ func _open_menu(page := "home") -> void:
 	_refresh_menu()
 	menu.set_settings({"uptilt_deg": uptilt_deg, "fov_deg": fov_deg, "latency_ms": latency_ms,
 		"fullscreen": DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN,
-		"debug_overlay": show_debug})
+		"debug_overlay": show_debug, "auto_upright": settings.get_value("game", "auto_upright", true)})
 	menu.open(page)
 
 
@@ -307,6 +308,11 @@ func _on_setting(key: String, value: Variant) -> void:
 			latency_ms = int(value)
 		"fullscreen":
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if value else DisplayServer.WINDOW_MODE_WINDOWED)
+			return
+		"auto_upright":
+			settings.set_value("game", "auto_upright", value)
+			settings.save(SETTINGS_PATH)
+			sim.set_auto_upright(value)
 			return
 		"debug_overlay":
 			show_debug = value
@@ -428,6 +434,8 @@ func _load_map(new_map: String) -> void:
 	sim.set_aero_planes(planes[0], planes[1])
 	var boxes := World.collision_boxes(map)
 	sim.set_collision_boxes(boxes[0], boxes[1], boxes[2])
+	sim.set_atmosphere(World.atmosphere(map, settings.get_value("air", "temperature_c", 21.0),
+			settings.get_value("air", "elevation_m", 0.0)))
 	sim.reset_drone()
 	rc.clear_toggles()
 	history.clear()
@@ -546,6 +554,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_M:
 			var i := World.MAPS.find(map_name)
 			_load_map(World.MAPS[(i + 1) % World.MAPS.size()])
+		KEY_U:
+			# Turn over by itself after resting upside down, disarmed (crash flip still works).
+			var on: bool = not settings.get_value("game", "auto_upright", true)
+			settings.set_value("game", "auto_upright", on)
+			settings.save(SETTINGS_PATH)
+			sim.set_auto_upright(on)
+			_toast("Auto flip-over %s" % ("on: upside down and disarmed for 2 s, it turns over" if on else "off: use crash flip"))
 		KEY_H:
 			show_debug = not show_debug
 			settings.set_value("game", "debug_overlay", show_debug)
@@ -678,7 +693,7 @@ func _update_hud(s: Dictionary) -> void:
 	var lap_line := ""
 	if not laps.gates.is_empty():
 		lap_line = "\n" + laps.text(float(s.time))
-	hud.text = "%s%s  AUX %s  %s  %s  %s\n%s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s%s\ncamera %d° up, %d° FOV, %d ms\nEsc menu  R reset  C camera  M map  H hide  Up/Down tilt  Left/Right FOV  L latency" % [
+	hud.text = "%s%s  AUX %s  %s  %s  %s\n%s\nalt %.2f m   speed %4.1f km/h   battery %.2f V %4.1f A %3.0f mAh\nsim %.1f s   slips %d   lag %d   propwash %3d%%   hits %d (last %.1f m/s)%s%s\nair %.2f m/s   motors %d °C   pack %d °C   prop damage %d%%\ncamera %d° up, %d° FOV, %d ms\nEsc menu  R reset  C camera  M map  U auto flip-over  H hide  Up/Down tilt  Left/Right FOV  L latency" % [
 		"ARMED" if s.armed else "disarmed", arm_hint,
 		" ".join(aux),
 		s.get("drone", ""),
@@ -691,5 +706,7 @@ func _update_hud(s: Dictionary) -> void:
 		s.time, s.slips, s.lag_events, int(s.get("propwash", 0.0) * 100.0),
 		s.get("impacts", 0), s.get("last_impact_speed", 0.0), "   CONTACT" if s.get("contacts", 0) > 0 else "",
 		lap_line,
+		s.get("gust", 0.0), int(s.get("motor_temp_c", 0.0)), int(s.get("battery_temp_c", 0.0)),
+		int(s.get("prop_damage", 0.0) * 100.0),
 		int(uptilt_deg), int(fov_deg), latency_ms,
 	]

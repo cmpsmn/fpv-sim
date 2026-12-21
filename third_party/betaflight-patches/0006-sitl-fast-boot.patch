@@ -1,0 +1,15 @@
+--- a/src/main/drivers/dshot_command.c
++++ b/src/main/drivers/dshot_command.c
+@@ -34,7 +34,12 @@
+ #include "drivers/dshot.h"
+ #include "drivers/dshot_command.h"
+ 
++#ifdef SIMULATOR_BUILD
++// No ESC to detect the protocol in the simulator: no wait, so a fresh pack is ready quickly.
++#define DSHOT_PROTOCOL_DETECTION_DELAY_MS 0
++#else
+ #define DSHOT_PROTOCOL_DETECTION_DELAY_MS 3000
++#endif
+ #define DSHOT_INITIAL_DELAY_US 10000
+ #define DSHOT_COMMAND_DELAY_US 1000
+ #define DSHOT_ESCINFO_DELAY_US 12000

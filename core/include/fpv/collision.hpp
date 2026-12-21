@@ -56,6 +56,8 @@ public:
 
     /// First hit of a ray from `origin` along unit `dir` within `max_dist`.
     bool rayCast(const Vec3& origin, const Vec3& dir, double max_dist, double& dist) const;
+    /// Same, with the surface normal at the hit (unit, world).
+    bool rayCast(const Vec3& origin, const Vec3& dir, double max_dist, double& dist, Vec3& normal) const;
 
     struct Impl;
     [[nodiscard]] const Impl& impl() const { return *impl_; }
