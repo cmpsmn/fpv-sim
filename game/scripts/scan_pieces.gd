@@ -78,7 +78,10 @@ static func build(k: DetailKit, pos: Vector3, yaw: float, p: Dictionary) -> void
 			# A round wash basin on the wall (or on a cabinet), its top where the scan saw it.
 			var r := clampf(minf(w, d) / 2.0, 0.15, 0.32)
 			k.cyl(r, r * 0.75, 0.14, Vector3(0, h - 0.07, 0.0), "ceramic", Vector3.ZERO, true, true)
-			k.cyl(r - 0.02, r - 0.03, 0.01, Vector3(0, h - 0.005, 0.0), "water", Vector3.ZERO, false)
+			# The bowl: a shaded disc just above the rim's top, a drain in it.
+			k.cyl(r - 0.03, r - 0.03, 0.002, Vector3(0, h + 0.002, 0.0), "ceramic", Vector3.ZERO, false, true,
+				Color(0.78, 0.78, 0.77))
+			k.cyl(0.02, 0.02, 0.002, Vector3(0, h + 0.004, 0.0), "steel", Vector3.ZERO, false)
 			k.cyl(0.012, 0.012, 0.16, Vector3(0, h + 0.08, -r + 0.03), "steel", Vector3.ZERO, false)
 		"washer":
 			k.rbox(Vector3(w, h, d), Vector3(0, h / 2.0, 0), "paint_white", 0.02)
@@ -87,14 +90,13 @@ static func build(k: DetailKit, pos: Vector3, yaw: float, p: Dictionary) -> void
 		"toilet":
 			Furniture.toilet(k, pos, yaw)
 		"bathtub":
-			# A tub: rim walls round a low floor, water a hand below the rim.
+			# A tub: rim walls round a low white floor, empty.
 			var t := 0.07
 			k.rbox(Vector3(w, 0.1, d), Vector3(0, 0.05, 0), "ceramic", 0.02)
 			for sz in [-1.0, 1.0]:
 				k.rbox(Vector3(w, h, t), Vector3(0, h / 2.0, sz * (d / 2.0 - t / 2.0)), "ceramic", 0.03)
 			for sx in [-1.0, 1.0]:
 				k.rbox(Vector3(t, h, d), Vector3(sx * (w / 2.0 - t / 2.0), h / 2.0, 0), "ceramic", 0.03)
-			k.rbox(Vector3(w - 2 * t, 0.01, d - 2 * t), Vector3(0, h * 0.55, 0), "water", 0.005, Vector3.ZERO, false)
 		"fireplace":
 			k.rbox(Vector3(w, h, d), Vector3(0, h / 2.0, 0), "stone", 0.02, Vector3.ZERO, true, c)
 			k.box(Vector3(w * 0.5, h * 0.45, 0.02), Vector3(0, h * 0.3, d / 2.0), "black", Vector3.ZERO, false)
@@ -219,7 +221,7 @@ static func _shelf(k: DetailKit, w: float, h: float, d: float, c: Color) -> void
 static func _counter(k: DetailKit, style: String, w: float, h: float, d: float, c: Color) -> void:
 	var top := 0.035
 	_cabinet(k, w, h - top, d - 0.02, c, style == "dishwasher")
-	k.rbox(Vector3(w, top, d), Vector3(0, h - top / 2.0, 0.01), "marble", 0.004)
+	k.rbox(Vector3(w, top, d), Vector3(0, h - top / 2.0, 0.01), "concrete", 0.004)
 	match style:
 		"stove":
 			k.box(Vector3(minf(w, 0.6) - 0.04, 0.008, minf(d, 0.55) - 0.06), Vector3(0, h + 0.004, 0.0), "black",
@@ -227,6 +229,8 @@ static func _counter(k: DetailKit, style: String, w: float, h: float, d: float, 
 			for x in [-0.14, 0.14]:
 				for z in [-0.12, 0.12]:
 					k.cyl(0.08, 0.08, 0.002, Vector3(x * minf(1.0, w / 0.6), h + 0.009, z), "metal", Vector3.ZERO, false)
+			k.box(Vector3(minf(w, 0.6) * 0.85, (h - top) * 0.45, 0.01), Vector3(0, (h - top) * 0.55, (d - 0.02) / 2.0 + 0.004),
+				"screen", Vector3.ZERO, false)
 		"oven":
 			k.box(Vector3(w * 0.85, (h - top) * 0.45, 0.01), Vector3(0, (h - top) * 0.55, (d - 0.02) / 2.0 + 0.004),
 				"screen", Vector3.ZERO, false)

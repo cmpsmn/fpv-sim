@@ -263,7 +263,37 @@ func _rules() -> void:
 	_check(bs.params.kind == "basin", "bathroom sink is a basin (%s)" % bs.params.kind)
 	var ks := ScanRefine._finish(["counter", "sink"], Vector3(0.3, 0, -1.7), 0.0, 0.6, 0.6, 0.0, 0.9, null, walls, [])
 	_check(ks.params.kind == "counter", "kitchen sink stays in its counter (%s)" % ks.params.kind)
+	# An L kitchen: two units along one wall and a wider one round the corner stay two rows,
+	# each with its own heading; a hob and an oven boxed in one place are one unit.
+	var l1 := ScanRefine._fitted(["counter", "stove"], Vector3(3.4, 0, -3.2), -90.0, Vector3(0.6, 0.95, 0.6), 0.0, beige)
+	var l2 := ScanRefine._fitted(["counter", "oven"], Vector3(3.42, 0, -3.18), -88.0, Vector3(0.6, 0.9, 0.6), 0.0, beige)
+	var l3 := ScanRefine._fitted(["counter", "dishwasher"], Vector3(3.4, 0, -2.55), -91.0, Vector3(0.6, 0.91, 0.58), 0.0, beige)
+	var l4 := ScanRefine._fitted(["cabinet", ""], Vector3(2.9, 0, -3.95), 179.0, Vector3(1.07, 0.95, 0.6), 0.0, beige)
+	ScanRefine._kitchen_spots = [Vector3(3.4, 0, -3.2)]
+	ScanRefine._kitchen_rows([l1, l2, l3, l4])
+	_check(absf(wrapf(l1.yaw + 90.0, -180, 180)) < 3.0 and absf(wrapf(l3.yaw + 90.0, -180, 180)) < 3.0,
+		"L kitchen: the long side keeps its heading (%s, %s)" % [l1.yaw, l3.yaw])
+	_check(absf(wrapf(l4.yaw - 179.0, -180, 180)) < 0.5, "L kitchen: the corner unit keeps its own (%s)" % l4.yaw)
+	_check(l2.params.kind == "drop", "hob and oven in one place are one unit")
+	_check(absf(l3.params.w + l1.params.w - 2 * (FpvMap.v3(l3.pos).distance_to(FpvMap.v3(l1.pos)))) < 0.01,
+		"L kitchen: no gap between units (%.3f + %.3f vs %.3f)" % [l1.params.w, l3.params.w,
+			FpvMap.v3(l3.pos).distance_to(FpvMap.v3(l1.pos))])
 	ScanRefine._kitchen_spots = []
+	# A straight wall with a piece left out is closed; a corner is not.
+	var ws := [{"a": [0.0, 0.0], "b": [2.0, 0.0], "height": 2.5, "thick": 0.12, "y0": 0.0, "material": "wall", "openings": []},
+		{"a": [2.95, 0.0], "b": [5.0, 0.0], "height": 2.5, "thick": 0.12, "y0": 0.0, "material": "wall", "openings": []}]
+	RoomPlanImport._close_gaps(ws)
+	_check(ws.size() == 3 and absf(ws[2].a[0] - 2.0) < 0.01 and absf(ws[2].b[0] - 2.95) < 0.01, "a gap in a straight wall is closed")
+	# A door to where the scan saw no floor (a balcony) gets glass; one between rooms doesn't.
+	var seen := {}
+	for x in range(-8, 9):
+		for z in range(-8, 0):
+			seen[Vector2i(x, z)] = true
+	var gd := {"walls": [{"a": [-2.0, 0.0], "b": [2.0, 0.0], "openings": [{"type": "door", "from": 1.5, "to": 2.5, "bottom": 0.0, "top": 2.0}]},
+		{"a": [0.0, -2.0], "b": [0.0, -0.2], "openings": [{"type": "door", "from": 0.5, "to": 1.3, "bottom": 0.0, "top": 2.0}]}]}
+	ScanRefine._glaze_outside(gd, seen)
+	_check(gd.walls[0].openings[0].type == "window", "balcony door glazed")
+	_check(gd.walls[1].openings[0].type == "door", "inside door stays open")
 	# A desk RoomPlan calls storage.
 	_check(ScanRefine._kind("storage", "", 2.35, 0.74, 0.76) == ["table", "desk"], "storage at desk height and depth is a desk")
 	# Bedside tables either side of a bed's head: an open pair, alike.

@@ -43,6 +43,7 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 	var report := []
 	var warnings := []
 	var cloud := _prepare(d, xf, mesh)
+	_glaze_outside(d, cloud.seen)
 	var fc = ScanFit.main_colour(cloud.floor)
 	if fc != null:
 		d.surfaces.floor = floor_surface(fc)
@@ -65,11 +66,14 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 	var added := []
 	var tables := []  # RoomPlan's tables' middles: chairs face them
 	_table_boxes = []  # and their boxes: chairs stand out of them
+	_dining = []  # RoomPlan's tables only (not desks): chairs round one are a set
 	_kitchen_spots = []
 	for ob in objects:
 		if ob.cat == "table" or (ob.cat == "storage" and _desk_like(ob.dim, ob.xf.origin.y - ob.dim.y / 2.0)):
 			tables.append(ob.xf.origin)
 			_table_boxes.append([ob.xf, ob.dim])
+		if ob.cat == "table":
+			_dining.append(ob.xf.origin)
 		if ob.cat in ["stove", "oven", "dishwasher", "refrigerator"]:
 			_kitchen_spots.append(ob.xf.origin)
 	var tops := []  # [plan Rect2, height] of fitted surfaces things can stand on
@@ -143,6 +147,10 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 	_match_chairs(d.items + added)
 	_kitchen_rows(d.items + added)
 	_nightstands(d.items + added)
+	for list in [d.items, added]:
+		for i in range(list.size() - 1, -1, -1):
+			if list[i].get("params", {}).get("kind", "") == "drop":
+				list.remove_at(i)
 
 	# 3. The things lying around.
 	var loose := 0
@@ -375,6 +383,7 @@ static func _piece_from_box(ob: Dictionary, walls: Array, tables: Array, colour 
 
 
 static var _table_boxes := []  # [Transform3D, size] of this scan's tables and desks
+static var _dining := []  # middles of this scan's RoomPlan tables
 static var _kitchen_spots := []  # middles of this scan's stoves, ovens, dishwashers, fridges
 
 
@@ -426,6 +435,12 @@ static func _finish(kd: Array, foot: Vector3, yaw: float, w: float, d: float, bo
 			w = d
 			d = t
 		yaw = RoomPlanImport._back_to_wall(foot, yaw, d, walls)
+		# The headboard stands in front of the wall, not in it.
+		var back_dir := Basis(Vector3.UP, deg_to_rad(yaw)) * Vector3(0, 0, -1)
+		var head: Vector3 = foot + back_dir * (d / 2.0 + 0.05)
+		var gap := RoomPlanImport._wall_distance(walls, Vector2(head.x, head.z))
+		if gap < 0.08:
+			foot -= back_dir * (0.08 - gap)
 	if kind == "counter" and kd[1] == "sink" and not _near_kitchen(foot):
 		# A wash basin: on the wall at the height the scan saw, no cupboard of its own.
 		kind = "basin"
@@ -453,6 +468,7 @@ static func _finish(kd: Array, foot: Vector3, yaw: float, w: float, d: float, bo
 			# Chairs at a table face it; a squashed fit keeps a chair's size.
 			w = maxf(w, 0.42)
 			d = maxf(d, 0.45)
+			h = minf(h, 1.0)  # clothes over a chair's back are not the chair
 			yaw = RoomPlanImport._face(foot, yaw, tables, walls)
 			foot = _out_of_tables(foot, yaw, d)
 	if c == null:
@@ -494,8 +510,8 @@ static func _match_chairs(items: Array) -> void:
 		var p := FpvMap.v3(it.pos)
 		var best := -1
 		var bd := 1.5
-		for i in _table_boxes.size():
-			var dd := Vector2(p.x - _table_boxes[i][0].origin.x, p.z - _table_boxes[i][0].origin.z).length()
+		for i in _dining.size():
+			var dd := Vector2(p.x - _dining[i].x, p.z - _dining[i].z).length()
 			if dd < bd:
 				bd = dd
 				best = i
@@ -522,9 +538,11 @@ static func _match_chairs(items: Array) -> void:
 			it.params.tint = [snappedf(c.r, 0.001), snappedf(c.g, 0.001), snappedf(c.b, 0.001)]
 
 
-## Kitchen base units side by side are one row: one heading, one height, one front colour
-## (RoomPlan boxes each unit on its own, a little turned and a little off in height, and
-## the photos see appliance fronts darker). Plain cupboards in the row get the worktop.
+## Kitchen base units side by side along one wall are one row: one heading, one depth,
+## backs in a line, one height, one front colour (RoomPlan boxes each unit on its own, a
+## little turned and off in height, and the photos see appliance fronts darker). Plain
+## cupboards in a row get the worktop; a hob and an oven RoomPlan boxed in one spot are
+## one unit. An L kitchen is two rows: units only join when their headings agree.
 static func _kitchen_rows(items: Array) -> void:
 	var units := []
 	for it in items:
@@ -534,6 +552,15 @@ static func _kitchen_rows(items: Array) -> void:
 		if k == "counter" or (k == "cabinet" and it.params.h > 0.75 and it.params.h < 1.05
 				and _near_kitchen(FpvMap.v3(it.pos))):
 			units.append(it)
+	# A hob and an oven in one place: one unit (the stove draws both).
+	for it in units.duplicate():
+		if it.params.style != "oven":
+			continue
+		for st in units:
+			if st.params.style == "stove" and FpvMap.v3(st.pos).distance_to(FpvMap.v3(it.pos)) < 0.35:
+				it.params.kind = "drop"
+				units.erase(it)
+				break
 	var group := {}
 	for i in units.size():
 		group[i] = i
@@ -545,7 +572,9 @@ static func _kitchen_rows(items: Array) -> void:
 		for j in range(i + 1, units.size()):
 			var a: Dictionary = units[i]
 			var b: Dictionary = units[j]
-			var gap: float = FpvMap.v3(a.pos).distance_to(FpvMap.v3(b.pos)) - (maxf(a.params.w, a.params.d) + maxf(b.params.w, b.params.d)) / 2.0
+			if absf(wrapf(a.yaw - b.yaw, -180.0, 180.0)) > 30.0:
+				continue
+			var gap: float = FpvMap.v3(a.pos).distance_to(FpvMap.v3(b.pos)) - (a.params.w + b.params.w) / 2.0
 			if gap < 0.25:
 				group[find.call(j)] = find.call(i)
 	var rows := {}
@@ -556,36 +585,58 @@ static func _kitchen_rows(items: Array) -> void:
 		rows[r].append(units[i])
 	for r in rows:
 		var row: Array = rows[r]
-		if row.size() < 2:
-			continue
-		var longest: Dictionary = row[0]
-		for it in row:
-			if it.params.w > longest.params.w:
-				longest = it
+		var yaws := []
 		var hs := []
+		var ds := []
 		var fronts := []
 		for it in row:
+			yaws.append(wrapf(it.yaw - row[0].yaw, -180.0, 180.0))
 			hs.append(it.params.h)
+			ds.append(it.params.d)
 			if it.params.kind == "cabinet" or it.params.style in ["", "sink"]:
 				fronts.append(Color(it.params.tint[0], it.params.tint[1], it.params.tint[2]))
+		yaws.sort()
 		hs.sort()
+		ds.sort()
+		var yaw: float = wrapf(row[0].yaw + yaws[yaws.size() / 2], -180.0, 180.0)
 		var h: float = clampf(hs[hs.size() / 2], 0.85, 0.95)
+		var depth: float = clampf(ds[ds.size() / 2], 0.5, 0.7)
 		var c := ScanFit.median_colour(fronts) if not fronts.is_empty() else Color(0.95, 0.95, 0.93)
+		# Backs in one line: the median of where each unit's back is.
+		var fwd := Basis(Vector3.UP, deg_to_rad(yaw)) * Vector3(0, 0, 1)
+		var backs := []
 		for it in row:
-			# Turn to the row's heading, the quarter nearest its own.
-			var turn: float = wrapf(it.yaw - longest.yaw, -180.0, 180.0)
-			var q := roundf(turn / 90.0)
-			if int(q) % 2 != 0:
-				var t: float = it.params.w
-				it.params.w = it.params.d
-				it.params.d = t
-			it.yaw = longest.yaw
-			it.params.d = longest.params.d
-			it.params.h = h
-			it.params.tint = [snappedf(c.r, 0.001), snappedf(c.g, 0.001), snappedf(c.b, 0.001)]
+			backs.append(FpvMap.v3(it.pos).dot(fwd) - it.params.d / 2.0)
+		backs.sort()
+		var back: float = backs[backs.size() / 2]
+		for it in row:
+			var p := FpvMap.v3(it.pos)
+			p += fwd * (back + depth / 2.0 - p.dot(fwd))
+			it.pos = [snappedf(p.x, 0.001), 0.0, snappedf(p.z, 0.001)]
+			it.yaw = snappedf(yaw, 0.01)
+			it.params.d = snappedf(depth, 0.001)
+			it.params.h = snappedf(h, 0.001)
+			if row.size() > 1:
+				it.params.tint = [snappedf(c.r, 0.001), snappedf(c.g, 0.001), snappedf(c.b, 0.001)]
 			if it.params.kind == "cabinet":
 				it.params.kind = "counter"
 				it.params.style = ""
+		# Small gaps between neighbours (RoomPlan's boxes a few cm short) closed.
+		var side := Basis(Vector3.UP, deg_to_rad(yaw)) * Vector3(1, 0, 0)
+		row.sort_custom(func(x, y): return FpvMap.v3(x.pos).dot(side) < FpvMap.v3(y.pos).dot(side))
+		for i in row.size() - 1:
+			var a: Dictionary = row[i]
+			var b: Dictionary = row[i + 1]
+			var pa := FpvMap.v3(a.pos)
+			var pb := FpvMap.v3(b.pos)
+			var g: float = (pb.dot(side) - b.params.w / 2.0) - (pa.dot(side) + a.params.w / 2.0)
+			if g > 0.0 and g < 0.2:
+				a.params.w = snappedf(a.params.w + g / 2.0, 0.001)
+				b.params.w = snappedf(b.params.w + g / 2.0, 0.001)
+				pa += side * g / 4.0
+				pb -= side * g / 4.0
+				a.pos = [snappedf(pa.x, 0.001), 0.0, snappedf(pa.z, 0.001)]
+				b.pos = [snappedf(pb.x, 0.001), 0.0, snappedf(pb.z, 0.001)]
 
 
 ## Small stands either side of a bed's head are a pair of bedside tables: open, alike.
@@ -795,12 +846,15 @@ static func _prepare(d: Dictionary, xf: Transform3D, mesh: ScanMesh) -> Dictiona
 	# floor right below (half-metre cells), so furniture stands on 0 everywhere.
 	var floor_at := _floor_grid(pos, nrm)
 	var floor_cols := []
+	var floor_seen := {}
 	var cells := {}
 	for i in pos.size():
 		var p := pos[i]
 		p.y -= floor_at.get(Vector2i(int(floor(p.x / FLOOR_CELL)), int(floor(p.z / FLOOR_CELL))), 0.0)
-		if p.y < FLOOR_BAND and p.y > -0.03 and nrm[i].y > 0.9 and floor_cols.size() < 30000:
-			floor_cols.append(mesh.colors[i])
+		if p.y < FLOOR_BAND and p.y > -0.03 and nrm[i].y > 0.9:
+			floor_seen[Vector2i(int(floor(p.x / 0.25)), int(floor(p.z / 0.25)))] = true
+			if floor_cols.size() < 30000:
+				floor_cols.append(mesh.colors[i])
 		if p.y < FLOOR_BAND or p.y > ceiling - 0.06:
 			continue
 		var q := Vector2(p.x, p.z)
@@ -834,10 +888,40 @@ static func _prepare(d: Dictionary, xf: Transform3D, mesh: ScanMesh) -> Dictiona
 		out_n.append(e[1].normalized() if e[1].length() > 1e-6 else Vector3.ZERO)
 		var cc: Vector3 = e[2] / m
 		out_c.append(Color(cc.x, cc.y, cc.z))
-	return {"pos": out_p, "nrm": out_n, "col": out_c, "floor": floor_cols}
+	return {"pos": out_p, "nrm": out_n, "col": out_c, "floor": floor_cols, "seen": floor_seen}
 
 
 const FLOOR_CELL := 0.5
+
+
+## Doors and openings to the outside (a balcony door, a window down to the floor) get
+## glass: a side of the wall where the scan saw no floor is outside the home.
+static func _glaze_outside(d: Dictionary, seen: Dictionary) -> void:
+	if seen.is_empty():
+		return
+	for w in d.walls:
+		var a := FpvMap.v2(w.a)
+		var b := FpvMap.v2(w.b)
+		var along := (b - a).normalized()
+		var n := Vector2(-along.y, along.x)
+		for o in w.openings:
+			if o.type == "window":
+				continue
+			var mid: Vector2 = a + along * (o.from + o.to) / 2.0
+			var sides := 0
+			for sgn in [-1.0, 1.0]:
+				var q: Vector2 = mid + n * sgn * 0.6
+				var c := Vector2i(int(floor(q.x / 0.25)), int(floor(q.y / 0.25)))
+				var found := false
+				for dx in [-1, 0, 1]:
+					for dz in [-1, 0, 1]:
+						if seen.has(c + Vector2i(dx, dz)):
+							found = true
+				if found:
+					sides += 1
+			if sides == 1:
+				o.type = "window"
+				o.bottom = maxf(o.bottom, 0.05)
 
 
 ## Floor height per FLOOR_CELL square of the plan: the lowest level surface between -0.25

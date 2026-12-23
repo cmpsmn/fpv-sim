@@ -196,6 +196,7 @@ static func from_scan(src: Dictionary, title := "Scanned room", floor_hint := NA
 	var top := 0.0
 	for w in d.walls:
 		top = maxf(top, w.y0 + w.height)
+	_close_gaps(d.walls)
 	# One flat ceiling at the tallest wall: walls a little lower (RoomPlan measures each on
 	# its own) go up to it, or sky shows between them and the ceiling.
 	for w in d.walls:
@@ -387,6 +388,47 @@ static func _wall_distance(walls: Array, p: Vector2) -> float:
 		var b := Vector2(w.b[0], w.b[1])
 		best = minf(best, p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)))
 	return best
+
+
+## A straight wall RoomPlan left a piece out of (a gap under a metre between two walls in
+## one line, each end free): the piece put back, so no sky shows through.
+static func _close_gaps(walls: Array) -> void:
+	var ends := []  # [point, wall index, direction away from the wall]
+	for i in walls.size():
+		var a := Vector2(walls[i].a[0], walls[i].a[1])
+		var b := Vector2(walls[i].b[0], walls[i].b[1])
+		ends.append([a, i, (a - b).normalized()])
+		ends.append([b, i, (b - a).normalized()])
+	var free := []
+	for e in ends:
+		var lone := true
+		for f in ends:
+			if f[1] != e[1] and e[0].distance_to(f[0]) < 0.15:
+				lone = false
+				break
+		if lone:
+			free.append(e)
+	var used := {}
+	var add := []
+	for i in free.size():
+		for j in range(i + 1, free.size()):
+			if used.has(i) or used.has(j) or free[i][1] == free[j][1]:
+				continue
+			var p: Vector2 = free[i][0]
+			var q: Vector2 = free[j][0]
+			var g := p.distance_to(q)
+			if g < 0.15 or g > 1.0:
+				continue
+			var dir := (q - p) / g
+			# Both walls point at each other along the gap.
+			if free[i][2].dot(dir) < 0.97 or free[j][2].dot(-dir) < 0.97:
+				continue
+			var w: Dictionary = walls[free[i][1]]
+			add.append({"a": [_r(p.x), _r(p.y)], "b": [_r(q.x), _r(q.y)], "height": w.height, "thick": w.thick,
+				"y0": w.y0, "material": w.material, "openings": []})
+			used[i] = true
+			used[j] = true
+	walls.append_array(add)
 
 
 # ---------------------------------------------------------------- objects
