@@ -43,6 +43,9 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 	var report := []
 	var warnings := []
 	var cloud := _prepare(d, xf, mesh)
+	var fc = ScanFit.main_colour(cloud.floor)
+	if fc != null:
+		d.surfaces.floor = floor_surface(fc)
 	var P: PackedVector3Array = cloud.pos
 	var N: PackedVector3Array = cloud.nrm
 	var C: PackedColorArray = cloud.col
@@ -61,9 +64,11 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 	var replace := {}
 	var added := []
 	var tables := []  # RoomPlan's tables' middles: chairs face them
+	_table_boxes = []  # and their boxes: chairs stand out of them
 	for ob in objects:
 		if ob.cat == "table":
 			tables.append(ob.xf.origin)
+			_table_boxes.append([ob.xf, ob.dim])
 	var tops := []  # [plan Rect2, height] of fitted surfaces things can stand on
 	var fits := []  # [map to piece Transform3D, parts, plan Rect2] of every fitted piece
 	var fitted := 0
@@ -118,7 +123,7 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 		for q in r.parts:
 			if q.role in ["top", "seat", "mattress", "cushion", "board", "body", "frame"]:
 				tops.append(_top_of(q, to_map))
-		var item := _clean_piece(ob, r, to_map, d.walls, tables)
+		var item := _clean_piece(ob, r, to_map, d.walls, tables, ScanFit.main_colour(Array(f.col)))
 		if item.is_empty():
 			# No clean piece for this kind of thing: RoomPlan's own catalogue piece stays.
 			report.append({"label": name, "model": "catalogue piece (no clean model)", "fit_cm": -1.0, "points": ids.size()})
@@ -242,6 +247,22 @@ static func _thickness(P: PackedVector3Array, cl: PackedInt32Array) -> float:
 	return thin
 
 
+## The floor material nearest the scanned floor's colour (texture times palette colour).
+const FLOORS := {"oak": Color(0.64, 0.48, 0.32), "floor": Color(0.55, 0.38, 0.22), "tile_floor": Color(0.61, 0.61, 0.6),
+	"marble": Color(0.92, 0.9, 0.89), "marble_dark": Color(0.21, 0.21, 0.22), "concrete": Color(0.64, 0.63, 0.6)}
+
+static func floor_surface(c: Color) -> String:
+	var best := "floor"
+	var bd := INF
+	for k in FLOORS:
+		var f: Color = FLOORS[k]
+		var dd := Vector3(f.r - c.r, f.g - c.g, f.b - c.b).length()
+		if dd < bd:
+			bd = dd
+			best = k
+	return best
+
+
 # ---------------------------------------------------------------- clean pieces
 
 ## What a scanned piece is drawn as (ScanPieces): [kind, style] for a RoomPlan category,
@@ -261,7 +282,9 @@ static func _kind(cat: String, model: String, w: float, h: float, d: float) -> A
 		"bed":
 			return ["bed", ""]
 		"storage":
-			if model.begins_with("shelves"):
+			# Open shelves only when tall and standing: a low board or a wall cupboard the
+			# scan saw into is drawn with doors.
+			if model.begins_with("shelves") and h > 1.2 and maxf(w, d) < 2.5:
 				return ["shelf", ""]
 			return ["cabinet", ""]
 		"television":
@@ -282,8 +305,9 @@ static func _kind(cat: String, model: String, w: float, h: float, d: float) -> A
 
 
 ## The clean piece for a fitted one: kind from the category and the fit, size from the
-## fit's parts, colour from its main part. {} when there is none.
-static func _clean_piece(ob: Dictionary, r: Dictionary, to_map: Transform3D, walls: Array, tables: Array) -> Dictionary:
+## fit's parts, `colour` the main colour of its points (null: none seen). {} when none.
+static func _clean_piece(ob: Dictionary, r: Dictionary, to_map: Transform3D, walls: Array, tables: Array,
+		colour = null) -> Dictionary:
 	var lo := Vector3.INF
 	var hi := -Vector3.INF
 	for q in r.parts:
@@ -296,17 +320,8 @@ static func _clean_piece(ob: Dictionary, r: Dictionary, to_map: Transform3D, wal
 		return {}
 	if kd[0] == "tv":
 		return _piece_from_box(ob, walls, tables)  # RoomPlan's box knows a screen best
-	var main: Dictionary = r.parts[0]
-	for q in r.parts:
-		if q.role in ["seat", "top", "body", "cushion", "mattress", "frame", "board"]:
-			main = q
-			break
-	var c = null if main.get("nocol", true) else main.c
-	if c == null:
-		for q in r.parts:
-			if not q.get("nocol", true):
-				c = q.c
-				break
+	# The colour most of its points have (a sofa's fabric, not its cushions).
+	var c = colour
 	var mid: Vector3 = to_map * Vector3((lo.x + hi.x) / 2.0, 0.0, (lo.z + hi.z) / 2.0)
 	var x := to_map.basis.x
 	var yaw := rad_to_deg(atan2(-x.z, x.x))
@@ -338,6 +353,9 @@ static func _piece_from_box(ob: Dictionary, walls: Array, tables: Array) -> Dict
 	return _finish(kd, Vector3(xf.origin.x, 0.0, xf.origin.z), yaw, dim.x, dim.z, bottom, bottom + dim.y, c, walls, tables)
 
 
+static var _table_boxes := []  # [Transform3D, size] of this scan's tables
+
+
 ## Colours for pieces the phone's photos never saw.
 const DEFAULT_TINT := {"sofa": Color(0.55, 0.55, 0.53), "chair": Color(0.5, 0.48, 0.45), "table": Color(0.62, 0.45, 0.3),
 	"cabinet": Color(0.92, 0.92, 0.9), "shelf": Color(0.92, 0.92, 0.9), "counter": Color(0.95, 0.95, 0.93),
@@ -355,6 +373,9 @@ static func _finish(kd: Array, foot: Vector3, yaw: float, w: float, d: float, bo
 	var kind: String = kd[0]
 	var h := top
 	var y := 0.0
+	if kind == "shelf" and bottom > 0.3:
+		kind = "cabinet"  # shelves above a counter are wall cupboards
+		kd = ["cabinet", ""]
 	if kind in WALL_BACKED:
 		# Long side across, back to the nearer wall (a fit's own front can be a side).
 		if d > w * 1.15 or (kind == "tv" and d > w):
@@ -381,6 +402,7 @@ static func _finish(kd: Array, foot: Vector3, yaw: float, w: float, d: float, bo
 			w = maxf(w, 0.42)
 			d = maxf(d, 0.45)
 			yaw = RoomPlanImport._face(foot, yaw, tables, walls)
+			foot = _out_of_tables(foot, yaw, d)
 	if c == null:
 		c = DEFAULT_TINT.get(kind, Color(0.6, 0.6, 0.6))
 	return _fitted(kd, foot, yaw, Vector3(w, h, d), y, c)
@@ -394,25 +416,73 @@ static func _fitted(kd: Array, foot: Vector3, yaw: float, size: Vector3, bottom:
 			"tint": [snappedf(c.r, 0.001), snappedf(c.g, 0.001), snappedf(c.b, 0.001)]}}
 
 
-## Sofas whose ends meet another sofa are one corner sofa: no arm at the meeting end, and
-## a short one is a side of it, not an armchair.
+## A chair pushed under a table only as far as its seat: its back stays outside the
+## table's box (a back through a desk top looks broken).
+static func _out_of_tables(foot: Vector3, yaw: float, d: float) -> Vector3:
+	var fwd := Basis(Vector3.UP, deg_to_rad(yaw)) * Vector3(0, 0, 1)
+	for tb in _table_boxes:
+		var xf: Transform3D = tb[0]
+		var dim: Vector3 = tb[1]
+		var inv := xf.affine_inverse()
+		for i in 12:
+			var back: Vector3 = inv * (foot - fwd * (d / 2.0 - 0.05))
+			if absf(back.x) > dim.x / 2.0 or absf(back.z) > dim.z / 2.0:
+				break
+			foot -= fwd * 0.05
+	return foot
+
+
+## Two sofas meeting are one corner sofa. RoomPlan boxes the two sides of an L sofa on
+## their own, often overlapping and the short one turned along the long one: the short
+## side is turned across the long one's end, its back to the outside, running from the
+## long side's back forward; the long side gives up the end under it. No arms where they
+## meet, and the short side is no armchair.
 static func _join_sofas(items: Array) -> void:
 	var sofas := []
 	for it in items:
 		if it.get("id", "") == "fitted" and it.params.kind == "sofa":
 			sofas.append(it)
-	for a in sofas:
-		var ba := Basis(Vector3.UP, deg_to_rad(a.yaw))
-		var pa := FpvMap.v3(a.pos)
-		for side in [-1.0, 1.0]:
-			var end: Vector3 = pa + ba * Vector3(side * a.params.w / 2.0, 0, 0)
-			for b in sofas:
-				if is_same(b, a):
-					continue
-				var l: Vector3 = Basis(Vector3.UP, deg_to_rad(b.yaw)).transposed() * (end - FpvMap.v3(b.pos))
-				if absf(l.x) <= b.params.w / 2.0 + 0.25 and absf(l.z) <= b.params.d / 2.0 + 0.25:
-					a.params["arm_l" if side < 0 else "arm_r"] = 0.0
-					a.params.style = ""
+	sofas.sort_custom(func(x, y): return x.params.w > y.params.w)
+	var used := {}
+	for ia in sofas.size():
+		var a: Dictionary = sofas[ia]
+		if used.has(ia):
+			continue
+		for ib in range(ia + 1, sofas.size()):
+			if used.has(ib):
+				continue
+			var b: Dictionary = sofas[ib]
+			var ba := Basis(Vector3.UP, deg_to_rad(a.yaw))
+			var pa := FpvMap.v3(a.pos)
+			var l: Vector3 = ba.transposed() * (FpvMap.v3(b.pos) - pa)
+			var reach := maxf(b.params.w, b.params.d) / 2.0 + 0.3
+			if absf(l.x) > a.params.w / 2.0 + reach or absf(l.z) > a.params.d / 2.0 + reach:
+				continue
+			if absf(l.x) < a.params.w / 4.0:
+				continue  # in front of the middle: two sofas facing, not a corner
+			var s := signf(l.x)
+			var bd: float = minf(b.params.d, b.params.w)
+			var bw: float = maxf(maxf(b.params.w, b.params.d), a.params.d + 0.5)
+			var lb := Vector3(s * (a.params.w / 2.0 - bd / 2.0), 0, -a.params.d / 2.0 + bw / 2.0)
+			var pb: Vector3 = pa + ba * lb
+			b.pos = [snappedf(pb.x, 0.001), 0.0, snappedf(pb.z, 0.001)]
+			b.yaw = snappedf(wrapf(a.yaw - s * 90.0, -180.0, 180.0), 0.01)
+			b.params.w = snappedf(bw, 0.001)
+			b.params.d = snappedf(bd, 0.001)
+			b.params.style = ""
+			# The short side's end at the long side's back meets it.
+			var bx := Basis(Vector3.UP, deg_to_rad(b.yaw)) * Vector3(1, 0, 0)
+			var back_end := ba * Vector3(0, 0, -1)
+			b.params["arm_r" if bx.dot(back_end) > 0 else "arm_l"] = 0.0
+			# The long side stops where the short one starts.
+			var aw: float = a.params.w - bd
+			var pa2: Vector3 = pa - ba * Vector3(s * bd / 2.0, 0, 0)
+			a.pos = [snappedf(pa2.x, 0.001), 0.0, snappedf(pa2.z, 0.001)]
+			a.params.w = snappedf(aw, 0.001)
+			a.params["arm_l" if s < 0 else "arm_r"] = 0.0
+			a.params.style = ""
+			used[ib] = true
+			break
 
 
 ## A loose thing as a clean box, cylinder or ball; {} when its size is out of range.
@@ -529,10 +599,13 @@ static func _prepare(d: Dictionary, xf: Transform3D, mesh: ScanMesh) -> Dictiona
 	# Floors are not quite flat or level from room to room: every height is taken from the
 	# floor right below (half-metre cells), so furniture stands on 0 everywhere.
 	var floor_at := _floor_grid(pos, nrm)
+	var floor_cols := []
 	var cells := {}
 	for i in pos.size():
 		var p := pos[i]
 		p.y -= floor_at.get(Vector2i(int(floor(p.x / FLOOR_CELL)), int(floor(p.z / FLOOR_CELL))), 0.0)
+		if p.y < FLOOR_BAND and p.y > -0.03 and nrm[i].y > 0.9 and floor_cols.size() < 30000:
+			floor_cols.append(mesh.colors[i])
 		if p.y < FLOOR_BAND or p.y > ceiling - 0.06:
 			continue
 		var q := Vector2(p.x, p.z)
@@ -566,7 +639,7 @@ static func _prepare(d: Dictionary, xf: Transform3D, mesh: ScanMesh) -> Dictiona
 		out_n.append(e[1].normalized() if e[1].length() > 1e-6 else Vector3.ZERO)
 		var cc: Vector3 = e[2] / m
 		out_c.append(Color(cc.x, cc.y, cc.z))
-	return {"pos": out_p, "nrm": out_n, "col": out_c}
+	return {"pos": out_p, "nrm": out_n, "col": out_c, "floor": floor_cols}
 
 
 const FLOOR_CELL := 0.5

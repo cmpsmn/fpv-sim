@@ -596,7 +596,12 @@ static func build(k: DetailKit, d: Dictionary, gates: Array = []) -> void:
 			# No light at all: a soft ceiling light in the middle, so it is never black.
 			k.lamp(c + Vector3(0, size.y - 0.3, 0), 1.2, maxf(size.x, size.z))
 		k.environment(d.ambient)
-		if k.reflection_probe:
+		if k.reflection_probe and d.walls.size() > 4:
+			# Several rooms: one box probe for the whole home throws one room's light onto
+			# the others' walls as yellow-brown patches. Plain sky reflections look better.
+			k.reflection_probe.queue_free()
+			k.reflection_probe = null
+		elif k.reflection_probe:
 			k.reflection_probe.size = size
 			k.reflection_probe.position = c + Vector3(0, size.y / 2, 0)
 

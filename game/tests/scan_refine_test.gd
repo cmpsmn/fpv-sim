@@ -236,14 +236,19 @@ func _rules() -> void:
 	var wc := ScanRefine._finish(["cabinet", ""], Vector3(0, 0, -1.8), 0.0, 1.2, 0.35, 1.5, 2.2, null, walls, [])
 	_near_v(wc.params.y, 1.5, 0.001, "wall cupboard bottom")
 	_near_v(wc.params.h, 0.7, 0.001, "wall cupboard height")
-	# Two sofas meeting in a corner: no arm where they meet, the short one no armchair.
-	var a := ScanRefine._fitted(["sofa", ""], Vector3(0, 0, -1.5), 0.0, Vector3(2.2, 0.85, 0.9), 0.0, beige)
-	# The short side stands in front of the long one's right end, turned a quarter.
-	var b := ScanRefine._fitted(["sofa", "armchair"], Vector3(0.65, 0, -0.5), 90.0, Vector3(1.1, 0.85, 0.9), 0.0, beige)
+	# Two sofas meeting in a corner, as RoomPlan boxes them: the short one overlapping the
+	# long one's right end, turned the same way. One L: the short side across the end, its
+	# back outward, the long side stopping where it starts; no arms where they meet.
+	var a := ScanRefine._fitted(["sofa", ""], Vector3(0, 0, -1.5), 0.0, Vector3(2.4, 0.85, 0.9), 0.0, beige)
+	var b := ScanRefine._fitted(["sofa", "armchair"], Vector3(1.0, 0, -1.2), 0.0, Vector3(1.1, 0.85, 0.7), 0.0, beige)
 	ScanRefine._join_sofas([a, b])
-	_check(a.params.get("arm_l", 1.0) == 1.0, "corner sofa: the long side keeps its far arm")
-	_check(b.params.style == "" and (b.params.get("arm_l", 1.0) == 0.0 or b.params.get("arm_r", 1.0) == 0.0),
-		"corner sofa: short side joins it (%s)" % [b.params])
+	_check(b.params.style == "", "corner sofa: the short side is no armchair")
+	var fb := Basis(Vector3.UP, deg_to_rad(b.yaw)) * Vector3(0, 0, 1)
+	_check(fb.dot(Vector3(-1, 0, 0)) > 0.99, "corner sofa: the short side faces along the long one (%s)" % fb)
+	_near_v(b.pos[0], 1.2 - 0.35, 0.01, "corner sofa: short side at the long one's end")
+	_near_v(a.params.w, 1.7, 0.01, "corner sofa: long side stops at the short one")
+	_check(a.params.get("arm_r", 1.0) == 0.0 and a.params.get("arm_l", 1.0) == 1.0, "corner sofa: long side open at the corner")
+	_check(b.params.get("arm_l", 1.0) + b.params.get("arm_r", 1.0) == 1.0, "corner sofa: short side open at the corner")
 
 
 func _near_v(got: float, want: float, tol: float, what: String) -> void:

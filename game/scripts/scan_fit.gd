@@ -1300,7 +1300,7 @@ static func _uncoloured(c: Color) -> bool:
 
 
 ## The colour most of the points have: points without a colour left out, the fullest of
-## 6 x 6 x 6 colour bins, the median inside it. A beige sofa with red cushions is beige,
+## 6 x 6 x 6 colour bins (with its neighbours), the median inside it. A beige sofa with red cushions is beige,
 ## not the pink a plain median would give. null when no point has a colour.
 static func main_colour(cs: Array) -> Variant:
 	var bins := {}
@@ -1313,10 +1313,23 @@ static func main_colour(cs: Array) -> Variant:
 		bins[key].append(c)
 	if bins.is_empty():
 		return null
-	var best: Array = []
+	# The fullest neighbourhood of bins: a colour on a bin edge is not split in two.
+	var best_k := Vector3i.ZERO
+	var best_n := -1
 	for k in bins:
-		if bins[k].size() > best.size():
-			best = bins[k]
+		var n := 0
+		for dx in [-1, 0, 1]:
+			for dy in [-1, 0, 1]:
+				for dz in [-1, 0, 1]:
+					n += bins.get(k + Vector3i(dx, dy, dz), []).size()
+		if n > best_n:
+			best_n = n
+			best_k = k
+	var best := []
+	for dx in [-1, 0, 1]:
+		for dy in [-1, 0, 1]:
+			for dz in [-1, 0, 1]:
+				best.append_array(bins.get(best_k + Vector3i(dx, dy, dz), []))
 	return median_colour(best)
 
 
