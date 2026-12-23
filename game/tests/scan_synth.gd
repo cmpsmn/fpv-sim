@@ -114,9 +114,20 @@ func build() -> Dictionary:
 		_sample(q, everything, pos, nrm, col)
 	# Walls, floor and ceiling, coarser (the refinement sets them aside anyway).
 	var wall_c := Color(0.88, 0.86, 0.82)
+	# The floor as densely as a real LiDAR mesh has it (it sets every height); the floor
+	# under furniture is not seen.
+	for x in range(-83, 84):
+		for z in range(-66, 67):
+			var fp := Vector3(x * 0.03, 0.0, z * 0.03)
+			var under := false
+			for q in everything:
+				if ScanFit.sdf_part(q, fp + Vector3(0, 0.02, 0)) < 0.0:
+					under = true
+					break
+			if not under:
+				_add(fp, Vector3.UP, Color(0.6, 0.5, 0.4), pos, nrm, col)
 	for x in range(-25, 26):
 		for z in range(-20, 21):
-			_add(Vector3(x * 0.1, 0.0, z * 0.1), Vector3.UP, Color(0.6, 0.5, 0.4), pos, nrm, col)
 			_add(Vector3(x * 0.1, 2.5, z * 0.1), Vector3.DOWN, Color(0.93, 0.93, 0.92), pos, nrm, col)
 	for y in range(0, 26):
 		for x in range(-25, 26):

@@ -181,10 +181,12 @@ static func from_scan(src: Dictionary, title := "Scanned room", floor_hint := NA
 		var ends := _wall_ends(w)
 		var a: Vector3 = to_map.call(ends[0])
 		var b: Vector3 = to_map.call(ends[1])
-		var wall := {"a": [_r(a.x), _r(a.z)], "b": [_r(b.x), _r(b.z)], "height": _r(w.dim.y),
-			"thick": WALL_THICK, "y0": _r(maxf(0.0, w.xf.origin.y - w.dim.y / 2.0 - floor_y)),
+		# A wall whose foot RoomPlan put below the floor loses that part.
+		var foot: float = w.xf.origin.y - w.dim.y / 2.0 - floor_y
+		var wall := {"a": [_r(a.x), _r(a.z)], "b": [_r(b.x), _r(b.z)], "height": _r(w.dim.y + minf(foot, 0.0)),
+			"thick": WALL_THICK, "y0": _r(maxf(0.0, foot)),
 			"material": "wall", "openings": []}
-		heights.append(w.dim.y)
+		heights.append(wall.height)
 		if w.id != "":
 			by_id[w.id] = d.walls.size()
 		d.walls.append(wall)

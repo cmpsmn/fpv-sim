@@ -28,6 +28,7 @@ const MIN_LOOSE_POINTS := 18
 const MIN_LOOSE_SIZE := 0.05
 const MAX_LOOSE := 300
 const MAX_LOOSE_SIZE := 2.5
+const HUG := 0.035
 
 
 ## `d`: the map from RoomPlanImport.from_scan (changed in place). `objects`: its boxes in the
@@ -55,6 +56,7 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 	var replace := {}
 	var added := []
 	var tops := []  # [plan Rect2, height] of fitted surfaces things can stand on
+	var fits := []  # [map to piece Transform3D, parts, plan Rect2] of every fitted piece
 	var fitted := 0
 	for oi in order:
 		var ob: Dictionary = objects[oi]
@@ -101,6 +103,7 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 			if absf(ScanFit.sdf(r.parts, q)) <= EXPLAINED:
 				claimed[ids[j]] = 1
 		var to_map := Transform3D(item_basis, frame.origin)
+		fits.append([to_map.affine_inverse(), r.parts, Rect2(Vector2(box_xf.origin.x, box_xf.origin.z) - half * 1.5, half * 3.0)])
 		for q in r.parts:
 			if q.role in ["top", "seat", "mattress", "cushion", "board", "body", "frame"]:
 				tops.append(_top_of(q, to_map))
@@ -135,6 +138,10 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 			# No single thing lying around is this big: an unfitted piece of the room.
 			warnings.append("Left out a %.1f x %.1f m clump of scan points no piece explains" % [ext.x, ext.z])
 			continue
+		# A sliver along a fitted piece (the edge of a chair's back the fit missed by a few
+		# cm) is that piece's, not a thing of its own.
+		if _hugs(P, cl, fits, Vector2(c.x, c.z)):
+			continue
 		var origin := Vector3(c.x, 0.0, c.z)
 		var lp := PackedVector3Array()
 		var ln := PackedVector3Array()
@@ -161,6 +168,20 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 	print("ScanRefine: %d points, %d pieces fitted, %d loose things, %d ms" % [P.size(), fitted, loose,
 		Time.get_ticks_msec() - t0])
 	return {"report": report, "warnings": warnings, "fitted": fitted, "loose": loose}
+
+
+static func _hugs(P: PackedVector3Array, cl: PackedInt32Array, fits: Array, at: Vector2) -> bool:
+	for f in fits:
+		if not f[2].has_point(at):
+			continue
+		var inv: Transform3D = f[0]
+		var near := 0
+		for i in cl:
+			if absf(ScanFit.sdf(f[1], inv * P[i])) < HUG:
+				near += 1
+		if near >= cl.size() * 0.75:
+			return true
+	return false
 
 
 ## A part's plan footprint (map frame) and the height of its top.
@@ -267,8 +288,8 @@ static func _prepare(d: Dictionary, xf: Transform3D, mesh: ScanMesh) -> Dictiona
 const FLOOR_CELL := 0.5
 
 
-## Floor height per FLOOR_CELL square of the plan: the lowest level surface with at least
-## 8 points between -0.25 and 0.35 m. Squares the scan could not see the floor in (under a
+## Floor height per FLOOR_CELL square of the plan: the lowest level surface between -0.25
+## and 0.35 m that holds a fair share of the square's upward-facing points. Squares the scan could not see the floor in (under a
 ## sofa) take their nearest neighbour's.
 static func _floor_grid(pos: PackedVector3Array, nrm: PackedVector3Array) -> Dictionary:
 	var hist := {}
@@ -286,18 +307,33 @@ static func _floor_grid(pos: PackedVector3Array, nrm: PackedVector3Array) -> Dic
 		var h: Dictionary = hist[k]
 		var keys := h.keys()
 		keys.sort()
-		# The lowest, not the biggest: a plinth or a bed base can hold more points.
+		# The floor is the lowest level that holds a fair share of the square's points: not
+		# the lowest bin (stray points below the floor), not the strongest (a plinth or a bed
+		# base can hold more points); then its strongest bin within 3 cm.
+		var peak := 0
+		for b in keys:
+			peak = maxi(peak, h[b] + h.get(b + 1, 0) + h.get(b - 1, 0))
+		var first := -1
+		var best := -1
+		var best_n := 0
 		for b in keys:
 			var n: int = h[b] + h.get(b + 1, 0) + h.get(b - 1, 0)
-			if n >= 8:
-				# The mean of the three bins round it, not the bin's edge.
-				var sy := 0.0
-				for d in [-1, 0, 1]:
-					sy += h.get(b + d, 0) * (b + d + 0.5) * 0.01
-				out[k] = sy / n
+			if first < 0 and (n < 8 or n < peak * 0.15):
+				continue
+			if first < 0:
+				first = b
+			if b > first + 3:
 				break
-	# A 3 x 3 median takes out single odd squares; within 2.5 cm of level counts as level,
-	# so one piece of furniture is never split across slightly different floors.
+			if n > best_n:
+				best_n = n
+				best = b
+		if best >= 0:
+			# The mean of the three bins round it, not the bin's edge.
+			var sy := 0.0
+			for d in [-1, 0, 1]:
+				sy += h.get(best + d, 0) * (best + d + 0.5) * 0.01
+			out[k] = sy / best_n
+	# A 3 x 3 median takes out single odd squares; within 1 cm of level counts as level.
 	var smooth := {}
 	for k in out:
 		var vals := []
@@ -308,7 +344,7 @@ static func _floor_grid(pos: PackedVector3Array, nrm: PackedVector3Array) -> Dic
 					vals.append(out[nk])
 		vals.sort()
 		var m: float = vals[vals.size() / 2]
-		smooth[k] = 0.0 if absf(m) < 0.025 else m
+		smooth[k] = 0.0 if absf(m) < 0.01 else m
 	out = smooth
 	# Fill the gaps from the neighbours, a ring at a time.
 	var all := {}

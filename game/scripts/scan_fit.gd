@@ -417,8 +417,9 @@ func top_y() -> float:
 	ys.sort()
 	if ys.is_empty():
 		return 0.0
-	# The 99th percentile: a few stray points above do not count.
-	t = ys[int((ys.size() - 1) * 0.99)]
+	# Nearly the highest: the odd stray point above does not count, but a thin top edge
+	# (a chair's back) still does.
+	t = ys[int((ys.size() - 1) * 0.997)]
 	return t
 
 
