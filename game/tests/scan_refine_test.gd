@@ -336,12 +336,12 @@ func _rules() -> void:
 	var ssofa := ScanRefine._fitted(["sofa", ""], Vector3(-2.8, 0, -1.92), 89.0, Vector3(1.71, 0.85, 0.69), 0.0, beige)
 	var cp := PackedVector3Array()
 	var cc := PackedColorArray()
-	for leg in [Vector2(-2.04, -2.80), Vector2(-1.45, -2.84), Vector2(-1.40, -2.27)]:
-		for i in 40:
-			cp.append(Vector3(leg.x + randf_range(-0.02, 0.02), randf_range(0.26, 0.56), leg.y + randf_range(-0.02, 0.02)))
+	for leg in [Vector3(-2.04, 0.53, -2.80), Vector3(-1.45, 0.56, -2.84), Vector3(-1.40, 0.35, -2.27)]:
+		for i in 40:  # the leg next to the sofa only caught to 35 cm
+			cp.append(Vector3(leg.x + randf_range(-0.02, 0.02), randf_range(0.26, leg.y), leg.z + randf_range(-0.02, 0.02)))
 			cc.append(Color(0.9, 0.9, 0.9))
 	for i in 200:  # the short side's seat
-		cp.append(Vector3(randf_range(-2.6, -2.2), 0.45, randf_range(-2.6, -1.4)))
+		cp.append(Vector3(randf_range(-2.6, -2.185), 0.45, randf_range(-2.6, -1.4)))
 		cc.append(beige)
 	var cadded := []
 	var cl := PackedByteArray()
@@ -352,7 +352,9 @@ func _rules() -> void:
 	if cadded.size() == 1:
 		var ctp := FpvMap.v3(cadded[0].pos)
 		_check(Vector2(ctp.x + 1.72, ctp.z + 2.55).length() < 0.12, "coffee table where its legs are (%s)" % ctp)
-		_near_v(cadded[0].params.h, 0.56, 0.03, "coffee table height from its legs")
+		_near_v(cadded[0].params.h, 0.56, 0.02, "coffee table height from its tallest leg")
+		_near_v(cadded[0].params.w, 0.64, 0.06, "coffee table width from its legs")
+		_near_v(cadded[0].params.d, 0.6, 0.08, "coffee table depth from its legs")
 		_check(cadded[0].params.w < 0.8 and cadded[0].params.d < 0.8, "coffee table the size its legs give (%s)" % [cadded[0].params])
 	# A desk RoomPlan calls storage.
 	_check(ScanRefine._kind("storage", "", 2.35, 0.74, 0.76) == ["table", "desk"], "storage at desk height and depth is a desk")

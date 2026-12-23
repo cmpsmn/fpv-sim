@@ -547,8 +547,8 @@ static func _coffee_tables(items: Array, added: Array, P: PackedVector3Array, C:
 			var l: Vector3 = bs.transposed() * (P[i] - ps)
 			if absf(l.x) > so.params.w / 2.0 or l.z < so.params.d / 2.0 or l.z > so.params.d / 2.0 + 1.4:
 				continue
-			if _in_any(pieces, P[i], 0.1, so):
-				continue  # a sofa's own seat (a corner sofa's other side), a table's leg
+			if _in_any(pieces, P[i], 0.1, so) or _in_any(sofas, P[i], 0.3, so):
+				continue  # another piece; a corner sofa's other side (its seat overhangs its box)
 			var key := Vector3i((l / 0.06).floor())
 			if not cells.has(key):
 				cells[key] = []
@@ -573,7 +573,7 @@ static func _coffee_tables(items: Array, added: Array, P: PackedVector3Array, C:
 								stack.append(nk)
 			groups.append(group)
 		# A glass top leaves only legs: the biggest group and every group within 1.2 m of it
-		# that is as tall.
+		# that is as tall, or is a leg the scan caught only the foot of.
 		groups.sort_custom(func(x, y): return x.size() > y.size())
 		var best := []
 		if not groups.is_empty():
@@ -581,7 +581,7 @@ static func _coffee_tables(items: Array, added: Array, P: PackedVector3Array, C:
 			var t0 := _top_y(groups[0])
 			for g in groups:
 				# Another leg reaches as high as the first (a cushion or a toy doesn't).
-				if g.size() >= 8 and _centroid(g).distance_to(c0) < 1.2 and absf(_top_y(g) - t0) < 0.08:
+				if g.size() >= 8 and _centroid(g).distance_to(c0) < 1.2 and (absf(_top_y(g) - t0) < 0.08 or _post(g)):
 					best.append_array(g)
 		if best.size() < 30:
 			continue
@@ -601,7 +601,10 @@ static func _coffee_tables(items: Array, added: Array, P: PackedVector3Array, C:
 		var z := xs.size() - 1 - a
 		var w := xs[z] - xs[a]
 		var dd := zs[z] - zs[a]
-		var h := ys[z]
+		var h := ys[ys.size() - 1]  # the tallest leg
+		if dd < 0.3 and zs[a] < so.params.d / 2.0 + 0.5:
+			zs[a] = so.params.d / 2.0 + 0.03  # only its far legs seen: it reaches to the sofa
+			dd = zs[z] - zs[a]
 		if w < 0.4 or dd < 0.3 or h < 0.3 or w > 2.0 or dd > 1.4:
 			continue
 		var mid: Vector3 = ps + bs * Vector3((xs[a] + xs[z]) / 2.0, 0, (zs[a] + zs[z]) / 2.0)
@@ -635,6 +638,14 @@ static func _coffee_tables(items: Array, added: Array, P: PackedVector3Array, C:
 		added.append(_fitted(["table", style], Vector3(mid.x, 0, mid.z), so.yaw, Vector3(w, h, dd), 0.0,
 			c if c != null else Color(0.45, 0.33, 0.22)))
 		made.append(rect)
+
+
+## A thin upright group: a table leg (a cushion edge or a toy is wider).
+static func _post(g: Array) -> bool:
+	var r := Rect2(Vector2(g[0][0].x, g[0][0].z), Vector2.ZERO)
+	for e in g:
+		r = r.expand(Vector2(e[0].x, e[0].z))
+	return r.size.x < 0.12 and r.size.y < 0.12 and _top_y(g) > 0.3
 
 
 static func _top_y(g: Array) -> float:
