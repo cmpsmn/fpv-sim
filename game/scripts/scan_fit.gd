@@ -1333,6 +1333,29 @@ static func main_colour(cs: Array) -> Variant:
 	return median_colour(best)
 
 
+## The lightest colour a fair share (`share`) of the points have: a desk's wood round the
+## dark screens and papers standing on it. null when no point has a colour.
+static func light_colour(cs: Array, share := 0.15) -> Variant:
+	var bins := {}
+	var n := 0
+	for c in cs:
+		if _uncoloured(c):
+			continue
+		n += 1
+		var key := Vector3i(int(clampf(c.r, 0, 0.999) * 6), int(clampf(c.g, 0, 0.999) * 6), int(clampf(c.b, 0, 0.999) * 6))
+		if not bins.has(key):
+			bins[key] = []
+		bins[key].append(c)
+	var best = null
+	for k in bins:
+		if bins[k].size() < share * n:
+			continue
+		var m := median_colour(bins[k])
+		if best == null or m.get_luminance() > (best as Color).get_luminance():
+			best = m
+	return best if best != null else main_colour(cs)
+
+
 static func median_colour(cs: Array) -> Color:
 	if cs.is_empty():
 		return Color(0.6, 0.6, 0.6)

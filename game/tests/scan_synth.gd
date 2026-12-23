@@ -18,6 +18,7 @@ var rng := RandomNumberGenerator.new()
 ## Truth: name -> {parts (room frame, ScanFit's part dictionaries with c), cat, box}.
 var truth := {}
 var loose := {}
+var unlabelled := {}  # things RoomPlan has no category for, scanned but not boxed
 ## How far below the real floor RoomPlan puts its floor and wall feet (real scans: 10 to
 ## 20 cm); the LiDAR mesh keeps the real floor.
 var floor_error := 0.0
@@ -62,6 +63,18 @@ func _init() -> void:
 		sh.append(q)
 	_paint(sh, white)
 	truth.shelf = {"parts": sh, "cat": "storage", "box": [sc, Vector3(0.8, 1.6, 0.3), 90.0]}
+	# A glass coffee table in front of the sofa: the LiDAR sees its wooden legs and brass
+	# rails, not the glass. RoomPlan has no category for it.
+	var ct := []
+	for x in [-0.8 - 0.46, -0.8 + 0.46]:
+		for z in [-0.3 - 0.24, -0.3 + 0.24]:
+			ct.append(ScanFit.box(Vector3(0.045, 0.42, 0.045), Vector3(x, 0.21, z), "leg"))
+	for z in [-0.3 - 0.27, -0.3 + 0.27]:
+		ct.append(ScanFit.box(Vector3(1.0, 0.02, 0.015), Vector3(-0.8, 0.43, z), "rail"))
+	for x in [-0.8 - 0.5, -0.8 + 0.5]:
+		ct.append(ScanFit.box(Vector3(0.015, 0.02, 0.55), Vector3(x, 0.43, -0.3), "rail"))
+	_paint(ct, Color(0.4, 0.28, 0.18))
+	unlabelled.coffee = ct
 	# Things lying around.
 	loose.ball = [ScanFit.ball(0.11, Vector3(1.55, 0.11, 1.25))]
 	_paint(loose.ball, Color(0.95, 0.45, 0.1))
@@ -101,6 +114,8 @@ func all_parts() -> Array:
 		out.append_array(truth[k].parts)
 	for k in loose:
 		out.append_array(loose[k])
+	for k in unlabelled:
+		out.append_array(unlabelled[k])
 	return out
 
 

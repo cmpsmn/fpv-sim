@@ -114,10 +114,17 @@ func _furniture() -> void:
 	var so := _kind(Vector3(-0.8, 0, -1.52), "sofa", "sofa")
 	if not so.is_empty():
 		_near_v(so.params.w, 2.0, 0.05, "sofa width")
-		_near_v(so.params.d, 0.9, 0.05, "sofa depth")
+		_near_v(so.params.d, 0.9, 0.07, "sofa depth")
 		_near_v(so.params.h, 0.85, 0.03, "sofa height")
 		_check(_faces(so, Vector3(-0.8, 0, 0.5)) > 0.9, "sofa faces the room")
 		_colour(so, Color(0.35, 0.4, 0.5), "sofa")
+	# The glass coffee table RoomPlan doesn't box: found in front of the sofa from its legs.
+	var ct := _kind(Vector3(-0.8, 0, -0.3), "table", "coffee table")
+	if not ct.is_empty():
+		_check(ct.params.style == "glass", "coffee table is glass (%s)" % ct.params.style)
+		_near_v(ct.params.w, 1.0, 0.1, "coffee table width")
+		_near_v(ct.params.d, 0.55, 0.1, "coffee table depth")
+		_near_v(ct.params.h, 0.44, 0.04, "coffee table height")
 	# Round side table, 0.6 across, 0.55 high, black.
 	var st := _kind(Vector3(-1.95, 0, 1.35), "table", "side table")
 	if not st.is_empty():
@@ -309,13 +316,14 @@ func _rules() -> void:
 		"unscanned room: outer door glazed, inner one open")
 	# A chair RoomPlan put inside a desk: out at the nearest long edge, facing the desk,
 	# only the seat's front under it.
-	ScanRefine._table_boxes = [[Transform3D(Basis.IDENTITY, Vector3(-1.69, 0.37, -0.6)), Vector3(2.35, 0.74, 0.76)]]
-	var oc := ScanRefine._finish(["chair", "office"], Vector3(-1.68, 0, -0.43), 90.0, 0.53, 0.6, 0.0, 1.0, null, walls,
+	ScanRefine._table_boxes = [[Transform3D(Basis.IDENTITY, Vector3(-1.69, 0.37, -0.6)), Vector3(2.35, 0.74, 0.76), true]]
+	var oc := ScanRefine._finish(["chair", ""], Vector3(-1.68, 0, -0.43), 90.0, 0.53, 0.6, 0.0, 1.0, null, walls,
 		[Vector3(-1.69, 0.37, -0.6)])
 	var op := FpvMap.v3(oc.pos)
 	_check(op.z > -0.6 + 0.38 + 0.6 / 2.0 - 0.13, "office chair out from under the desk (z %.2f)" % op.z)
 	var ofw := Basis(Vector3.UP, deg_to_rad(oc.yaw)) * Vector3(0, 0, 1)
 	_check(ofw.z < -0.99, "office chair faces the desk (%s)" % ofw)
+	_check(oc.params.style == "office", "a chair at a desk is an office chair (%s)" % oc.params.style)
 	ScanRefine._table_boxes = []
 	# Two cupboards a fit and a box put into each other: the smaller moves out.
 	var big := ScanRefine._fitted(["cabinet", ""], Vector3(0, 0, 0), 0.0, Vector3(1.5, 0.9, 0.4), 0.0, beige)

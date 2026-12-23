@@ -71,7 +71,7 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 	for ob in objects:
 		if ob.cat == "table" or (ob.cat == "storage" and _desk_like(ob.dim, ob.xf.origin.y - ob.dim.y / 2.0)):
 			tables.append(ob.xf.origin)
-			_table_boxes.append([ob.xf, ob.dim])
+			_table_boxes.append([ob.xf, ob.dim, ob.cat != "table"])
 		if ob.cat == "table":
 			_dining.append(ob.xf.origin)
 		if ob.cat in ["stove", "oven", "dishwasher", "refrigerator"]:
@@ -130,7 +130,7 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 		for q in r.parts:
 			if q.role in ["top", "seat", "mattress", "cushion", "board", "body", "frame"]:
 				tops.append(_top_of(q, to_map))
-		var item := _clean_piece(ob, r, to_map, d.walls, tables, _piece_colour(f, r))
+		var item := _clean_piece(ob, r, to_map, d.walls, tables, _piece_colour(f, r, ob))
 		if item.is_empty():
 			# No clean piece for this kind of thing: RoomPlan's own catalogue piece stays.
 			report.append({"label": name, "model": "catalogue piece (no clean model)", "fit_cm": -1.0, "points": ids.size()})
@@ -224,6 +224,7 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 		added.append(it)
 		loose += 1
 		report.append({"label": "object", "model": r.model, "fit_cm": snappedf(r.dist * 100.0, 0.1), "points": cl.size()})
+	_coffee_tables(d.items, added, P, C, claimed)
 	if dropped > 0:
 		warnings.append("Left out %d loose things that are no clear box, cylinder or ball, or stand on nothing" % dropped)
 	d.items.append_array(added)
@@ -366,8 +367,9 @@ static func _clean_piece(ob: Dictionary, r: Dictionary, to_map: Transform3D, wal
 
 ## The colour most of a piece's points have; a table's from its top alone (what stands on
 ## a desk, a screen, papers, is not the desk).
-static func _piece_colour(f: ScanFit, r: Dictionary) -> Variant:
-	if r.get("label", "") == "table":
+static func _piece_colour(f: ScanFit, r: Dictionary, ob: Dictionary) -> Variant:
+	var desk: bool = ob.cat == "storage" and _desk_like(ob.dim, ob.xf.origin.y - ob.dim.y / 2.0)
+	if r.get("label", "") == "table" or desk:
 		var top := -INF
 		for q in r.parts:
 			top = maxf(top, _extent(q)[1].y)
@@ -375,7 +377,7 @@ static func _piece_colour(f: ScanFit, r: Dictionary) -> Variant:
 		for i in f.pts.size():
 			if f.nrm[i].y > 0.8 and absf(f.pts[i].y - top) < 0.04:
 				cs.append(f.col[i])
-		var c = ScanFit.main_colour(cs)
+		var c = ScanFit.light_colour(cs) if desk else ScanFit.main_colour(cs)
 		if c != null:
 			return c
 	return ScanFit.main_colour(Array(f.col))
@@ -497,6 +499,12 @@ static func _finish(kd: Array, foot: Vector3, yaw: float, w: float, d: float, bo
 			var seat := _seat_at_table(foot, yaw, d)
 			foot = seat[0]
 			yaw = seat[1]
+			# At a desk an office chair, at a dining table a dining chair, whatever the fit
+			# made of it (clothes over a back, a pedestal leg).
+			if seat[2] == true:
+				kd = ["chair", "office"]
+			elif seat[2] == false:
+				kd = ["chair", ""]
 	if c == null:
 		c = DEFAULT_TINT.get(kind, Color(0.6, 0.6, 0.6))
 	return _fitted(kd, foot, yaw, Vector3(w, h, d), y, c)
@@ -508,6 +516,107 @@ static func _fitted(kd: Array, foot: Vector3, yaw: float, size: Vector3, bottom:
 		"params": {"kind": kd[0], "style": kd[1], "w": snappedf(size.x, 0.001), "h": snappedf(size.y, 0.001),
 			"d": snappedf(size.z, 0.001), "y": snappedf(bottom, 0.001),
 			"tint": [snappedf(c.r, 0.001), snappedf(c.g, 0.001), snappedf(c.b, 0.001)]}}
+
+
+## A coffee table in front of a sofa: RoomPlan has no such category, and a glass top
+## leaves the scan only legs and rails. The scan points 20 cm to 1.4 m in front of a sofa,
+## 25 to 60 cm high, make one when they reach a table's height and size; the loose bits
+## they made (legs, a rail) go.
+static func _coffee_tables(items: Array, added: Array, P: PackedVector3Array, C: PackedColorArray,
+		claimed: PackedByteArray) -> void:
+	var sofas := []
+	for it in items + added:
+		if it.get("id", "") == "fitted" and it.params.kind == "sofa":
+			sofas.append(it)
+	sofas.sort_custom(func(a, b): return a.params.w > b.params.w)
+	var made := []
+	for so in sofas:
+		var bs := Basis(Vector3.UP, deg_to_rad(so.yaw))
+		var ps := FpvMap.v3(so.pos)
+		# The points in front, then the biggest connected group of them (6 cm cells): one
+		# table, not a lamp or a dining table's leg at the edge of the area.
+		var cells := {}
+		for i in P.size():
+			# Above 25 cm: a cushion or a toy on the floor in front is not the table.
+			if claimed[i] != 0 or P[i].y < 0.25 or P[i].y > 0.6:
+				continue
+			var l: Vector3 = bs.transposed() * (P[i] - ps)
+			if absf(l.x) > so.params.w / 2.0 or l.z < so.params.d / 2.0 + 0.2 or l.z > so.params.d / 2.0 + 1.4:
+				continue
+			var key := Vector3i((l / 0.06).floor())
+			if not cells.has(key):
+				cells[key] = []
+			cells[key].append([l, P[i].y, C[i]])
+		var best := []
+		var seen := {}
+		for k0 in cells:
+			if seen.has(k0):
+				continue
+			seen[k0] = true
+			var group := []
+			var stack := [k0]
+			while not stack.is_empty():
+				var k1: Vector3i = stack.pop_back()
+				group.append_array(cells[k1])
+				for dx in [-1, 0, 1]:
+					for dy in [-1, 0, 1]:
+						for dz in [-1, 0, 1]:
+							var nk: Vector3i = k1 + Vector3i(dx, dy, dz)
+							if cells.has(nk) and not seen.has(nk):
+								seen[nk] = true
+								stack.append(nk)
+			if group.size() > best.size():
+				best = group
+		if best.size() < 30:
+			continue
+		var xs := PackedFloat32Array()
+		var zs := PackedFloat32Array()
+		var ys := PackedFloat32Array()
+		var cs := []
+		for e in best:
+			xs.append(e[0].x)
+			zs.append(e[0].z)
+			ys.append(e[1])
+			cs.append(e[2])
+		xs.sort()
+		zs.sort()
+		ys.sort()
+		var a := int(xs.size() * 0.02)
+		var z := xs.size() - 1 - a
+		var w := xs[z] - xs[a]
+		var dd := zs[z] - zs[a]
+		var h := ys[z]
+		if w < 0.4 or dd < 0.3 or h < 0.3 or w > 2.0 or dd > 1.4:
+			continue
+		var mid: Vector3 = ps + bs * Vector3((xs[a] + xs[z]) / 2.0, 0, (zs[a] + zs[z]) / 2.0)
+		var rect := Rect2(Vector2(mid.x, mid.z) - Vector2.ONE * maxf(w, dd) / 2.0, Vector2.ONE * maxf(w, dd))
+		var taken := false
+		for m in made:
+			if m.intersects(rect):
+				taken = true
+		for it in items:
+			if it.get("id", "") == "fitted" and it.params.kind == "table" and rect.has_point(Vector2(it.pos[0], it.pos[2])):
+				taken = true
+		if taken:
+			continue
+		# Its legs and rails, shown as loose bits, are the table's.
+		for i in range(added.size() - 1, -1, -1):
+			var it: Dictionary = added[i]
+			if it.params.kind in ["box", "cylinder", "ball"] and rect.grow(0.05).has_point(Vector2(it.pos[0], it.pos[2])):
+				added.remove_at(i)
+		var c = ScanFit.main_colour(cs)
+		# A solid top fills its middle with points at its height; glass leaves it empty.
+		var cx := (xs[a] + xs[z]) / 2.0
+		var cz := (zs[a] + zs[z]) / 2.0
+		var filled := {}
+		for e in best:
+			if e[1] > h - 0.04 and absf(e[0].x - cx) < w / 2.0 - 0.08 and absf(e[0].z - cz) < dd / 2.0 - 0.08:
+				filled[Vector2i(int(floor(e[0].x / 0.1)), int(floor(e[0].z / 0.1)))] = true
+		var inner := maxf(1.0, (w - 0.16) * (dd - 0.16) / 0.01)
+		var style := "glass" if filled.size() < inner * 0.3 else "coffee"
+		added.append(_fitted(["table", style], Vector3(mid.x, 0, mid.z), so.yaw, Vector3(w, h, dd), 0.0,
+			c if c != null else Color(0.45, 0.33, 0.22)))
+		made.append(rect)
 
 
 ## A chair pushed under a table only as far as its seat: its back stays outside the
@@ -550,8 +659,8 @@ static func _seat_at_table(foot: Vector3, yaw: float, d: float) -> Array:
 		var nw: Vector3 = xf.basis * (-n)
 		var face := rad_to_deg(atan2(nw.x, nw.z))
 		var p: Vector3 = xf * out
-		return [Vector3(p.x, 0.0, p.z), face]
-	return [foot, yaw]
+		return [Vector3(p.x, 0.0, p.z), face, tb[2] if tb.size() > 2 else false]
+	return [foot, yaw, null]
 
 
 ## No two standing pieces in one another: where two overlap in plan (a fit and a RoomPlan
@@ -560,7 +669,7 @@ static func _seat_at_table(foot: Vector3, yaw: float, d: float) -> Array:
 static func _separate(items: Array) -> void:
 	var solid := []
 	for it in items:
-		if it.get("id", "") != "fitted" or it.params.y > 0.05 or it.params.kind in ["box", "cylinder", "ball", "tv", "drop"]:
+		if it.get("id", "") != "fitted" or it.params.y > 0.05 or it.params.kind in ["box", "cylinder", "ball", "tv", "drop", "basin"]:
 			continue
 		solid.append(it)
 	for round_i in 2:
@@ -572,14 +681,15 @@ static func _separate(items: Array) -> void:
 				var kb: String = b.params.kind
 				if (ka == "table" and kb == "chair") or (ka == kb and ka in ["sofa", "counter"]):
 					continue
-				# b's corners in a's frame.
+				# b's corners in a's frame; two chairs keep a hand's width between them.
+				var room := 0.12 if ka == "chair" and kb == "chair" else 0.0
 				var inv := Transform3D(Basis(Vector3.UP, deg_to_rad(a.yaw)), FpvMap.v3(a.pos)).affine_inverse()
 				var bx := Transform3D(Basis(Vector3.UP, deg_to_rad(b.yaw)), FpvMap.v3(b.pos))
 				var lo := Vector2(INF, INF)
 				var hi := -lo
 				for sx in [-0.5, 0.5]:
 					for sz in [-0.5, 0.5]:
-						var c: Vector3 = inv * (bx * Vector3(sx * b.params.w, 0, sz * b.params.d))
+						var c: Vector3 = inv * (bx * Vector3(sx * (b.params.w + room), 0, sz * b.params.d))
 						lo = lo.min(Vector2(c.x, c.z))
 						hi = hi.max(Vector2(c.x, c.z))
 				var ox: float = minf(hi.x, a.params.w / 2.0) - maxf(lo.x, -a.params.w / 2.0)
