@@ -307,6 +307,21 @@ func _rules() -> void:
 	ScanRefine._glaze_outside(ge, {Vector2i(100, 100): true})
 	_check(ge.walls[0].openings[0].type == "window" and ge.walls[3].openings[0].type == "door",
 		"unscanned room: outer door glazed, inner one open")
+	# A chair RoomPlan put inside a desk: out at the nearest long edge, facing the desk,
+	# only the seat's front under it.
+	ScanRefine._table_boxes = [[Transform3D(Basis.IDENTITY, Vector3(-1.69, 0.37, -0.6)), Vector3(2.35, 0.74, 0.76)]]
+	var oc := ScanRefine._finish(["chair", "office"], Vector3(-1.68, 0, -0.43), 90.0, 0.53, 0.6, 0.0, 1.0, null, walls,
+		[Vector3(-1.69, 0.37, -0.6)])
+	var op := FpvMap.v3(oc.pos)
+	_check(op.z > -0.6 + 0.38 + 0.6 / 2.0 - 0.13, "office chair out from under the desk (z %.2f)" % op.z)
+	var ofw := Basis(Vector3.UP, deg_to_rad(oc.yaw)) * Vector3(0, 0, 1)
+	_check(ofw.z < -0.99, "office chair faces the desk (%s)" % ofw)
+	ScanRefine._table_boxes = []
+	# Two cupboards a fit and a box put into each other: the smaller moves out.
+	var big := ScanRefine._fitted(["cabinet", ""], Vector3(0, 0, 0), 0.0, Vector3(1.5, 0.9, 0.4), 0.0, beige)
+	var small := ScanRefine._fitted(["cabinet", ""], Vector3(0.9, 0, 0.0), 0.0, Vector3(0.5, 0.9, 0.4), 0.0, beige)
+	ScanRefine._separate([big, small])
+	_near_v(small.pos[0], 1.0, 0.01, "overlapping cupboard moved beside the other")
 	# A desk RoomPlan calls storage.
 	_check(ScanRefine._kind("storage", "", 2.35, 0.74, 0.76) == ["table", "desk"], "storage at desk height and depth is a desk")
 	# Bedside tables either side of a bed's head: an open pair, alike.

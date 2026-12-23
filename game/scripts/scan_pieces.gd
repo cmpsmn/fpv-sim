@@ -9,7 +9,7 @@ extends RefCounted
 
 const KINDS := ["sofa", "chair", "table", "bed", "cabinet", "shelf", "tv", "fridge", "counter", "basin",
 	"washer", "toilet", "bathtub", "fireplace", "box", "cylinder", "ball", "plant"]
-const STYLES := ["", "armchair", "dining", "round", "coffee", "coffee_round", "side", "desk", "drawers", "row",
+const STYLES := ["", "armchair", "office", "dining", "round", "coffee", "coffee_round", "side", "desk", "drawers", "row",
 	"open", "stove", "sink", "oven", "dishwasher", "soft"]
 
 
@@ -46,7 +46,9 @@ static func build(k: DetailKit, pos: Vector3, yaw: float, p: Dictionary) -> void
 			if p.style != "armchair" or not k.model("armchair_modern", Vector3.ZERO, 0.0, Vector3(w, h, d), false, c):
 				_sofa(k, w, h, d, c, p.arm_l >= 0.5, p.arm_r >= 0.5)
 		"chair":
-			if p.style != "armchair" or not k.model("armchair_modern", Vector3.ZERO, 0.0, Vector3(w, h, d), false, c):
+			if p.style == "office":
+				_office_chair(k, w, h, d, c)
+			elif p.style != "armchair" or not k.model("armchair_modern", Vector3.ZERO, 0.0, Vector3(w, h, d), false, c):
 				_chair(k, w, h, d, c)
 		"table":
 			_table(k, p.style, w, h, d, c)
@@ -254,6 +256,23 @@ static func _chair(k: DetailKit, w: float, h: float, d: float, c: Color) -> void
 	k.rbox(Vector3(w, 0.07, d), Vector3(0, seat - 0.035, 0.01), "sofa", 0.025, Vector3.ZERO, true, c)
 	k.rbox(Vector3(w - 0.02, h - seat, 0.06), Vector3(0, seat + (h - seat) / 2.0, -d / 2.0 + 0.04), "sofa", 0.025,
 		Vector3(-7, 0, 0), true, c)
+
+
+## An office chair: five-star base on castors, a column, seat and back in `c`.
+static func _office_chair(k: DetailKit, w: float, h: float, d: float, c: Color) -> void:
+	w = clampf(w, 0.45, 0.65)
+	h = clampf(h, 0.85, 1.2)
+	var seat := 0.48
+	var dark := Color(0.08, 0.08, 0.09)
+	for i in 5:
+		var a := deg_to_rad(72.0 * i)
+		var dir := Vector3(sin(a), 0, cos(a))
+		k.rbox(Vector3(0.04, 0.03, 0.3), dir * 0.15 + Vector3(0, 0.07, 0), "metal", 0.01, Vector3(0, rad_to_deg(a), 0), true, dark)
+		k.ball(0.025, dir * 0.29 + Vector3(0, 0.025, 0), "black", Vector3.ONE, Vector3.ZERO, false)
+	k.cyl(0.025, 0.025, seat - 0.12, Vector3(0, (seat + 0.06) / 2.0, 0), "metal", Vector3.ZERO, true, true, dark)
+	k.rbox(Vector3(w, 0.08, w * 0.95), Vector3(0, seat, 0.02), "sofa", 0.03, Vector3.ZERO, true, c)
+	k.rbox(Vector3(w * 0.9, h - seat - 0.08, 0.07), Vector3(0, seat + 0.06 + (h - seat - 0.08) / 2.0, -w * 0.45),
+		"sofa", 0.04, Vector3(-8, 0, 0), true, c)
 
 
 ## A sofa (or one side of a corner sofa): base, seat and back cushions, arms where asked;

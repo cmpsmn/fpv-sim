@@ -130,7 +130,7 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 		for q in r.parts:
 			if q.role in ["top", "seat", "mattress", "cushion", "board", "body", "frame"]:
 				tops.append(_top_of(q, to_map))
-		var item := _clean_piece(ob, r, to_map, d.walls, tables, ScanFit.main_colour(Array(f.col)))
+		var item := _clean_piece(ob, r, to_map, d.walls, tables, _piece_colour(f, r))
 		if item.is_empty():
 			# No clean piece for this kind of thing: RoomPlan's own catalogue piece stays.
 			report.append({"label": name, "model": "catalogue piece (no clean model)", "fit_cm": -1.0, "points": ids.size()})
@@ -147,6 +147,7 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 	_match_chairs(d.items + added)
 	_kitchen_rows(d.items + added)
 	_nightstands(d.items + added)
+	_separate(d.items + added)
 	for list in [d.items, added]:
 		for i in range(list.size() - 1, -1, -1):
 			if list[i].get("params", {}).get("kind", "") == "drop":
@@ -290,6 +291,8 @@ static func _kind(cat: String, model: String, w: float, h: float, d: float) -> A
 		"sofa":
 			return ["sofa", "armchair" if w < 1.2 else ""]
 		"chair":
+			if model.contains("swivel"):
+				return ["chair", "office"]
 			return ["chair", "armchair" if model.contains("arms") or w > 0.7 else ""]
 		"table":
 			if model.contains("round top"):
@@ -359,6 +362,23 @@ static func _clean_piece(ob: Dictionary, r: Dictionary, to_map: Transform3D, wal
 	var x := to_map.basis.x
 	var yaw := rad_to_deg(atan2(-x.z, x.x))
 	return _finish(kd, Vector3(mid.x, 0.0, mid.z), yaw, size.x, size.z, maxf(0.0, lo.y), hi.y, c, walls, tables)
+
+
+## The colour most of a piece's points have; a table's from its top alone (what stands on
+## a desk, a screen, papers, is not the desk).
+static func _piece_colour(f: ScanFit, r: Dictionary) -> Variant:
+	if r.get("label", "") == "table":
+		var top := -INF
+		for q in r.parts:
+			top = maxf(top, _extent(q)[1].y)
+		var cs := []
+		for i in f.pts.size():
+			if f.nrm[i].y > 0.8 and absf(f.pts[i].y - top) < 0.04:
+				cs.append(f.col[i])
+		var c = ScanFit.main_colour(cs)
+		if c != null:
+			return c
+	return ScanFit.main_colour(Array(f.col))
 
 
 ## RoomPlan's box for a piece the scan can't fit: a clean piece of the box's size.
@@ -474,7 +494,9 @@ static func _finish(kd: Array, foot: Vector3, yaw: float, w: float, d: float, bo
 			d = maxf(d, 0.45)
 			h = minf(h, 1.0)  # clothes over a chair's back are not the chair
 			yaw = RoomPlanImport._face(foot, yaw, tables, walls)
-			foot = _out_of_tables(foot, yaw, d)
+			var seat := _seat_at_table(foot, yaw, d)
+			foot = seat[0]
+			yaw = seat[1]
 	if c == null:
 		c = DEFAULT_TINT.get(kind, Color(0.6, 0.6, 0.6))
 	return _fitted(kd, foot, yaw, Vector3(w, h, d), y, c)
@@ -491,17 +513,87 @@ static func _fitted(kd: Array, foot: Vector3, yaw: float, size: Vector3, bottom:
 ## A chair pushed under a table only as far as its seat: its back stays outside the
 ## table's box (a back through a desk top looks broken).
 static func _out_of_tables(foot: Vector3, yaw: float, d: float) -> Vector3:
-	var fwd := Basis(Vector3.UP, deg_to_rad(yaw)) * Vector3(0, 0, 1)
+	return _seat_at_table(foot, yaw, d)[0]
+
+
+## A chair at a table or desk: facing the table edge nearest to it, out from under it
+## but for the front of its seat (12 cm), along that edge. [foot, yaw]; a chair away from
+## every table stays as it is.
+static func _seat_at_table(foot: Vector3, yaw: float, d: float) -> Array:
+	var tuck := 0.12
 	for tb in _table_boxes:
 		var xf: Transform3D = tb[0]
 		var dim: Vector3 = tb[1]
-		var inv := xf.affine_inverse()
-		for i in 12:
-			var back: Vector3 = inv * (foot - fwd * (d / 2.0 - 0.05))
-			if absf(back.x) > dim.x / 2.0 or absf(back.z) > dim.z / 2.0:
-				break
-			foot -= fwd * 0.05
-	return foot
+		var l: Vector3 = xf.affine_inverse() * foot
+		var hx := dim.x / 2.0
+		var hz := dim.z / 2.0
+		if absf(l.x) > hx + d or absf(l.z) > hz + d:
+			continue
+		# The nearest edge: its outward normal in the table's frame.
+		var edges := [[hx - l.x, Vector3(1, 0, 0)], [l.x + hx, Vector3(-1, 0, 0)],
+			[hz - l.z, Vector3(0, 0, 1)], [l.z + hz, Vector3(0, 0, -1)]]
+		var best: Array = edges[0]
+		for e in edges:
+			if e[0] < best[0]:
+				best = e
+		var n: Vector3 = best[1]
+		var out := l
+		if n.x != 0.0:
+			out.x = n.x * (hx + d / 2.0 - tuck)
+			out.z = clampf(l.z, -hz + 0.2, hz - 0.2) if hz > 0.2 else 0.0
+		else:
+			out.z = n.z * (hz + d / 2.0 - tuck)
+			out.x = clampf(l.x, -hx + 0.2, hx - 0.2) if hx > 0.2 else 0.0
+		# Only ever moved away from the table, never pulled in.
+		if (l - out).dot(n) > 0.0:
+			out = l
+		var nw: Vector3 = xf.basis * (-n)
+		var face := rad_to_deg(atan2(nw.x, nw.z))
+		var p: Vector3 = xf * out
+		return [Vector3(p.x, 0.0, p.z), face]
+	return [foot, yaw]
+
+
+## No two standing pieces in one another: where two overlap in plan (a fit and a RoomPlan
+## box a little off), the smaller moves out the short way. Chairs at tables, a corner
+## sofa's sides, a kitchen row's units and hung pieces are left alone.
+static func _separate(items: Array) -> void:
+	var solid := []
+	for it in items:
+		if it.get("id", "") != "fitted" or it.params.y > 0.05 or it.params.kind in ["box", "cylinder", "ball", "tv", "drop"]:
+			continue
+		solid.append(it)
+	for round_i in 2:
+		for a in solid:
+			for b in solid:
+				if is_same(a, b) or a.params.w * a.params.d < b.params.w * b.params.d:
+					continue
+				var ka: String = a.params.kind
+				var kb: String = b.params.kind
+				if (ka == "table" and kb == "chair") or (ka == kb and ka in ["sofa", "counter"]):
+					continue
+				# b's corners in a's frame.
+				var inv := Transform3D(Basis(Vector3.UP, deg_to_rad(a.yaw)), FpvMap.v3(a.pos)).affine_inverse()
+				var bx := Transform3D(Basis(Vector3.UP, deg_to_rad(b.yaw)), FpvMap.v3(b.pos))
+				var lo := Vector2(INF, INF)
+				var hi := -lo
+				for sx in [-0.5, 0.5]:
+					for sz in [-0.5, 0.5]:
+						var c: Vector3 = inv * (bx * Vector3(sx * b.params.w, 0, sz * b.params.d))
+						lo = lo.min(Vector2(c.x, c.z))
+						hi = hi.max(Vector2(c.x, c.z))
+				var ox: float = minf(hi.x, a.params.w / 2.0) - maxf(lo.x, -a.params.w / 2.0)
+				var oz: float = minf(hi.y, a.params.d / 2.0) - maxf(lo.y, -a.params.d / 2.0)
+				if ox <= 0.02 or oz <= 0.02:
+					continue
+				var mid := (lo + hi) / 2.0
+				var move := Vector3.ZERO
+				if ox < oz:
+					move.x = ox * (1.0 if mid.x >= 0.0 else -1.0)
+				else:
+					move.z = oz * (1.0 if mid.y >= 0.0 else -1.0)
+				var p: Vector3 = FpvMap.v3(b.pos) + Basis(Vector3.UP, deg_to_rad(a.yaw)) * move
+				b.pos = [snappedf(p.x, 0.001), 0.0, snappedf(p.z, 0.001)]
 
 
 ## Chairs round one table are one set: the same size and colour (the scan sees each one
