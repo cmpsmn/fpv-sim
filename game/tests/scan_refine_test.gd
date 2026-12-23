@@ -353,8 +353,8 @@ func _rules() -> void:
 		var ctp := FpvMap.v3(cadded[0].pos)
 		_check(Vector2(ctp.x + 1.72, ctp.z + 2.55).length() < 0.12, "coffee table where its legs are (%s)" % ctp)
 		_near_v(cadded[0].params.h, 0.56, 0.02, "coffee table height from its tallest leg")
-		_near_v(cadded[0].params.w, 0.64, 0.06, "coffee table width from its legs")
-		_near_v(cadded[0].params.d, 0.6, 0.08, "coffee table depth from its legs")
+		_near_v(cadded[0].params.w, 0.72, 0.06, "coffee table width from its legs and frame")
+		_near_v(cadded[0].params.d, 0.66, 0.08, "coffee table depth from its legs and frame")
 		_check(cadded[0].params.w < 0.8 and cadded[0].params.d < 0.8, "coffee table the size its legs give (%s)" % [cadded[0].params])
 	# Only its two far legs seen, just over half a metre in front: it still reaches the sofa.
 	var cp2 := PackedVector3Array()
@@ -370,7 +370,7 @@ func _rules() -> void:
 	ScanRefine._coffee_tables([lsofa, ssofa], cadded2, cp2, cc2, cl2)
 	_check(cadded2.size() == 1, "coffee table from its two far legs (%d)" % cadded2.size())
 	if cadded2.size() == 1:
-		_near_v(cadded2[0].params.d, 0.6, 0.08, "coffee table from far legs reaches the sofa")
+		_near_v(cadded2[0].params.d, 0.66, 0.08, "coffee table from far legs reaches the sofa")
 	# A desk RoomPlan calls storage.
 	_check(ScanRefine._kind("storage", "", 2.35, 0.74, 0.76) == ["table", "desk"], "storage at desk height and depth is a desk")
 	# Bedside tables either side of a bed's head: an open pair, alike.

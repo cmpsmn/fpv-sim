@@ -380,7 +380,26 @@ static func _piece_colour(f: ScanFit, r: Dictionary, ob: Dictionary) -> Variant:
 		var c = ScanFit.light_colour(cs) if desk else ScanFit.main_colour(cs)
 		if c != null:
 			return c
+	if ob.cat == "chair":
+		# Its seat and back, not the desk it stands under or the floor round its feet.
+		var bottom: float = ob.xf.origin.y - ob.dim.y / 2.0
+		var frame := Transform3D(ob.xf.basis, Vector3(ob.xf.origin.x, 0.0, ob.xf.origin.z))
+		var cs := []
+		for i in f.pts.size():  # the fit's points are in that frame
+			if f.pts[i].y > bottom + 0.4 and not _in_table_box(frame * f.pts[i]):
+				cs.append(f.col[i])
+		var c = ScanFit.main_colour(cs)
+		if c != null:
+			return c
 	return ScanFit.main_colour(Array(f.col))
+
+
+static func _in_table_box(p: Vector3) -> bool:
+	for tb in _table_boxes:
+		var l: Vector3 = tb[0].affine_inverse() * p
+		if absf(l.x) < tb[1].x / 2.0 + 0.02 and absf(l.y) < tb[1].y / 2.0 + 0.02 and absf(l.z) < tb[1].z / 2.0 + 0.02:
+			return true
+	return false
 
 
 ## RoomPlan's box for a piece the scan can't fit: a clean piece of the box's size.
@@ -602,6 +621,16 @@ static func _coffee_tables(items: Array, added: Array, P: PackedVector3Array, C:
 		var w := xs[z] - xs[a]
 		var dd := zs[z] - zs[a]
 		var h := ys[ys.size() - 1]  # the tallest leg
+		# Its top rail is often taken for a loose bit already: reach up the legs' own columns.
+		var cols := {}
+		for e in best:
+			cols[Vector2i(int(floor(e[0].x / 0.06)), int(floor(e[0].z / 0.06)))] = true
+		for i in P.size():
+			if P[i].y <= h or P[i].y > 0.8:
+				continue
+			var l2: Vector3 = bs.transposed() * (P[i] - ps)
+			if cols.has(Vector2i(int(floor(l2.x / 0.06)), int(floor(l2.z / 0.06)))):
+				h = P[i].y
 		if dd < 0.3 and zs[a] < so.params.d / 2.0 + 0.8:
 			zs[a] = so.params.d / 2.0 + 0.03  # only its far legs seen: it reaches to the sofa
 			dd = zs[z] - zs[a]
@@ -634,6 +663,8 @@ static func _coffee_tables(items: Array, added: Array, P: PackedVector3Array, C:
 		var inner := maxf(1.0, (w - 0.16) * (dd - 0.16) / 0.01)
 		var style := "glass" if filled.size() < inner * 0.3 else "coffee"
 		if style == "glass":
+			w += 0.06  # seen by its legs' middles: the frame reaches past them
+			dd += 0.06
 			c = Color(0.4, 0.22, 0.13)  # window light bleaches thin legs in the photos: wood
 		added.append(_fitted(["table", style], Vector3(mid.x, 0, mid.z), so.yaw, Vector3(w, h, dd), 0.0,
 			c if c != null else Color(0.45, 0.33, 0.22)))
