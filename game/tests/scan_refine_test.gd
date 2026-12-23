@@ -356,6 +356,21 @@ func _rules() -> void:
 		_near_v(cadded[0].params.w, 0.64, 0.06, "coffee table width from its legs")
 		_near_v(cadded[0].params.d, 0.6, 0.08, "coffee table depth from its legs")
 		_check(cadded[0].params.w < 0.8 and cadded[0].params.d < 0.8, "coffee table the size its legs give (%s)" % [cadded[0].params])
+	# Only its two far legs seen, just over half a metre in front: it still reaches the sofa.
+	var cp2 := PackedVector3Array()
+	var cc2 := PackedColorArray()
+	for leg in [Vector3(-2.04, 0.53, -2.80), Vector3(-1.45, 0.56, -2.84)]:
+		for i in 40:
+			cp2.append(Vector3(leg.x + randf_range(-0.02, 0.02), randf_range(0.26, leg.y), leg.z + randf_range(-0.02, 0.02)))
+			cc2.append(Color(0.9, 0.9, 0.9))
+	var cadded2 := []
+	var cl2 := PackedByteArray()
+	cl2.resize(cp2.size())
+	cl2.fill(0)
+	ScanRefine._coffee_tables([lsofa, ssofa], cadded2, cp2, cc2, cl2)
+	_check(cadded2.size() == 1, "coffee table from its two far legs (%d)" % cadded2.size())
+	if cadded2.size() == 1:
+		_near_v(cadded2[0].params.d, 0.6, 0.08, "coffee table from far legs reaches the sofa")
 	# A desk RoomPlan calls storage.
 	_check(ScanRefine._kind("storage", "", 2.35, 0.74, 0.76) == ["table", "desk"], "storage at desk height and depth is a desk")
 	# Bedside tables either side of a bed's head: an open pair, alike.

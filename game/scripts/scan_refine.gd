@@ -602,7 +602,7 @@ static func _coffee_tables(items: Array, added: Array, P: PackedVector3Array, C:
 		var w := xs[z] - xs[a]
 		var dd := zs[z] - zs[a]
 		var h := ys[ys.size() - 1]  # the tallest leg
-		if dd < 0.3 and zs[a] < so.params.d / 2.0 + 0.5:
+		if dd < 0.3 and zs[a] < so.params.d / 2.0 + 0.8:
 			zs[a] = so.params.d / 2.0 + 0.03  # only its far legs seen: it reaches to the sofa
 			dd = zs[z] - zs[a]
 		if w < 0.4 or dd < 0.3 or h < 0.3 or w > 2.0 or dd > 1.4:
