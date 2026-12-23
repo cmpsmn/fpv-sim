@@ -7,9 +7,9 @@ extends RefCounted
 ## {kind, style, w, h, d (metres: width along x, height, depth along z), y (bottom above the
 ## floor), tint [r, g, b]}. The piece faces +z, its back at -z, its foot point at the middle.
 
-const KINDS := ["sofa", "chair", "table", "bed", "cabinet", "shelf", "tv", "fridge", "counter",
+const KINDS := ["sofa", "chair", "table", "bed", "cabinet", "shelf", "tv", "fridge", "counter", "basin",
 	"washer", "toilet", "bathtub", "fireplace", "box", "cylinder", "ball", "plant"]
-const STYLES := ["", "armchair", "dining", "round", "coffee", "coffee_round", "side", "desk", "drawers",
+const STYLES := ["", "armchair", "dining", "round", "coffee", "coffee_round", "side", "desk", "drawers", "row",
 	"open", "stove", "sink", "oven", "dishwasher", "soft"]
 
 
@@ -51,9 +51,12 @@ static func build(k: DetailKit, pos: Vector3, yaw: float, p: Dictionary) -> void
 		"table":
 			_table(k, p.style, w, h, d, c)
 		"bed":
-			Furniture.bed(k, pos, yaw, w, d, "blanket", false)  # places itself
+			_bed(k, w, d, c)
 		"cabinet":
-			_cabinet(k, w, h, d, c, p.style == "drawers")
+			if p.style == "open":
+				_open_stand(k, w, h, d, c)
+			else:
+				_cabinet(k, w, h, d, c, p.style == "drawers", p.y)
 		"shelf":
 			if not k.model("bookshelf_wood", Vector3.ZERO, 0.0, Vector3(w, h, d), false, c):
 				_shelf(k, w, h, d, c)
@@ -71,6 +74,12 @@ static func build(k: DetailKit, pos: Vector3, yaw: float, p: Dictionary) -> void
 				Vector3.ZERO, false)
 		"counter":
 			_counter(k, p.style, w, h, d, c)
+		"basin":
+			# A round wash basin on the wall (or on a cabinet), its top where the scan saw it.
+			var r := clampf(minf(w, d) / 2.0, 0.15, 0.32)
+			k.cyl(r, r * 0.75, 0.14, Vector3(0, h - 0.07, 0.0), "ceramic", Vector3.ZERO, true, true)
+			k.cyl(r - 0.02, r - 0.03, 0.01, Vector3(0, h - 0.005, 0.0), "water", Vector3.ZERO, false)
+			k.cyl(0.012, 0.012, 0.16, Vector3(0, h + 0.08, -r + 0.03), "steel", Vector3.ZERO, false)
 		"washer":
 			k.rbox(Vector3(w, h, d), Vector3(0, h / 2.0, 0), "paint_white", 0.02)
 			k.cyl(minf(w, h) * 0.3, minf(w, h) * 0.3, 0.02, Vector3(0, h * 0.45, d / 2.0), "glass",
@@ -78,12 +87,14 @@ static func build(k: DetailKit, pos: Vector3, yaw: float, p: Dictionary) -> void
 		"toilet":
 			Furniture.toilet(k, pos, yaw)
 		"bathtub":
-			k.rbox(Vector3(w, h, d), Vector3(0, h / 2.0, 0), "ceramic", 0.05, Vector3.ZERO, false)
-			k.solid_only(Vector3(w, 0.08, d), Vector3(0, 0.04, 0))
-			for s in [-1.0, 1.0]:
-				k.solid_only(Vector3(w, h, 0.06), Vector3(0, h / 2.0, s * (d / 2.0 - 0.03)))
-				k.solid_only(Vector3(0.06, h, d), Vector3(s * (w / 2.0 - 0.03), h / 2.0, 0))
-			k.rbox(Vector3(w - 0.12, 0.02, d - 0.12), Vector3(0, h - 0.06, 0), "water", 0.01, Vector3.ZERO, false)
+			# A tub: rim walls round a low floor, water a hand below the rim.
+			var t := 0.07
+			k.rbox(Vector3(w, 0.1, d), Vector3(0, 0.05, 0), "ceramic", 0.02)
+			for sz in [-1.0, 1.0]:
+				k.rbox(Vector3(w, h, t), Vector3(0, h / 2.0, sz * (d / 2.0 - t / 2.0)), "ceramic", 0.03)
+			for sx in [-1.0, 1.0]:
+				k.rbox(Vector3(t, h, d), Vector3(sx * (w / 2.0 - t / 2.0), h / 2.0, 0), "ceramic", 0.03)
+			k.rbox(Vector3(w - 2 * t, 0.01, d - 2 * t), Vector3(0, h * 0.55, 0), "water", 0.005, Vector3.ZERO, false)
 		"fireplace":
 			k.rbox(Vector3(w, h, d), Vector3(0, h / 2.0, 0), "stone", 0.02, Vector3.ZERO, true, c)
 			k.box(Vector3(w * 0.5, h * 0.45, 0.02), Vector3(0, h * 0.3, d / 2.0), "black", Vector3.ZERO, false)
@@ -118,7 +129,7 @@ static func _table(k: DetailKit, style: String, w: float, h: float, d: float, c:
 	# A dining table or desk (the dining model wears a cloth): a top with a soft edge on an
 	# apron, tapered legs a shade darker.
 	var top := 0.04
-	var legs := c.darkened(0.15)
+	var legs := Color(0.06, 0.06, 0.07) if style == "desk" else c.darkened(0.15)
 	k.rbox(Vector3(w, top, d), Vector3(0, h - top / 2.0, 0), "oak", 0.012, Vector3.ZERO, true, c)
 	k.rbox(Vector3(w - 0.12, 0.07, d - 0.12), Vector3(0, h - top - 0.035, 0), "oak", 0.004, Vector3.ZERO, false, legs)
 	var lh := h - top
@@ -129,12 +140,23 @@ static func _table(k: DetailKit, style: String, w: float, h: float, d: float, c:
 
 ## A cupboard, sideboard or wardrobe: a body on a plinth, doors (or drawers) with gaps and
 ## handles, in the scanned colour.
-static func _cabinet(k: DetailKit, w: float, h: float, d: float, c: Color, drawers := false) -> void:
+static func _cabinet(k: DetailKit, w: float, h: float, d: float, c: Color, drawers := false, y := 0.0) -> void:
+	if y > 0.05:
+		# A wall cupboard: no plinth, hung at `y`.
+		var hang := k.frame * Transform3D(Basis.IDENTITY, Vector3(0, y, 0))
+		var keep := k.frame
+		k.frame = hang
+		_doors(k, w, h, d, c, 0.0, h, drawers)
+		k.frame = keep
+		return
 	var plinth := minf(0.08, h * 0.1)
 	k.rbox(Vector3(w - 0.04, plinth, d - 0.05), Vector3(0, plinth / 2.0, -0.02), "black", 0.005)
-	k.rbox(Vector3(w, h - plinth, d), Vector3(0, plinth + (h - plinth) / 2.0, 0), "lacquer", 0.008, Vector3.ZERO,
-		true, c)
-	var body := h - plinth
+	_doors(k, w, h, d, c, plinth, h - plinth, drawers)
+
+
+## A cupboard body from `plinth` up, `body` high, with doors or drawers, gaps and handles.
+static func _doors(k: DetailKit, w: float, h: float, d: float, c: Color, plinth: float, body: float, drawers: bool) -> void:
+	k.rbox(Vector3(w, body, d), Vector3(0, plinth + body / 2.0, 0), "lacquer", 0.008, Vector3.ZERO, true, c)
 	if drawers or h < 0.5:
 		var n := clampi(int(round(body / 0.22)), 1, 8)
 		for i in range(1, n):
@@ -155,6 +177,30 @@ static func _cabinet(k: DetailKit, w: float, h: float, d: float, c: Color, drawe
 		var hy := plinth + body * (0.5 if h < 1.2 else 0.45)
 		k.rbox(Vector3(0.015, minf(0.16, body * 0.3), 0.02), Vector3(hx, hy, d / 2.0 + 0.01), "metal", 0.005,
 			Vector3.ZERO, false)
+
+
+## A small open stand (a bedside table): sides, top, one shelf.
+static func _open_stand(k: DetailKit, w: float, h: float, d: float, c: Color) -> void:
+	k.solid_only(Vector3(w, h, d), Vector3(0, h / 2.0, 0))
+	for x in [-w / 2.0 + 0.01, w / 2.0 - 0.01]:
+		k.box(Vector3(0.02, h, d), Vector3(x, h / 2.0, 0), "lacquer", Vector3.ZERO, false)
+	for y in [0.04, h * 0.45, h - 0.01]:
+		k.box(Vector3(w, 0.02, d), Vector3(0, y, 0), "lacquer", Vector3.ZERO, false)
+	k.box(Vector3(w, h, 0.01), Vector3(0, h / 2.0, -d / 2.0 + 0.005), "lacquer", Vector3.ZERO, false)
+
+
+## A bed: a frame, a white mattress and duvet, pillows, a plain upholstered headboard in `c`.
+static func _bed(k: DetailKit, w: float, l: float, c: Color) -> void:
+	w = clampf(w, 0.8, 2.2)
+	l = clampf(l, 1.8, 2.4)
+	var hz := -l / 2.0 + 0.05
+	k.rbox(Vector3(w, 0.25, l - 0.1), Vector3(0, 0.125 + 0.05, 0.05), "sofa", 0.03, Vector3.ZERO, true, c)
+	k.rbox(Vector3(w - 0.04, 0.22, l - 0.14), Vector3(0, 0.41, 0.05), "bedding", 0.07)
+	k.rbox(Vector3(w + 0.02, 0.07, l * 0.68), Vector3(0, 0.54, l / 2.0 - l * 0.34), "bedding", 0.04, Vector3.ZERO, false,
+		Color(0.93, 0.92, 0.9))
+	for x in [-w / 4.0, w / 4.0]:
+		k.rbox(Vector3(w / 2.0 - 0.12, 0.14, 0.4), Vector3(x, 0.59, hz + 0.32), "bedding", 0.06, Vector3(-12, 0, 0), false)
+	k.rbox(Vector3(w + 0.06, 1.05, 0.1), Vector3(0, 0.525, hz - 0.05), "sofa", 0.04, Vector3.ZERO, true, c)
 
 
 static func _shelf(k: DetailKit, w: float, h: float, d: float, c: Color) -> void:

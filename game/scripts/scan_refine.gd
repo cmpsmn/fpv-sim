@@ -65,10 +65,13 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 	var added := []
 	var tables := []  # RoomPlan's tables' middles: chairs face them
 	_table_boxes = []  # and their boxes: chairs stand out of them
+	_kitchen_spots = []
 	for ob in objects:
-		if ob.cat == "table":
+		if ob.cat == "table" or (ob.cat == "storage" and _desk_like(ob.dim, ob.xf.origin.y - ob.dim.y / 2.0)):
 			tables.append(ob.xf.origin)
 			_table_boxes.append([ob.xf, ob.dim])
+		if ob.cat in ["stove", "oven", "dishwasher", "refrigerator"]:
+			_kitchen_spots.append(ob.xf.origin)
 	var tops := []  # [plan Rect2, height] of fitted surfaces things can stand on
 	var fits := []  # [map to piece Transform3D, parts, plan Rect2] of every fitted piece
 	var fitted := 0
@@ -138,6 +141,8 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 		d.items[k] = replace[k]
 	_join_sofas(d.items + added)
 	_match_chairs(d.items + added)
+	_kitchen_rows(d.items + added)
+	_nightstands(d.items + added)
 
 	# 3. The things lying around.
 	var loose := 0
@@ -287,6 +292,8 @@ static func _kind(cat: String, model: String, w: float, h: float, d: float) -> A
 		"bed":
 			return ["bed", ""]
 		"storage":
+			if h > 0.68 and h < 0.8 and minf(w, d) >= 0.6 and maxf(w, d) >= 1.0:
+				return ["table", "desk"]
 			# Open shelves only when tall and standing: a low board or a wall cupboard the
 			# scan saw into is drawn with doors.
 			if model.begins_with("shelves") and h > 1.2 and maxf(w, d) < 2.5:
@@ -296,8 +303,10 @@ static func _kind(cat: String, model: String, w: float, h: float, d: float) -> A
 			return ["tv", ""]
 		"refrigerator":
 			return ["fridge", ""]
-		"stove", "oven", "dishwasher", "sink":
+		"stove", "oven", "dishwasher":
 			return ["counter", cat]
+		"sink":
+			return ["counter", "sink"]  # a wash basin away from a kitchen: see _finish
 		"washerDryer":
 			return ["washer", ""]
 		"toilet":
@@ -325,6 +334,13 @@ static func _clean_piece(ob: Dictionary, r: Dictionary, to_map: Transform3D, wal
 		return {}
 	if kd[0] == "tv":
 		return _piece_from_box(ob, walls, tables)  # RoomPlan's box knows a screen best
+	var dim: Vector3 = ob.dim
+	var box_bottom: float = ob.xf.origin.y - dim.y / 2.0
+	if kd[0] in ["cabinet", "shelf", "fridge", "washer", "fireplace", "counter"] and (size.x * size.z < 0.55 * dim.x * dim.z
+			or hi.y < 0.75 * (box_bottom + dim.y) or absf(maxf(0.0, lo.y) - maxf(0.0, box_bottom)) > 0.3):
+		# The scan saw only part of it (a fridge's side, a wardrobe's front edge): RoomPlan's
+		# box has its size and height.
+		return _piece_from_box(ob, walls, tables, colour)
 	# The colour most of its points have (a sofa's fabric, not its cushions).
 	var c = colour
 	var mid: Vector3 = to_map * Vector3((lo.x + hi.x) / 2.0, 0.0, (lo.z + hi.z) / 2.0)
@@ -343,29 +359,42 @@ static func _unfitted(d: Dictionary, ob: Dictionary, replace: Dictionary, tables
 		replace[ob.item] = it
 
 
-static func _piece_from_box(ob: Dictionary, walls: Array, tables: Array) -> Dictionary:
+static func _piece_from_box(ob: Dictionary, walls: Array, tables: Array, colour = null) -> Dictionary:
 	var dim: Vector3 = ob.dim
 	var xf: Transform3D = ob.xf
 	var yaw := rad_to_deg(atan2(-xf.basis.x.z, xf.basis.x.x))
 	var kd := _kind(ob.cat, "", maxf(dim.x, dim.z), dim.y, minf(dim.x, dim.z))
-	if kd.is_empty() or kd[0] in ["bed", "toilet"]:
+	if kd.is_empty() or kd[0] == "toilet":
 		return {}  # RoomPlan's own piece already is the clean one
 	var bottom := maxf(0.0, xf.origin.y - dim.y / 2.0)
-	var c = null
+	var c = colour
 	var mat: String = RoomPlanImport.BOX_MATERIAL.get(ob.cat, "")
-	if mat != "" and not kd[0] in ["cabinet", "shelf"]:
+	if c == null and mat != "" and not kd[0] in ["cabinet", "shelf", "table"]:
 		c = DetailKit.PALETTE[mat][0]
 	return _finish(kd, Vector3(xf.origin.x, 0.0, xf.origin.z), yaw, dim.x, dim.z, bottom, bottom + dim.y, c, walls, tables)
 
 
-static var _table_boxes := []  # [Transform3D, size] of this scan's tables
+static var _table_boxes := []  # [Transform3D, size] of this scan's tables and desks
+static var _kitchen_spots := []  # middles of this scan's stoves, ovens, dishwashers, fridges
+
+
+## A RoomPlan "storage" box that is a desk: table height, deep, wide, on the floor.
+static func _desk_like(dim: Vector3, bottom: float) -> bool:
+	return bottom < 0.15 and dim.y > 0.68 and dim.y < 0.8 and minf(dim.x, dim.z) >= 0.6 and maxf(dim.x, dim.z) >= 1.0
+
+
+static func _near_kitchen(p: Vector3) -> bool:
+	for k in _kitchen_spots:
+		if Vector2(k.x - p.x, k.z - p.z).length() < 2.0:
+			return true
+	return false
 
 
 ## Colours for pieces the phone's photos never saw.
 const DEFAULT_TINT := {"sofa": Color(0.55, 0.55, 0.53), "chair": Color(0.5, 0.48, 0.45), "table": Color(0.62, 0.45, 0.3),
 	"cabinet": Color(0.92, 0.92, 0.9), "shelf": Color(0.92, 0.92, 0.9), "counter": Color(0.95, 0.95, 0.93),
 	"fridge": Color(0.92, 0.92, 0.92), "washer": Color(0.95, 0.95, 0.95), "fireplace": Color(0.7, 0.68, 0.64),
-	"tv": Color(0.05, 0.05, 0.05)}
+	"tv": Color(0.05, 0.05, 0.05), "bed": Color(0.72, 0.72, 0.72)}
 
 ## Kinds that stand with their back to a wall, long side across.
 const WALL_BACKED := ["sofa", "cabinet", "shelf", "counter", "fridge", "washer", "fireplace", "tv"]
@@ -389,6 +418,24 @@ static func _finish(kd: Array, foot: Vector3, yaw: float, w: float, d: float, bo
 			w = d
 			d = t
 		yaw = RoomPlanImport._back_to_wall(foot, yaw, d, walls)
+	if kind == "bed":
+		# Headboard (-z) to the wall, length along z.
+		if w > d:
+			yaw += 90.0
+			var t := w
+			w = d
+			d = t
+		yaw = RoomPlanImport._back_to_wall(foot, yaw, d, walls)
+	if kind == "counter" and kd[1] == "sink" and not _near_kitchen(foot):
+		# A wash basin: on the wall at the height the scan saw, no cupboard of its own.
+		kind = "basin"
+		kd = ["basin", ""]
+		h = clampf(top, 0.75, 0.95)
+		w = maxf(w, 0.4)
+		d = maxf(d, 0.35)
+		yaw = RoomPlanImport._back_to_wall(foot, yaw, d, walls)
+	if kind == "fridge":
+		c = Color(0.82, 0.83, 0.84)  # fridges are white or steel; the scan sees their surroundings
 	match kind:
 		"tv":
 			# A screen where the scan saw it, on the wall or a stand; never down to the floor.
@@ -472,6 +519,107 @@ static func _match_chairs(items: Array) -> void:
 			cs.append(Color(it.params.tint[0], it.params.tint[1], it.params.tint[2]))
 		var c := ScanFit.median_colour(cs)
 		for it in group:
+			it.params.tint = [snappedf(c.r, 0.001), snappedf(c.g, 0.001), snappedf(c.b, 0.001)]
+
+
+## Kitchen base units side by side are one row: one heading, one height, one front colour
+## (RoomPlan boxes each unit on its own, a little turned and a little off in height, and
+## the photos see appliance fronts darker). Plain cupboards in the row get the worktop.
+static func _kitchen_rows(items: Array) -> void:
+	var units := []
+	for it in items:
+		if it.get("id", "") != "fitted" or it.params.y > 0.05:
+			continue
+		var k: String = it.params.kind
+		if k == "counter" or (k == "cabinet" and it.params.h > 0.75 and it.params.h < 1.05
+				and _near_kitchen(FpvMap.v3(it.pos))):
+			units.append(it)
+	var group := {}
+	for i in units.size():
+		group[i] = i
+	var find := func(i):
+		while group[i] != i:
+			i = group[i]
+		return i
+	for i in units.size():
+		for j in range(i + 1, units.size()):
+			var a: Dictionary = units[i]
+			var b: Dictionary = units[j]
+			var gap: float = FpvMap.v3(a.pos).distance_to(FpvMap.v3(b.pos)) - (maxf(a.params.w, a.params.d) + maxf(b.params.w, b.params.d)) / 2.0
+			if gap < 0.25:
+				group[find.call(j)] = find.call(i)
+	var rows := {}
+	for i in units.size():
+		var r = find.call(i)
+		if not rows.has(r):
+			rows[r] = []
+		rows[r].append(units[i])
+	for r in rows:
+		var row: Array = rows[r]
+		if row.size() < 2:
+			continue
+		var longest: Dictionary = row[0]
+		for it in row:
+			if it.params.w > longest.params.w:
+				longest = it
+		var hs := []
+		var fronts := []
+		for it in row:
+			hs.append(it.params.h)
+			if it.params.kind == "cabinet" or it.params.style in ["", "sink"]:
+				fronts.append(Color(it.params.tint[0], it.params.tint[1], it.params.tint[2]))
+		hs.sort()
+		var h: float = clampf(hs[hs.size() / 2], 0.85, 0.95)
+		var c := ScanFit.median_colour(fronts) if not fronts.is_empty() else Color(0.95, 0.95, 0.93)
+		for it in row:
+			# Turn to the row's heading, the quarter nearest its own.
+			var turn: float = wrapf(it.yaw - longest.yaw, -180.0, 180.0)
+			var q := roundf(turn / 90.0)
+			if int(q) % 2 != 0:
+				var t: float = it.params.w
+				it.params.w = it.params.d
+				it.params.d = t
+			it.yaw = longest.yaw
+			it.params.d = longest.params.d
+			it.params.h = h
+			it.params.tint = [snappedf(c.r, 0.001), snappedf(c.g, 0.001), snappedf(c.b, 0.001)]
+			if it.params.kind == "cabinet":
+				it.params.kind = "counter"
+				it.params.style = ""
+
+
+## Small stands either side of a bed's head are a pair of bedside tables: open, alike.
+static func _nightstands(items: Array) -> void:
+	for bed in items:
+		if bed.get("id", "") != "fitted" or bed.params.kind != "bed":
+			continue
+		var bb := Basis(Vector3.UP, deg_to_rad(bed.yaw))
+		var pb := FpvMap.v3(bed.pos)
+		var pair := []
+		for it in items:
+			if it.get("id", "") != "fitted" or not it.params.kind in ["table", "cabinet"] or it.params.y > 0.05:
+				continue
+			if maxf(it.params.w, it.params.d) > 0.7 or it.params.h < 0.3 or it.params.h > 0.9:
+				continue
+			var l: Vector3 = bb.transposed() * (FpvMap.v3(it.pos) - pb)
+			if absf(l.x) > bed.params.w / 2.0 + 0.8 or absf(l.x) < bed.params.w / 2.0 - 0.1 or l.z > -bed.params.d / 2.0 + 0.8:
+				continue
+			pair.append(it)
+		if pair.is_empty():
+			continue
+		var c := Color(0.93, 0.93, 0.91)
+		for it in pair:
+			var tc := Color(it.params.tint[0], it.params.tint[1], it.params.tint[2])
+			if it.params.kind == "cabinet" and tc.get_luminance() > c.get_luminance() * 0.6:
+				c = tc
+		var h: float = pair[0].params.h if pair.size() == 1 else (pair[0].params.h + pair[1].params.h) / 2.0
+		for it in pair:
+			it.params.kind = "cabinet"
+			it.params.style = "open"
+			it.yaw = bed.yaw
+			it.params.w = 0.45
+			it.params.d = 0.38
+			it.params.h = h
 			it.params.tint = [snappedf(c.r, 0.001), snappedf(c.g, 0.001), snappedf(c.b, 0.001)]
 
 

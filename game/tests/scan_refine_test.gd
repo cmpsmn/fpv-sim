@@ -250,6 +250,30 @@ func _rules() -> void:
 	_check(a.params.get("arm_r", 1.0) == 0.0 and a.params.get("arm_l", 1.0) == 1.0, "corner sofa: long side open at the corner")
 	_check(b.params.get("arm_l", 1.0) + b.params.get("arm_r", 1.0) == 1.0, "corner sofa: short side open at the corner")
 
+	# A kitchen: two units RoomPlan boxed a little turned and off in height make one row.
+	ScanRefine._kitchen_spots = [Vector3(0, 0, -1.7)]
+	var u1 := ScanRefine._fitted(["counter", "stove"], Vector3(0, 0, -1.7), 0.0, Vector3(0.6, 0.97, 0.6), 0.0, Color(0.2, 0.2, 0.2))
+	var u2 := ScanRefine._fitted(["cabinet", ""], Vector3(0.62, 0, -1.7), 3.0, Vector3(0.6, 0.86, 0.58), 0.0, beige)
+	ScanRefine._kitchen_rows([u1, u2])
+	_check(u1.params.h == u2.params.h and u1.yaw == u2.yaw and u1.params.tint == u2.params.tint,
+		"kitchen units are one row: %s / %s" % [u1, u2])
+	_check(u2.params.kind == "counter", "a cupboard in the row gets the worktop")
+	# A sink with no kitchen near is a wash basin; one in the kitchen stays a sink unit.
+	var bs := ScanRefine._finish(["counter", "sink"], Vector3(2, 0, 1.8), 0.0, 0.5, 0.3, 0.6, 0.9, null, walls, [])
+	_check(bs.params.kind == "basin", "bathroom sink is a basin (%s)" % bs.params.kind)
+	var ks := ScanRefine._finish(["counter", "sink"], Vector3(0.3, 0, -1.7), 0.0, 0.6, 0.6, 0.0, 0.9, null, walls, [])
+	_check(ks.params.kind == "counter", "kitchen sink stays in its counter (%s)" % ks.params.kind)
+	ScanRefine._kitchen_spots = []
+	# A desk RoomPlan calls storage.
+	_check(ScanRefine._kind("storage", "", 2.35, 0.74, 0.76) == ["table", "desk"], "storage at desk height and depth is a desk")
+	# Bedside tables either side of a bed's head: an open pair, alike.
+	var bed := ScanRefine._fitted(["bed", ""], Vector3(0, 0, 0), 0.0, Vector3(1.6, 0.8, 2.1), 0.0, beige)
+	var n1 := ScanRefine._fitted(["table", "side"], Vector3(-1.1, 0, -0.85), 0.0, Vector3(0.42, 0.76, 0.36), 0.0, beige)
+	var n2 := ScanRefine._fitted(["cabinet", ""], Vector3(1.1, 0, -0.85), 0.0, Vector3(0.43, 0.7, 0.29), 0.0, Color.WHITE)
+	ScanRefine._nightstands([bed, n1, n2])
+	_check(n1.params.style == "open" and n2.params.style == "open" and n1.params.tint == n2.params.tint
+		and n1.params.h == n2.params.h, "bedside tables are a pair: %s / %s" % [n1.params, n2.params])
+
 
 func _near_v(got: float, want: float, tol: float, what: String) -> void:
 	_check(absf(got - want) <= tol, "%s: %.3f (want %.3f ± %.3f)" % [what, got, want, tol])
