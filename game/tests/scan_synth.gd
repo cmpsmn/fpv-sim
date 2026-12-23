@@ -18,6 +18,9 @@ var rng := RandomNumberGenerator.new()
 ## Truth: name -> {parts (room frame, ScanFit's part dictionaries with c), cat, box}.
 var truth := {}
 var loose := {}
+## How far below the real floor RoomPlan puts its floor and wall feet (real scans: 10 to
+## 20 cm); the LiDAR mesh keeps the real floor.
+var floor_error := 0.0
 
 
 func _init() -> void:
@@ -206,10 +209,11 @@ func _sample(q: Dictionary, everything: Array, pos: PackedVector3Array, nrm: Pac
 func _roomplan() -> Dictionary:
 	var walls := []
 	var wid := 1
-	for w in [[Vector3(0, 1.25, -2.0), 5.0, 0.0], [Vector3(0, 1.25, 2.0), 5.0, 180.0],
-			[Vector3(-2.5, 1.25, 0), 4.0, -90.0], [Vector3(2.5, 1.25, 0), 4.0, 90.0]]:
+	var e := floor_error
+	for w in [[Vector3(0, 1.25 - e / 2.0, -2.0), 5.0, 0.0], [Vector3(0, 1.25 - e / 2.0, 2.0), 5.0, 180.0],
+			[Vector3(-2.5, 1.25 - e / 2.0, 0), 4.0, -90.0], [Vector3(2.5, 1.25 - e / 2.0, 0), 4.0, 90.0]]:
 		walls.append({"identifier": "00000000-0000-0000-0000-%012d" % wid, "category": {"wall": {}},
-			"dimensions": [w[1], 2.5, 0], "transform": _m(Transform3D(Basis(Vector3.UP, deg_to_rad(w[2])), w[0]))})
+			"dimensions": [w[1], 2.5 + e, 0], "transform": _m(Transform3D(Basis(Vector3.UP, deg_to_rad(w[2])), w[0]))})
 		wid += 1
 	var objects := []
 	for k in truth:
@@ -221,7 +225,9 @@ func _roomplan() -> Dictionary:
 			"dimensions": [dim.x, dim.y, dim.z], "transform": _m(Transform3D(Basis(Vector3.UP, yaw), c)), "attributes": {}})
 		wid += 1
 	return {"identifier": "00000000-0000-0000-0000-000000000099", "version": 2, "story": 0, "walls": walls,
-		"doors": [], "windows": [], "openings": [], "objects": objects, "floors": []}
+		"doors": [], "windows": [], "openings": [], "objects": objects,
+		"floors": [{"identifier": "00000000-0000-0000-0002-000000000001", "category": {"floor": {}},
+			"dimensions": [5.0, 4.0, 0], "transform": _m(Transform3D(Basis(Vector3.RIGHT, -PI / 2.0), Vector3(0, -e, 0)))}]}
 
 
 func _m(xf_room: Transform3D) -> Array:

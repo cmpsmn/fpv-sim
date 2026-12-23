@@ -35,6 +35,7 @@ func _initialize() -> void:
 		_loose()
 		_report(r.report)
 		_round_trip()
+	_floor_off()
 	if checks < 40:
 		fails.append("only %d checks ran (script error?)" % checks)
 	if fails.is_empty():
@@ -220,6 +221,36 @@ func _round_trip() -> void:
 	_check(hulls >= 1, "convex hull collisions (%d)" % hulls)
 	_check(FpvMap.collision_hash(wm) == FpvMap.collision_hash(FpvMap.to_world_map(FpvMap.load_id(r.id))), "collision stamp is stable")
 	DirAccess.remove_absolute(FpvMap.user_path(r.id))
+
+
+## RoomPlan's floor 16 cm below the real one (as in a real scan): the mesh's floor wins,
+## and the furniture still stands on it.
+func _floor_off() -> void:
+	syn = Synth.new()
+	syn.floor_error = 0.16
+	var s: Dictionary = syn.write_zip(ZIP)
+	var r := RoomPlanImport.read_file(ProjectSettings.globalize_path(ZIP), "Floor off")
+	_check(r.ok, "scan with RoomPlan's floor off reads")
+	if not r.ok:
+		return
+	to_map = RoomPlanImport.from_scan(s.room, "", 0.0).xf * syn.to_scan
+	items = []
+	for it in r.data.items:
+		if it.id == "scanned":
+			items.append(it)
+	var objects := 0
+	for it in items:
+		if it.params.label == "object":
+			objects += 1
+	_check(objects == 6, "floor off: six things lying around, no floor taken for one (%d)" % objects)
+	var t := _near(Vector3(0.6, 0, 0.6))
+	_check(not t.is_empty() and t.params.label == "table", "floor off: dining table fitted")
+	if not t.is_empty():
+		_near_v(_top(t.params.parts[0]), 0.75, 0.02, "floor off: table top height")
+	var ch := _near(Vector3(0.6, 0, 1.32))
+	_check(not ch.is_empty() and ch.params.label == "chair", "floor off: chair fitted")
+	if not ch.is_empty():
+		_near_v(_top(ch.params.parts[0]), 0.46, 0.02, "floor off: chair seat height")
 
 
 func _near_v(got: float, want: float, tol: float, what: String) -> void:

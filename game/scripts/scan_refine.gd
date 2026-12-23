@@ -27,6 +27,7 @@ const MIN_PIECE_POINTS := 30
 const MIN_LOOSE_POINTS := 18
 const MIN_LOOSE_SIZE := 0.05
 const MAX_LOOSE := 300
+const MAX_LOOSE_SIZE := 2.5
 
 
 ## `d`: the map from RoomPlanImport.from_scan (changed in place). `objects`: its boxes in the
@@ -130,6 +131,10 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 		var ext := hi - lo
 		if maxf(ext.x, maxf(ext.y, ext.z)) < MIN_LOOSE_SIZE:
 			continue
+		if maxf(ext.x, ext.z) > MAX_LOOSE_SIZE:
+			# No single thing lying around is this big: an unfitted piece of the room.
+			warnings.append("Left out a %.1f x %.1f m clump of scan points no piece explains" % [ext.x, ext.z])
+			continue
 		var origin := Vector3(c.x, 0.0, c.z)
 		var lp := PackedVector3Array()
 		var ln := PackedVector3Array()
@@ -212,9 +217,17 @@ static func _prepare(d: Dictionary, xf: Transform3D, mesh: ScanMesh) -> Dictiona
 		hi = hi.max(s[0]).max(s[1])
 	lo -= Vector2.ONE * 0.05
 	hi += Vector2.ONE * 0.05
+	var nrm := PackedVector3Array()
+	nrm.resize(pos.size())
+	for i in pos.size():
+		nrm[i] = xf.basis * mesh.normals[i]
+	# Floors are not quite flat or level from room to room: every height is taken from the
+	# floor right below (half-metre cells), so furniture stands on 0 everywhere.
+	var floor_at := _floor_grid(pos, nrm)
 	var cells := {}
 	for i in pos.size():
 		var p := pos[i]
+		p.y -= floor_at.get(Vector2i(int(floor(p.x / FLOOR_CELL)), int(floor(p.z / FLOOR_CELL))), 0.0)
 		if p.y < FLOOR_BAND or p.y > ceiling - 0.06:
 			continue
 		var q := Vector2(p.x, p.z)
@@ -229,7 +242,7 @@ static func _prepare(d: Dictionary, xf: Transform3D, mesh: ScanMesh) -> Dictiona
 			continue
 		var k := Vector3i((p / CELL).floor())
 		var e = cells.get(k, null)
-		var n: Vector3 = xf.basis * mesh.normals[i]
+		var n: Vector3 = nrm[i]
 		var c: Color = mesh.colors[i]
 		if e == null:
 			cells[k] = [p, n, Vector3(c.r, c.g, c.b), 1]
@@ -249,6 +262,69 @@ static func _prepare(d: Dictionary, xf: Transform3D, mesh: ScanMesh) -> Dictiona
 		var cc: Vector3 = e[2] / m
 		out_c.append(Color(cc.x, cc.y, cc.z))
 	return {"pos": out_p, "nrm": out_n, "col": out_c}
+
+
+const FLOOR_CELL := 0.5
+
+
+## Floor height per FLOOR_CELL square of the plan: the lowest level surface with at least
+## 8 points between -0.25 and 0.35 m. Squares the scan could not see the floor in (under a
+## sofa) take their nearest neighbour's.
+static func _floor_grid(pos: PackedVector3Array, nrm: PackedVector3Array) -> Dictionary:
+	var hist := {}
+	for i in pos.size():
+		var p := pos[i]
+		if nrm[i].y < 0.9 or p.y < -0.25 or p.y > 0.35:
+			continue
+		var k := Vector2i(int(floor(p.x / FLOOR_CELL)), int(floor(p.z / FLOOR_CELL)))
+		if not hist.has(k):
+			hist[k] = {}
+		var b := int(floor(p.y / 0.01))
+		hist[k][b] = hist[k].get(b, 0) + 1
+	var out := {}
+	for k in hist:
+		var h: Dictionary = hist[k]
+		var keys := h.keys()
+		keys.sort()
+		# The lowest, not the biggest: a plinth or a bed base can hold more points.
+		for b in keys:
+			var n: int = h[b] + h.get(b + 1, 0) + h.get(b - 1, 0)
+			if n >= 8:
+				# The mean of the three bins round it, not the bin's edge.
+				var sy := 0.0
+				for d in [-1, 0, 1]:
+					sy += h.get(b + d, 0) * (b + d + 0.5) * 0.01
+				out[k] = sy / n
+				break
+	# A 3 x 3 median takes out single odd squares; within 2.5 cm of level counts as level,
+	# so one piece of furniture is never split across slightly different floors.
+	var smooth := {}
+	for k in out:
+		var vals := []
+		for dx in [-1, 0, 1]:
+			for dz in [-1, 0, 1]:
+				var nk: Vector2i = k + Vector2i(dx, dz)
+				if out.has(nk):
+					vals.append(out[nk])
+		vals.sort()
+		var m: float = vals[vals.size() / 2]
+		smooth[k] = 0.0 if absf(m) < 0.025 else m
+	out = smooth
+	# Fill the gaps from the neighbours, a ring at a time.
+	var all := {}
+	for k in hist:
+		all[k] = true
+	for ring in 8:
+		var add := {}
+		for k in out:
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var nk: Vector2i = k + d
+				if not out.has(nk) and not add.has(nk):
+					add[nk] = out[k]
+		if add.is_empty():
+			break
+		out.merge(add)
+	return out
 
 
 const INDEX_CELL := 0.25

@@ -28,6 +28,9 @@ final class ScanSession: NSObject, ObservableObject, RoomCaptureSessionDelegate 
     let includePhotos: Bool
 
     private var capture: RoomCaptureSession?
+    /// The mesh as it stood at the end of the room pass: switching to the detail pass can
+    /// drop it, so it is kept and joined with the detail pass's at the end.
+    private var roomPassMesh: [ARMeshAnchor] = []
     private var roomData: CapturedRoomData?
     private var recorder: KeyframeRecorder
     private var ticker: Timer?
@@ -76,6 +79,7 @@ final class ScanSession: NSObject, ObservableObject, RoomCaptureSessionDelegate 
     /// the detail pass starts.
     func finishRoom() {
         guard phase == .room else { return }
+        roomPassMesh = arSession.currentFrame?.anchors.compactMap { $0 as? ARMeshAnchor } ?? []
         capture?.stop(pauseARSession: false)
         arSession.run(Self.detailConfiguration(), options: [])
         phase = .detail
@@ -89,7 +93,10 @@ final class ScanSession: NSObject, ObservableObject, RoomCaptureSessionDelegate 
         }
         ticker?.invalidate()
         ticker = nil
-        let anchors = arSession.currentFrame?.anchors.compactMap { $0 as? ARMeshAnchor } ?? []
+        var anchors = arSession.currentFrame?.anchors.compactMap { $0 as? ARMeshAnchor } ?? []
+        // Room-pass pieces the detail pass no longer has (rooms not walked again).
+        let kept = Set(anchors.map { $0.identifier })
+        anchors += roomPassMesh.filter { !kept.contains($0.identifier) }
         phase = .finishing
         progressText = "Waiting for the room"
         let data = roomData
@@ -187,7 +194,9 @@ final class ScanSession: NSObject, ObservableObject, RoomCaptureSessionDelegate 
         if Date().timeIntervalSince(lastCoverage) > 1.0 && !coverageBusy {
             lastCoverage = Date()
             coverageBusy = true
-            let anchors = frame.anchors.compactMap { $0 as? ARMeshAnchor }
+            var anchors = frame.anchors.compactMap { $0 as? ARMeshAnchor }
+            let kept = Set(anchors.map { $0.identifier })
+            anchors += roomPassMesh.filter { !kept.contains($0.identifier) }
             let objects = room?.objects ?? []
             work.async { [weak self] in
                 let c = Coverage.compute(anchors: anchors, objects: objects)

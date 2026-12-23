@@ -98,6 +98,36 @@ func parse(bytes: PackedByteArray) -> String:
 	return ""
 
 
+## Height of the floor in the scan's own frame (y up): the lowest level surface that holds
+## a big share of all upward-facing points. NAN when there are too few. RoomPlan's own
+## floor can be off by a hand's width, and every height in the map hangs on this one.
+func floor_level() -> float:
+	var bins := {}
+	var peak := 0
+	for i in positions.size():
+		if normals[i].y > 0.9:
+			var b := int(floor(positions[i].y / 0.02))
+			var n: int = bins.get(b, 0) + 1
+			bins[b] = n
+			peak = maxi(peak, n)
+	if peak < 50:
+		return NAN
+	var keys := bins.keys()
+	keys.sort()
+	for b in keys:
+		if bins[b] + bins.get(b + 1, 0) >= peak * 0.25:
+			# The mean height of the points in this bin and the next.
+			var s := 0.0
+			var c := 0
+			for i in positions.size():
+				var y := positions[i].y
+				if normals[i].y > 0.9 and y >= b * 0.02 and y < (b + 2) * 0.02:
+					s += y
+					c += 1
+			return s / c if c > 0 else b * 0.02
+	return NAN
+
+
 ## Writes a point cloud as a PLY like the app's (vertices only, no faces). For tests.
 static func write_ply(path: String, pos: PackedVector3Array, nrm: PackedVector3Array, col: PackedColorArray) -> Error:
 	var f := FileAccess.open(path, FileAccess.WRITE)

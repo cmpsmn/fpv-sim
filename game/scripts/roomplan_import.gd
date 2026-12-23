@@ -105,7 +105,11 @@ static func read_file(path: String, title := "", refine := true) -> Dictionary:
 		return res
 	if title == "":
 		title = path.get_file().get_basename().capitalize()
-	var r := from_scan(parsed, title)
+	# With a LiDAR mesh, its floor sets the heights (RoomPlan's can be 10 to 20 cm off).
+	var floor_hint := NAN
+	if mesh != null and mesh.size() > 0:
+		floor_hint = mesh.floor_level()
+	var r := from_scan(parsed, title, floor_hint)
 	res.warnings.append_array(r.warnings)
 	if mesh != null and mesh.size() > 0:
 		var rr := ScanRefine.refine(r.data, r.objects, r.xf, mesh)
@@ -127,7 +131,9 @@ static func _name_rank(n: String) -> int:
 
 
 ## RoomPlan JSON (already parsed) -> {data: fpvmap dictionary (not yet cleaned), warnings}.
-static func from_scan(src: Dictionary, title := "Scanned room") -> Dictionary:
+## `floor_hint`: the floor's height in the scan frame when it is known better than from
+## RoomPlan's floors and walls (the LiDAR mesh's floor).
+static func from_scan(src: Dictionary, title := "Scanned room", floor_hint := NAN) -> Dictionary:
 	var warnings := []
 	var parts := _gather(src)
 	var walls: Array = parts.walls
@@ -143,6 +149,8 @@ static func from_scan(src: Dictionary, title := "Scanned room") -> Dictionary:
 	if floor_y == INF:
 		for w in walls:
 			floor_y = minf(floor_y, w.xf.origin.y - w.dim.y / 2.0)
+	if not is_nan(floor_hint) and absf(floor_hint - floor_y) < 1.0:
+		floor_y = floor_hint
 
 	# Heading: the length-weighted mean wall direction, folded to a quarter turn.
 	var s := Vector2.ZERO
