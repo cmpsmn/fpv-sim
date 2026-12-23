@@ -390,6 +390,9 @@ func _rules() -> void:
 		else:
 			dp.append(Vector3(-0.95 + randf_range(-0.03, 0.03), randf_range(0.06, 0.44), randf_range(-0.03, 0.03)))
 		dc.append(Color(0.62, 0.62, 0.6))
+	for i in 300:  # a lamp and books on the desk above the made-up chair
+		dp.append(Vector3(randf_range(-1.9, -1.4), randf_range(0.75, 1.2), randf_range(-0.5, -0.3)))
+		dc.append(Color(0.3, 0.3, 0.3))
 	var dcl := PackedByteArray()
 	dcl.resize(dp.size())
 	dcl.fill(0)

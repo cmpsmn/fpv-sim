@@ -390,8 +390,9 @@ static func _piece_colour(f: ScanFit, r: Dictionary, ob: Dictionary) -> Variant:
 		var c = ScanFit.light_colour(cs) if desk else ScanFit.main_colour(cs)
 		if c != null:
 			return c
-	if ob.cat == "chair":
-		# Its back, not a cushion on its seat, the desk it stands under or the floor.
+	if ob.cat == "chair" and (str(r.get("model", "")).contains("swivel")
+			or _seat_at_table(ob.xf.origin, 0.0, ob.dim.z)[2] == true):
+		# An office chair's back, not a cushion on its seat, the desk it stands under or the floor.
 		var bottom: float = ob.xf.origin.y - ob.dim.y / 2.0
 		var frame := Transform3D(ob.xf.basis, Vector3(ob.xf.origin.x, 0.0, ob.xf.origin.z))
 		var cs := []
@@ -402,6 +403,15 @@ static func _piece_colour(f: ScanFit, r: Dictionary, ob: Dictionary) -> Variant:
 		if c != null:
 			return c
 	return ScanFit.main_colour(Array(f.col))
+
+
+## Above a table's or desk's plan (+5 cm), at any height: on it or under it.
+static func _over_table(p: Vector3) -> bool:
+	for tb in _table_boxes:
+		var l: Vector3 = tb[0].affine_inverse() * p
+		if absf(l.x) < tb[1].x / 2.0 + 0.05 and absf(l.z) < tb[1].z / 2.0 + 0.05:
+			return true
+	return false
 
 
 static func _in_table_box(p: Vector3) -> bool:
@@ -532,10 +542,10 @@ static func _finish(kd: Array, foot: Vector3, yaw: float, w: float, d: float, bo
 			# made of it (clothes over a back, a pedestal leg).
 			if seat[2] == true:
 				kd = ["chair", "office"]
-				if c != null and c.get_luminance() < 0.3:
-					c = Color(0.08, 0.08, 0.09)  # a dark office chair is black (a jacket over it isn't)
 			elif seat[2] == false:
 				kd = ["chair", ""]
+	if kd[0] == "chair" and kd[1] == "office" and c != null and c.get_luminance() < 0.3:
+		c = Color(0.08, 0.08, 0.09)  # a dark office chair is black (a jacket over it isn't)
 	if c == null:
 		c = DEFAULT_TINT.get(kind, Color(0.6, 0.6, 0.6))
 	return _fitted(kd, foot, yaw, Vector3(w, h, d), y, c)
@@ -574,7 +584,7 @@ static func _phantom_chair(ob: Dictionary, P: PackedVector3Array, claimed: Packe
 		if P[i].y < bottom + 0.75 or P[i].y > bottom + 1.3:
 			continue
 		var l := inv * P[i]
-		if absf(l.x) < dim.x / 2.0 and absf(l.z) < dim.z / 2.0 and not _in_table_box(P[i]):
+		if absf(l.x) < dim.x / 2.0 and absf(l.z) < dim.z / 2.0 and not _over_table(P[i]):
 			back += 1
 	return back < 30
 
@@ -638,7 +648,7 @@ static func _desk_chairs(items: Array, added: Array, P: PackedVector3Array, C: P
 				if P[i].y > 0.65:
 					cs.append(C[i])
 			var ext := hi - lo
-			if ext.x < 0.4 or ext.z < 0.4 or ext.x > 0.8 or ext.z > 0.8 or hi.y < 0.85 or seat < 40:
+			if ext.x < 0.33 or ext.z < 0.33 or ext.x > 0.8 or ext.z > 0.8 or hi.y < 0.85 or seat < 40:
 				continue
 			var foot := Vector3((lo.x + hi.x) / 2.0, 0.0, (lo.z + hi.z) / 2.0)
 			var taken := false
