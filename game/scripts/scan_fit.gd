@@ -1106,6 +1106,19 @@ func fit_loose(support_y := 0.0) -> Dictionary:
 	return best
 
 
+## Share of a model's surface that has scanned points within 3 cm: low when the model
+## fills air the scan saw through (a hull round a TV and its stand, a box round an L).
+func covered(parts: Array) -> float:
+	var s := samples(parts)
+	if s.is_empty():
+		return 1.0
+	var n := 0
+	for p in s:
+		if scan_distance(p) <= 0.03:
+			n += 1
+	return float(n) / s.size()
+
+
 func _plan_yaw() -> float:
 	var m := Vector2.ZERO
 	for p in pts:

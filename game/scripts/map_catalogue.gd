@@ -83,6 +83,8 @@ const ITEMS := {
 		"turn": false},
 	# A piece fitted to a room scan: its own parts (ScanParts); never offered in the editor's list.
 	"scanned": {"title": "Scanned piece", "group": "", "hidden": true, "params": {}},
+	# A clean piece standing for something scanned (ScanPieces): kind, size and colour.
+	"fitted": {"title": "Scanned furniture", "group": "", "hidden": true, "params": {}},
 	"platform": {"title": "Platform (raised floor)", "group": "Blocks",
 		"params": {"width": [2.0, 0.2, 30.0], "depth": [2.0, 0.2, 30.0], "height": [0.4, 0.05, 6.0],
 			"material": ["deck", "", ""]}},
@@ -114,6 +116,8 @@ static func can_turn(id: String) -> bool:
 static func clean_params(id: String, params) -> Dictionary:
 	if id == "scanned":
 		return ScanParts.clean(params)
+	if id == "fitted":
+		return ScanPieces.clean(params)
 	var out := {}
 	var spec: Dictionary = ITEMS.get(id, {}).get("params", {})
 	var given: Dictionary = params if params is Dictionary else {}
@@ -137,6 +141,7 @@ static func build(k: DetailKit, id: String, pos: Vector3, yaw: float, params: Di
 	var p := clean_params(id, params)
 	match id:
 		"scanned": ScanParts.build(k, pos, yaw, p)
+		"fitted": ScanPieces.build(k, pos, yaw, p)
 		"sofa": Furniture.sofa(k, pos, yaw, p.width)
 		"armchair": Furniture.armchair(k, pos, yaw)
 		"coffee_table": Furniture.coffee_table(k, pos, yaw, p.width, p.depth)

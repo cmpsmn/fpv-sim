@@ -23,6 +23,9 @@ var frame := Transform3D.IDENTITY
 ## relative to the box centre, world axes).
 var boxes: Array = []
 var rng := RandomNumberGenerator.new()
+## Furniture pieces use the CC0 models (tools/models) where they're built. Maps switch it
+## on one by one, as their layouts are checked against the models' sizes.
+var models := false
 var _mats := {}
 var _meshes := {}
 
@@ -311,26 +314,50 @@ func cyl_at(rt: float, rb: float, h: float, xf: Transform3D, key: String, solid 
 
 const MODEL_DIR := "res://assets/models/"
 static var _models := {}
+## Models whose fabric is not their biggest surface: the surface a tint goes on.
+const TINT_SURFACE := {"armchair_modern": 1}
 
 
 ## A furniture model (tools/models: a CC0 Poly Haven model as flat-colour mesh plus convex
 ## collision parts) at `pos`, turned `yaw` degrees. `fit`: target size per axis in metres
-## (0 keeps the model's own size on that axis). False if the model isn't there; callers
-## then build the piece from shapes.
-func model(piece: String, pos := Vector3.ZERO, yaw := 0.0, fit := Vector3.ZERO) -> bool:
+## (0 keeps the model's own size on that axis; `uniform` scales every axis alike, by the
+## mean of the axes given). False if the map doesn't use models (`models`) or the model
+## isn't built; callers then build the piece from shapes.
+## `tint`: a Color for the model's main surface (the one with most vertices), such as a
+## scanned sofa's own fabric colour.
+func model(piece: String, pos := Vector3.ZERO, yaw := 0.0, fit := Vector3.ZERO, uniform := false,
+		tint = null) -> bool:
+	if not models:
+		return false
 	var mesh := model_mesh(piece)
 	if mesh == null:
 		return false
 	var sz := mesh.get_aabb().size
 	var scl := Vector3.ONE
+	var sum := 0.0
+	var n := 0
 	for i in 3:
 		if fit[i] > 0.0 and sz[i] > 1e-3:
 			scl[i] = fit[i] / sz[i]
+			sum += scl[i]
+			n += 1
+	if uniform and n > 0:
+		scl = Vector3.ONE * (sum / n)
 	var xf := frame * Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)).scaled_local(scl), pos)
 	if parent:
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
 		mi.transform = xf
+		if tint is Color and mesh.get_surface_count() > 0:
+			var big := 0
+			for i in mesh.get_surface_count():
+				if mesh.surface_get_array_len(i) > mesh.surface_get_array_len(big):
+					big = i
+			big = clampi(int(TINT_SURFACE.get(piece, big)), 0, mesh.get_surface_count() - 1)
+			var src := mesh.surface_get_material(big)
+			var m: StandardMaterial3D = src.duplicate() if src is StandardMaterial3D else StandardMaterial3D.new()
+			m.albedo_color = tint
+			mi.set_surface_override_material(big, m)
 		if not bake_area.has_point(xf.origin):
 			mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 		parent.add_child(mi)

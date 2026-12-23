@@ -29,6 +29,11 @@ const MIN_LOOSE_SIZE := 0.05
 const MAX_LOOSE := 300
 const MAX_LOOSE_SIZE := 2.5
 const HUG := 0.035
+const MIN_THICKNESS := 0.012    # loose things thinner than this are scan noise
+const MAX_LOOSE_DIST := 0.015   # loose fits farther off than this are left out
+const MIN_LOOSE_COVER := 0.8    # ... and so are ones with less of their surface on the scan
+const LOOSE_MIN := 0.08         # loose things smaller than this are left out (m)
+const LOOSE_MAX := 1.2          # ... and so are bigger ones: no loose thing is that big
 
 
 ## `d`: the map from RoomPlanImport.from_scan (changed in place). `objects`: its boxes in the
@@ -83,11 +88,13 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 			lc.append(C[i])
 		var name: String = ob.cat if ob.cat != "" else "piece"
 		if ids.size() < MIN_PIECE_POINTS:
+			_unfitted(d, ob, replace)
 			report.append({"label": name, "model": "catalogue piece (too few scanned points)", "fit_cm": -1.0, "points": ids.size()})
 			continue
 		var f := ScanFit.new(lp, ln, lc)
 		var r := f.fit_piece(ob.cat, dim)
 		if r.is_empty() or r.dist * 100.0 > MAX_FIT_CM:
+			_unfitted(d, ob, replace)
 			report.append({"label": name, "model": "catalogue piece (fit %.1f cm off)" % (r.get("dist", 0.0) * 100.0),
 				"fit_cm": -1.0, "points": ids.size()})
 			for i in ids:
@@ -107,7 +114,11 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 		for q in r.parts:
 			if q.role in ["top", "seat", "mattress", "cushion", "board", "body", "frame"]:
 				tops.append(_top_of(q, to_map))
-		var item := _item(frame.origin, item_basis, r.parts, r.label, r.model, r.dist)
+		var item := _clean_piece(ob.cat, r, to_map, d.walls)
+		if item.is_empty():
+			# No clean piece for this kind of thing: RoomPlan's own catalogue piece stays.
+			report.append({"label": name, "model": "catalogue piece (no clean model)", "fit_cm": -1.0, "points": ids.size()})
+			continue
 		if ob.item >= 0:
 			replace[ob.item] = item
 		else:
@@ -119,6 +130,7 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 
 	# 3. The things lying around.
 	var loose := 0
+	var dropped := 0
 	for cl in _clusters(P, claimed):
 		if loose >= MAX_LOOSE:
 			warnings.append("More than %d loose things: the rest left out" % MAX_LOOSE)
@@ -157,13 +169,28 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 			for tp in tops:
 				if tp[0].has_point(Vector2(c.x, c.z)) and tp[1] <= lo.y + 0.01 and lo.y - tp[1] < 0.08:
 					support = tp[1]
+		# Thin as a sheet: a floor or wall patch the scan doubled, not a thing.
+		if _thickness(P, cl) < MIN_THICKNESS:
+			continue
 		var r := f.fit_loose(support)
 		if r.is_empty():
 			continue
+		# Only a thing that clearly is a box, a cylinder or a ball becomes one: anything else
+		# is left out rather than shown as a lump.
+		if not r.model in ["box", "cylinder", "ball"] or r.dist > MAX_LOOSE_DIST \
+				or f.covered(r.parts) < MIN_LOOSE_COVER:
+			dropped += 1
+			continue
 		f.colour_parts(r.parts)
-		added.append(_item(origin, Basis.IDENTITY, r.parts, "object", r.model, r.dist))
+		var it := _loose_piece(r.parts[0], origin)
+		if it.is_empty():
+			dropped += 1
+			continue
+		added.append(it)
 		loose += 1
 		report.append({"label": "object", "model": r.model, "fit_cm": snappedf(r.dist * 100.0, 0.1), "points": cl.size()})
+	if dropped > 0:
+		warnings.append("Left out %d loose things that are no clear box, cylinder or ball" % dropped)
 	d.items.append_array(added)
 	print("ScanRefine: %d points, %d pieces fitted, %d loose things, %d ms" % [P.size(), fitted, loose,
 		Time.get_ticks_msec() - t0])
@@ -182,6 +209,181 @@ static func _hugs(P: PackedVector3Array, cl: PackedInt32Array, fits: Array, at: 
 		if near >= cl.size() * 0.75:
 			return true
 	return false
+
+
+## How thin a cluster is: its narrowest spread (5th to 95th percentile) over 13 directions.
+static func _thickness(P: PackedVector3Array, cl: PackedInt32Array) -> float:
+	var thin := INF
+	var dirs := []
+	for x in [-1, 0, 1]:
+		for y in [-1, 0, 1]:
+			for z in [-1, 0, 1]:
+				var v := Vector3(x, y, z)
+				if v != Vector3.ZERO and (x > 0 or (x == 0 and y > 0) or (x == 0 and y == 0 and z > 0)):
+					dirs.append(v.normalized())
+	for dv in dirs:
+		var vals := PackedFloat32Array()
+		for i in cl:
+			vals.append(P[i].dot(dv))
+		vals.sort()
+		var a := int(vals.size() * 0.05)
+		thin = minf(thin, vals[vals.size() - 1 - a] - vals[a])
+	return thin
+
+
+# ---------------------------------------------------------------- clean pieces
+
+## What a scanned piece is drawn as (ScanPieces): [kind, style] for a RoomPlan category,
+## the fit's variant name and its size; [] when there is no clean piece for it.
+static func _kind(cat: String, model: String, w: float, h: float, d: float) -> Array:
+	match cat:
+		"sofa":
+			return ["sofa", "armchair" if w < 1.2 else ""]
+		"chair":
+			return ["chair", "armchair" if model.contains("arms") or w > 0.7 else ""]
+		"table":
+			if model.contains("round top"):
+				return ["table", "coffee_round" if h < 0.45 else "round"]
+			if h < 0.5:
+				return ["table", "coffee"]
+			return ["table", "side" if maxf(w, d) < 0.65 else ""]
+		"bed":
+			return ["bed", ""]
+		"storage":
+			if model.begins_with("shelves"):
+				return ["shelf", ""]
+			return ["cabinet", ""]
+		"television":
+			return ["tv", ""]
+		"refrigerator":
+			return ["fridge", ""]
+		"stove", "oven", "dishwasher", "sink":
+			return ["counter", cat]
+		"washerDryer":
+			return ["washer", ""]
+		"toilet":
+			return ["toilet", ""]
+		"bathtub":
+			return ["bathtub", ""]
+		"fireplace":
+			return ["fireplace", ""]
+	return []
+
+
+## The clean piece for a fitted one: kind from the category and the fit, size from the
+## fit's parts, colour from its main part. {} when there is none.
+static func _clean_piece(cat: String, r: Dictionary, to_map: Transform3D, walls: Array) -> Dictionary:
+	var lo := Vector3.INF
+	var hi := -Vector3.INF
+	for q in r.parts:
+		var e := _extent(q)
+		lo = lo.min(e[0])
+		hi = hi.max(e[1])
+	var size := hi - lo
+	var kd := _kind(cat, str(r.model), size.x, hi.y, size.z)
+	if kd.is_empty():
+		return {}
+	var main: Dictionary = r.parts[0]
+	for q in r.parts:
+		if q.role in ["seat", "top", "body", "cushion", "mattress", "frame", "board"]:
+			main = q
+			break
+	var mid: Vector3 = to_map * Vector3((lo.x + hi.x) / 2.0, 0.0, (lo.z + hi.z) / 2.0)
+	var x := to_map.basis.x
+	var yaw := rad_to_deg(atan2(-x.z, x.x))
+	var h := hi.y
+	var bottom := 0.0
+	if kd[0] == "tv":
+		h = size.y
+		bottom = maxf(0.0, lo.y)
+	return _fitted(kd, Vector3(mid.x, 0.0, mid.z), yaw, Vector3(size.x, h, size.z), bottom, main.get("c", Color(0.6, 0.6, 0.6)))
+
+
+## RoomPlan's box for a piece the scan can't fit: a clean piece of the box's size, its back
+## to the nearer wall. Kinds with no clean piece keep RoomPlan's catalogue piece.
+static func _unfitted(d: Dictionary, ob: Dictionary, replace: Dictionary) -> void:
+	if ob.item < 0:
+		return
+	var dim: Vector3 = ob.dim
+	var xf: Transform3D = ob.xf
+	var yaw := rad_to_deg(atan2(-xf.basis.x.z, xf.basis.x.x))
+	var w := dim.x
+	var dd := dim.z
+	if dim.z > dim.x and ob.cat != "bed":
+		yaw += 90.0
+		w = dim.z
+		dd = dim.x
+	var kd := _kind(ob.cat, "", w, dim.y, dd)
+	if kd.is_empty() or kd[0] in ["bed", "toilet"]:
+		return  # RoomPlan's own piece already is the clean one
+	var foot := Vector3(xf.origin.x, 0.0, xf.origin.z)
+	if kd[0] in ["sofa", "cabinet", "shelf", "fridge", "counter", "washer", "fireplace", "tv"]:
+		yaw = RoomPlanImport._back_to_wall(foot, yaw, dd, d.walls)
+	var bottom := maxf(0.0, xf.origin.y - dim.y / 2.0)
+	var h := dim.y if kd[0] == "tv" else dim.y + bottom
+	var c := Color(0.6, 0.6, 0.6)
+	var mat: String = RoomPlanImport.BOX_MATERIAL.get(ob.cat, "")
+	if mat != "":
+		c = DetailKit.PALETTE[mat][0]
+	replace[ob.item] = _fitted(kd, foot, yaw, Vector3(w, h, dd), bottom if kd[0] == "tv" else 0.0, c)
+
+
+static func _fitted(kd: Array, foot: Vector3, yaw: float, size: Vector3, bottom: float, c: Color) -> Dictionary:
+	return {"id": "fitted", "pos": [snappedf(foot.x, 0.001), snappedf(foot.y, 0.001), snappedf(foot.z, 0.001)],
+		"yaw": snappedf(wrapf(yaw, -180.0, 180.0), 0.01),
+		"params": {"kind": kd[0], "style": kd[1], "w": snappedf(size.x, 0.001), "h": snappedf(size.y, 0.001),
+			"d": snappedf(size.z, 0.001), "y": snappedf(bottom, 0.001),
+			"tint": [snappedf(c.r, 0.001), snappedf(c.g, 0.001), snappedf(c.b, 0.001)]}}
+
+
+## A loose thing as a clean box, cylinder or ball; {} when its size is out of range.
+static func _loose_piece(q: Dictionary, origin: Vector3) -> Dictionary:
+	var e := _extent(q)
+	var size: Vector3 = e[1] - e[0]
+	var big := maxf(size.x, maxf(size.y, size.z))
+	if big < LOOSE_MIN or big > LOOSE_MAX:
+		return {}
+	var c: Color = q.get("c", Color(0.6, 0.6, 0.6))
+	var at: Vector3 = origin + q.p
+	var bottom: float = e[0].y
+	match q.t:
+		"box", "rbox":
+			var x: Vector3 = q.b.x
+			return _fitted(["box", "soft" if q.soft else ""], Vector3(at.x, 0, at.z), rad_to_deg(atan2(-x.z, x.x)),
+				q.s, maxf(0.0, bottom), c)
+		"cyl":
+			var r := (float(q.rad) + float(q.rt)) / 2.0
+			return _fitted(["cylinder", ""], Vector3(at.x, 0, at.z), 0.0, Vector3(2 * r, q.h, 2 * r), maxf(0.0, bottom), c)
+		"ball":
+			return _fitted(["ball", ""], Vector3(at.x, 0, at.z), 0.0, Vector3.ONE * 2.0 * q.rad, maxf(0.0, bottom), c)
+	return {}
+
+
+## A part's corners' bounds in its piece's frame: [lo, hi].
+static func _extent(q: Dictionary) -> Array:
+	var lo := Vector3.INF
+	var hi := -Vector3.INF
+	var half := Vector3.ONE * 0.01
+	match q.t:
+		"box", "rbox":
+			half = q.s / 2.0
+		"cyl":
+			var r := maxf(q.rad, q.rt)
+			half = Vector3(r, q.h / 2.0, r)
+		"ball":
+			half = Vector3.ONE * q.rad
+		"hull":
+			for v in q.pts:
+				lo = lo.min(q.p + v)
+				hi = hi.max(q.p + v)
+			return [lo, hi]
+	for sx in [-1.0, 1.0]:
+		for sy in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				var w: Vector3 = q.p + q.b * Vector3(sx * half.x, sy * half.y, sz * half.z)
+				lo = lo.min(w)
+				hi = hi.max(w)
+	return [lo, hi]
 
 
 ## A part's plan footprint (map frame) and the height of its top.
@@ -313,21 +515,23 @@ static func _floor_grid(pos: PackedVector3Array, nrm: PackedVector3Array) -> Dic
 		var peak := 0
 		for b in keys:
 			peak = maxi(peak, h[b] + h.get(b + 1, 0) + h.get(b - 1, 0))
-		var first := -1
-		var best := -1
+		var found := false  # bins below the map's zero are negative: no -1 for "none"
+		var first := 0
+		var best := 0
 		var best_n := 0
 		for b in keys:
 			var n: int = h[b] + h.get(b + 1, 0) + h.get(b - 1, 0)
-			if first < 0 and (n < 8 or n < peak * 0.15):
+			if not found and (n < 8 or n < peak * 0.15):
 				continue
-			if first < 0:
+			if not found:
+				found = true
 				first = b
 			if b > first + 3:
 				break
 			if n > best_n:
 				best_n = n
 				best = b
-		if best >= 0:
+		if found:
 			# The mean of the three bins round it, not the bin's edge.
 			var sy := 0.0
 			for d in [-1, 0, 1]:

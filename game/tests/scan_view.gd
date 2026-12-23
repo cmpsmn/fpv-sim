@@ -60,7 +60,7 @@ func _run() -> void:
 	# 2. Inside: the four biggest fitted pieces, seen from the room's middle side.
 	var pieces := []
 	for it in d.items:
-		if it.id != "scanned" or it.params.label == "object":
+		if it.id != "fitted" or it.params.kind in ["box", "cylinder", "ball"]:
 			continue
 		var kk := DetailKit.new()
 		MapCatalogue.build(kk, it.id, FpvMap.v3(it.pos), it.yaw, it.params)
@@ -69,7 +69,7 @@ func _run() -> void:
 		for b in kk.boxes:
 			lo = lo.min(b[1].origin - b[0] / 2.0)
 			hi = hi.max(b[1].origin + b[0] / 2.0)
-		pieces.append([(hi.x - lo.x) * (hi.z - lo.z), (lo + hi) / 2.0, it.params.label])
+		pieces.append([(hi.x - lo.x) * (hi.z - lo.z), (lo + hi) / 2.0, it.params.kind])
 	pieces.sort_custom(func(a, b): return a[0] > b[0])
 	cam.fov = 80.0
 	var n := 0
@@ -90,8 +90,8 @@ func _run() -> void:
 	var fitted := 0
 	var things := 0
 	for it in d.items:
-		if it.id == "scanned":
-			if it.params.label == "object":
+		if it.id == "fitted":
+			if it.params.kind in ["box", "cylinder", "ball"]:
 				things += 1
 			else:
 				fitted += 1
