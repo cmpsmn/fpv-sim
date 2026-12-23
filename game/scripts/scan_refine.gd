@@ -342,6 +342,10 @@ static func _clean_piece(ob: Dictionary, r: Dictionary, to_map: Transform3D, wal
 		return {}
 	if kd[0] == "tv":
 		return _piece_from_box(ob, walls, tables)  # RoomPlan's box knows a screen best
+	if kd[0] in ["counter", "fridge", "washer"]:
+		# Kitchen units sit in RoomPlan's row: its box has the heading (a fit in a corner
+		# can take the end wall's).
+		return _piece_from_box(ob, walls, tables, colour)
 	var dim: Vector3 = ob.dim
 	var box_bottom: float = ob.xf.origin.y - dim.y / 2.0
 	if kd[0] in ["cabinet", "shelf", "fridge", "washer", "fireplace", "counter"] and (size.x * size.z < 0.55 * dim.x * dim.z
@@ -577,6 +581,10 @@ static func _kitchen_rows(items: Array) -> void:
 			var gap: float = FpvMap.v3(a.pos).distance_to(FpvMap.v3(b.pos)) - (a.params.w + b.params.w) / 2.0
 			if gap < 0.25:
 				group[find.call(j)] = find.call(i)
+	var all_fronts := []
+	for it in units:
+		if it.params.kind == "cabinet" or it.params.style in ["", "sink"]:
+			all_fronts.append(Color(it.params.tint[0], it.params.tint[1], it.params.tint[2]))
 	var rows := {}
 	for i in units.size():
 		var r = find.call(i)
@@ -601,7 +609,8 @@ static func _kitchen_rows(items: Array) -> void:
 		var yaw: float = wrapf(row[0].yaw + yaws[yaws.size() / 2], -180.0, 180.0)
 		var h: float = clampf(hs[hs.size() / 2], 0.85, 0.95)
 		var depth: float = clampf(ds[ds.size() / 2], 0.5, 0.7)
-		var c := ScanFit.median_colour(fronts) if not fronts.is_empty() else Color(0.95, 0.95, 0.93)
+		# One kitchen, one front colour (a corner unit alone in its row too).
+		var c := ScanFit.median_colour(all_fronts) if not all_fronts.is_empty() else Color(0.95, 0.95, 0.93)
 		# Backs in one line: the median of where each unit's back is.
 		var fwd := Basis(Vector3.UP, deg_to_rad(yaw)) * Vector3(0, 0, 1)
 		var backs := []
@@ -616,14 +625,30 @@ static func _kitchen_rows(items: Array) -> void:
 			it.yaw = snappedf(yaw, 0.01)
 			it.params.d = snappedf(depth, 0.001)
 			it.params.h = snappedf(h, 0.001)
-			if row.size() > 1:
-				it.params.tint = [snappedf(c.r, 0.001), snappedf(c.g, 0.001), snappedf(c.b, 0.001)]
+			it.params.tint = [snappedf(c.r, 0.001), snappedf(c.g, 0.001), snappedf(c.b, 0.001)]
 			if it.params.kind == "cabinet":
 				it.params.kind = "counter"
 				it.params.style = ""
 		# Small gaps between neighbours (RoomPlan's boxes a few cm short) closed.
 		var side := Basis(Vector3.UP, deg_to_rad(yaw)) * Vector3(1, 0, 0)
 		row.sort_custom(func(x, y): return FpvMap.v3(x.pos).dot(side) < FpvMap.v3(y.pos).dot(side))
+		# A plain unit mostly under a sink or a hob unit is the same unit, boxed twice.
+		for it in row.duplicate():
+			if it.params.style != "":
+				continue
+			for o in row:
+				if is_same(o, it) or o.params.style == "":
+					continue
+				var ov: float = minf(FpvMap.v3(it.pos).dot(side) + it.params.w / 2.0, FpvMap.v3(o.pos).dot(side) + o.params.w / 2.0) \
+					- maxf(FpvMap.v3(it.pos).dot(side) - it.params.w / 2.0, FpvMap.v3(o.pos).dot(side) - o.params.w / 2.0)
+				if ov > 0.5 * minf(it.params.w, o.params.w):
+					# The styled one takes the plain one's place and width.
+					if it.params.w > o.params.w:
+						o.params.w = it.params.w
+						o.pos = it.pos
+					it.params.kind = "drop"
+					row.erase(it)
+					break
 		for i in row.size() - 1:
 			var a: Dictionary = row[i]
 			var b: Dictionary = row[i + 1]
@@ -894,6 +919,21 @@ static func _prepare(d: Dictionary, xf: Transform3D, mesh: ScanMesh) -> Dictiona
 const FLOOR_CELL := 0.5
 
 
+## A wall along the outer edge of the plan's bounds (within 15 cm).
+static func _on_edge(walls: Array, a: Vector2, b: Vector2) -> bool:
+	var lo := Vector2(INF, INF)
+	var hi := -lo
+	for w in walls:
+		for p in [FpvMap.v2(w.a), FpvMap.v2(w.b)]:
+			lo = lo.min(p)
+			hi = hi.max(p)
+	for axis in [0, 1]:
+		for edge in [lo[axis], hi[axis]]:
+			if absf(a[axis] - edge) < 0.15 and absf(b[axis] - edge) < 0.15:
+				return true
+	return false
+
+
 ## Doors and openings to the outside (a balcony door, a window down to the floor) get
 ## glass: a side of the wall where the scan saw no floor is outside the home.
 static func _glaze_outside(d: Dictionary, seen: Dictionary) -> void:
@@ -919,7 +959,9 @@ static func _glaze_outside(d: Dictionary, seen: Dictionary) -> void:
 							found = true
 				if found:
 					sides += 1
-			if sides == 1:
+			# One side seen: outside on the other. Neither (a room the scan has no points in):
+			# outside when the wall is on the plan's outer edge.
+			if sides == 1 or (sides == 0 and _on_edge(d.walls, a, b)):
 				o.type = "window"
 				o.bottom = maxf(o.bottom, 0.05)
 

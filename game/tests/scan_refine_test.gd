@@ -284,6 +284,12 @@ func _rules() -> void:
 		{"a": [2.95, 0.0], "b": [5.0, 0.0], "height": 2.5, "thick": 0.12, "y0": 0.0, "material": "wall", "openings": []}]
 	RoomPlanImport._close_gaps(ws)
 	_check(ws.size() == 3 and absf(ws[2].a[0] - 2.0) < 0.01 and absf(ws[2].b[0] - 2.95) < 0.01, "a gap in a straight wall is closed")
+	# ... also where another wall meets its end round a corner.
+	var wk := [{"a": [0.0, 0.0], "b": [2.0, 0.0], "height": 2.5, "thick": 0.12, "y0": 0.0, "material": "wall", "openings": []},
+		{"a": [2.0, -2.5], "b": [2.0, 0.0], "height": 2.5, "thick": 0.12, "y0": 0.0, "material": "wall", "openings": []},
+		{"a": [2.95, 0.0], "b": [5.0, 0.0], "height": 2.5, "thick": 0.12, "y0": 0.0, "material": "wall", "openings": []}]
+	RoomPlanImport._close_gaps(wk)
+	_check(wk.size() == 4, "a gap next to a corner is closed (%d walls)" % wk.size())
 	# A door to where the scan saw no floor (a balcony) gets glass; one between rooms doesn't.
 	var seen := {}
 	for x in range(-8, 9):
@@ -294,6 +300,13 @@ func _rules() -> void:
 	ScanRefine._glaze_outside(gd, seen)
 	_check(gd.walls[0].openings[0].type == "window", "balcony door glazed")
 	_check(gd.walls[1].openings[0].type == "door", "inside door stays open")
+	# A room with no scan points at all: a door on the plan's outer edge is to the outside.
+	var ge := {"walls": [{"a": [-4.0, -3.0], "b": [-4.0, 3.0], "openings": [{"type": "door", "from": 1.0, "to": 2.0, "bottom": 0.0, "top": 2.0}]},
+		{"a": [-4.0, 3.0], "b": [4.0, 3.0], "openings": []}, {"a": [4.0, -3.0], "b": [4.0, 3.0], "openings": []},
+		{"a": [0.0, -3.0], "b": [0.0, 3.0], "openings": [{"type": "door", "from": 1.0, "to": 2.0, "bottom": 0.0, "top": 2.0}]}]}
+	ScanRefine._glaze_outside(ge, {Vector2i(100, 100): true})
+	_check(ge.walls[0].openings[0].type == "window" and ge.walls[3].openings[0].type == "door",
+		"unscanned room: outer door glazed, inner one open")
 	# A desk RoomPlan calls storage.
 	_check(ScanRefine._kind("storage", "", 2.35, 0.74, 0.76) == ["table", "desk"], "storage at desk height and depth is a desk")
 	# Bedside tables either side of a bed's head: an open pair, alike.

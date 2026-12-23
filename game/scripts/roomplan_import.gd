@@ -391,7 +391,7 @@ static func _wall_distance(walls: Array, p: Vector2) -> float:
 
 
 ## A straight wall RoomPlan left a piece out of (a gap under a metre between two walls in
-## one line, each end free): the piece put back, so no sky shows through.
+## one line, neither carried on past its end): the piece put back, so no sky shows through.
 static func _close_gaps(walls: Array) -> void:
 	var ends := []  # [point, wall index, direction away from the wall]
 	for i in walls.size():
@@ -399,14 +399,16 @@ static func _close_gaps(walls: Array) -> void:
 		var b := Vector2(walls[i].b[0], walls[i].b[1])
 		ends.append([a, i, (a - b).normalized()])
 		ends.append([b, i, (b - a).normalized()])
+	# An open end: no other wall at it carries on the way this one points (a wall meeting
+	# it round a corner doesn't close it).
 	var free := []
 	for e in ends:
-		var lone := true
+		var open := true
 		for f in ends:
-			if f[1] != e[1] and e[0].distance_to(f[0]) < 0.15:
-				lone = false
+			if f[1] != e[1] and e[0].distance_to(f[0]) < 0.15 and (-f[2]).dot(e[2]) > 0.97:
+				open = false
 				break
-		if lone:
+		if open:
 			free.append(e)
 	var used := {}
 	var add := []
