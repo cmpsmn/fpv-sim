@@ -103,6 +103,14 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 			ln.append(inv.basis * N[i])
 			lc.append(C[i])
 		var name: String = ob.cat if ob.cat != "" else "piece"
+		if ob.cat == "chair" and _phantom_chair(ob, P, claimed):
+			# Mostly under a desk with no back the scan saw: a bag or a bin there, no chair.
+			if ob.item >= 0:
+				replace[ob.item] = _fitted(["drop", ""], Vector3.ZERO, 0.0, Vector3.ONE, 0.0, Color.BLACK)
+			for i in ids:
+				claimed[i] = 1
+			report.append({"label": name, "model": "left out (under a desk, no back)", "fit_cm": -1.0, "points": ids.size()})
+			continue
 		if ids.size() < MIN_PIECE_POINTS:
 			_unfitted(d, ob, replace, tables)
 			report.append({"label": name, "model": "catalogue piece (too few scanned points)", "fit_cm": -1.0, "points": ids.size()})
@@ -152,6 +160,8 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 		for i in range(list.size() - 1, -1, -1):
 			if list[i].get("params", {}).get("kind", "") == "drop":
 				list.remove_at(i)
+
+	_desk_chairs(d.items, added, P, C, claimed, d.walls, tables)
 
 	# 3. The things lying around.
 	var loose := 0
@@ -381,12 +391,12 @@ static func _piece_colour(f: ScanFit, r: Dictionary, ob: Dictionary) -> Variant:
 		if c != null:
 			return c
 	if ob.cat == "chair":
-		# Its seat and back, not the desk it stands under or the floor round its feet.
+		# Its back, not a cushion on its seat, the desk it stands under or the floor.
 		var bottom: float = ob.xf.origin.y - ob.dim.y / 2.0
 		var frame := Transform3D(ob.xf.basis, Vector3(ob.xf.origin.x, 0.0, ob.xf.origin.z))
 		var cs := []
 		for i in f.pts.size():  # the fit's points are in that frame
-			if f.pts[i].y > bottom + 0.4 and not _in_table_box(frame * f.pts[i]):
+			if f.pts[i].y > bottom + 0.65 and not _in_table_box(frame * f.pts[i]):
 				cs.append(f.col[i])
 		var c = ScanFit.main_colour(cs)
 		if c != null:
@@ -522,6 +532,8 @@ static func _finish(kd: Array, foot: Vector3, yaw: float, w: float, d: float, bo
 			# made of it (clothes over a back, a pedestal leg).
 			if seat[2] == true:
 				kd = ["chair", "office"]
+				if c != null and c.get_luminance() < 0.3:
+					c = Color(0.08, 0.08, 0.09)  # a dark office chair is black (a jacket over it isn't)
 			elif seat[2] == false:
 				kd = ["chair", ""]
 	if c == null:
@@ -535,6 +547,113 @@ static func _fitted(kd: Array, foot: Vector3, yaw: float, size: Vector3, bottom:
 		"params": {"kind": kd[0], "style": kd[1], "w": snappedf(size.x, 0.001), "h": snappedf(size.y, 0.001),
 			"d": snappedf(size.z, 0.001), "y": snappedf(bottom, 0.001),
 			"tint": [snappedf(c.r, 0.001), snappedf(c.g, 0.001), snappedf(c.b, 0.001)]}}
+
+
+## A RoomPlan chair mostly inside a desk's plan with no back above 75 cm the scan saw
+## outside the desk: something dark under the desk, not a chair.
+static func _phantom_chair(ob: Dictionary, P: PackedVector3Array, claimed: PackedByteArray) -> bool:
+	var xf: Transform3D = ob.xf
+	var dim: Vector3 = ob.dim
+	var inside := 0
+	for i in 5:
+		for j in 5:
+			var l := Vector3((i / 4.0 - 0.5) * dim.x, 0, (j / 4.0 - 0.5) * dim.z)
+			var p := xf * l
+			for tb in _table_boxes:
+				if tb[2]:
+					var tl: Vector3 = tb[0].affine_inverse() * p
+					if absf(tl.x) < tb[1].x / 2.0 and absf(tl.z) < tb[1].z / 2.0:
+						inside += 1
+						break
+	if inside < 13:
+		return false
+	var bottom := xf.origin.y - dim.y / 2.0
+	var back := 0
+	var inv := xf.affine_inverse()
+	for i in P.size():
+		if P[i].y < bottom + 0.75 or P[i].y > bottom + 1.3:
+			continue
+		var l := inv * P[i]
+		if absf(l.x) < dim.x / 2.0 and absf(l.z) < dim.z / 2.0 and not _in_table_box(P[i]):
+			back += 1
+	return back < 30
+
+
+## A chair RoomPlan missed by a desk: a group of points, not part of any piece, within a
+## metre of the desk, 40 to 80 cm across, with a seat at 38 to 58 cm and a back to at
+## least 85 cm. It becomes an office chair at the desk, coloured by its back.
+static func _desk_chairs(items: Array, added: Array, P: PackedVector3Array, C: PackedColorArray,
+		claimed: PackedByteArray, walls: Array, tables: Array) -> void:
+	var pieces := []
+	for it in items + added:
+		if it.get("id", "") == "fitted" and not it.params.kind in ["box", "cylinder", "ball", "drop"]:
+			pieces.append(it)
+	for tb in _table_boxes:
+		if not tb[2]:
+			continue
+		var xf: Transform3D = tb[0]
+		var dim: Vector3 = tb[1]
+		var inv := xf.affine_inverse()
+		var cells := {}
+		for i in P.size():
+			if claimed[i] != 0 or P[i].y < 0.05 or P[i].y > 1.3:
+				continue
+			var l := inv * P[i]
+			if absf(l.x) > dim.x / 2.0 + 1.0 or absf(l.z) > dim.z / 2.0 + 1.0:
+				continue
+			if _in_table_box(P[i]) or _in_any(pieces, P[i], 0.08):
+				continue
+			var key := Vector3i((P[i] / 0.06).floor())
+			if not cells.has(key):
+				cells[key] = []
+			cells[key].append(i)
+		var seen := {}
+		for k0 in cells:
+			if seen.has(k0):
+				continue
+			seen[k0] = true
+			var group := []
+			var stack := [k0]
+			while not stack.is_empty():
+				var k1: Vector3i = stack.pop_back()
+				group.append_array(cells[k1])
+				for dx in [-1, 0, 1]:
+					for dy in [-1, 0, 1]:
+						for dz in [-1, 0, 1]:
+							var nk: Vector3i = k1 + Vector3i(dx, dy, dz)
+							if cells.has(nk) and not seen.has(nk):
+								seen[nk] = true
+								stack.append(nk)
+			if group.size() < 200:
+				continue
+			var lo := Vector3.INF
+			var hi := -Vector3.INF
+			var seat := 0
+			var cs := []
+			for i in group:
+				lo = lo.min(P[i])
+				hi = hi.max(P[i])
+				if P[i].y > 0.38 and P[i].y < 0.58:
+					seat += 1
+				if P[i].y > 0.65:
+					cs.append(C[i])
+			var ext := hi - lo
+			if ext.x < 0.4 or ext.z < 0.4 or ext.x > 0.8 or ext.z > 0.8 or hi.y < 0.85 or seat < 40:
+				continue
+			var foot := Vector3((lo.x + hi.x) / 2.0, 0.0, (lo.z + hi.z) / 2.0)
+			var taken := false
+			for it in pieces:
+				if it.params.kind == "chair" and Vector2(it.pos[0] - foot.x, it.pos[2] - foot.z).length() < 0.45:
+					taken = true
+			if taken:
+				continue
+			var c = ScanFit.main_colour(cs)
+			var chair := _finish(["chair", "office"], foot, 0.0, minf(ext.x, ext.z), minf(ext.x, ext.z), 0.0,
+				minf(hi.y, 1.15), c, walls, tables)
+			added.append(chair)
+			pieces.append(chair)
+			for i in group:
+				claimed[i] = 1
 
 
 ## A coffee table in front of a sofa: RoomPlan has no such category, and a glass top

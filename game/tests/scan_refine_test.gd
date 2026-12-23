@@ -372,6 +372,40 @@ func _rules() -> void:
 	if cadded2.size() == 1:
 		_near_v(cadded2[0].params.d, 0.66, 0.08, "coffee table from far legs reaches the sofa")
 	# A desk RoomPlan calls storage.
+	# A chair RoomPlan put under a desk with no back seen is left out; a white office chair
+	# it missed beside the desk is found.
+	var saved: Array = ScanRefine._table_boxes
+	ScanRefine._table_boxes = [[Transform3D(Basis(), Vector3(-1.4, 0.37, -0.6)), Vector3(1.6, 0.74, 0.7), true]]
+	var dp := PackedVector3Array()
+	var dc := PackedColorArray()
+	for i in 60:  # something dark under the desk
+		dp.append(Vector3(randf_range(-1.8, -1.45), randf_range(0.05, 0.55), randf_range(-0.46, -0.3)))
+		dc.append(Color(0.1, 0.1, 0.1))
+	for i in 900:  # the white chair: seat at 0.47 m, back up to 1.1 m on its far side
+		var u := randf()
+		if u < 0.5:
+			dp.append(Vector3(randf_range(-1.2, -0.7), randf_range(0.44, 0.5), randf_range(-0.2, 0.25)))
+		elif u < 0.85:
+			dp.append(Vector3(randf_range(-1.2, -0.7), randf_range(0.5, 1.1), randf_range(0.18, 0.26)))
+		else:
+			dp.append(Vector3(-0.95 + randf_range(-0.03, 0.03), randf_range(0.06, 0.44), randf_range(-0.03, 0.03)))
+		dc.append(Color(0.62, 0.62, 0.6))
+	var dcl := PackedByteArray()
+	dcl.resize(dp.size())
+	dcl.fill(0)
+	var ghost := {"cat": "chair", "xf": Transform3D(Basis(), Vector3(-1.68, 0.36, -0.43)), "dim": Vector3(0.61, 0.72, 0.72)}
+	_check(ScanRefine._phantom_chair(ghost, dp, dcl), "a chair under a desk with no back is left out")
+	var real := {"cat": "chair", "xf": Transform3D(Basis(), Vector3(-0.95, 0.55, 0.02)), "dim": Vector3(0.55, 1.1, 0.5)}
+	_check(not ScanRefine._phantom_chair(real, dp, dcl), "a chair beside a desk stays")
+	var dadded := []
+	ScanRefine._desk_chairs([], dadded, dp, dc, dcl, [], [Vector3(-1.4, 0.37, -0.6)])
+	_check(dadded.size() == 1, "the missed chair by the desk is found (%d)" % dadded.size())
+	if dadded.size() == 1:
+		var dch: Dictionary = dadded[0]
+		_check(dch.params.kind == "chair" and dch.params.style == "office", "it is an office chair (%s)" % [dch.params])
+		_check(absf(dch.pos[0] + 0.95) < 0.15, "it stands where the scan has it (%s)" % [dch.pos])
+		_check(dch.params.tint[0] > 0.5, "it is light, from its back (%s)" % [dch.params.tint])
+	ScanRefine._table_boxes = saved
 	_check(ScanRefine._kind("storage", "", 2.35, 0.74, 0.76) == ["table", "desk"], "storage at desk height and depth is a desk")
 	# Bedside tables either side of a bed's head: an open pair, alike.
 	var bed := ScanRefine._fitted(["bed", ""], Vector3(0, 0, 0), 0.0, Vector3(1.6, 0.8, 2.1), 0.0, beige)
