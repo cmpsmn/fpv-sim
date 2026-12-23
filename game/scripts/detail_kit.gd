@@ -58,6 +58,9 @@ const PALETTE := {
 	"curtain": [Color(0.88, 0.85, 0.78), "fabric", 0.08, 1.0, 0.0],
 	"sky": [Color(0.75, 0.86, 1.0), "", 1.0, 1.0, 1.6],
 	"tree": [Color(0.3, 0.45, 0.28), "", 1.0, 1.0, 0.9],
+	# Scanned pieces (ScanParts): plain colour from the scan, hard or soft (fabric) finish.
+	"scan": [Color(0.7, 0.7, 0.7), "", 1.0, 0.6, 0.0],
+	"scan_soft": [Color(0.7, 0.7, 0.7), "", 1.0, 0.95, 0.0],
 	"art1": [Color(0.75, 0.42, 0.3), "", 1.0, 0.9, 0.0],
 	"art2": [Color(0.25, 0.35, 0.45), "", 1.0, 0.9, 0.0],
 	"art3": [Color(0.85, 0.75, 0.55), "", 1.0, 0.9, 0.0],
@@ -206,7 +209,7 @@ func box(size: Vector3, pos: Vector3, key: String, rot := Vector3.ZERO, solid :=
 ## A cylinder or cone (rt top radius, rb bottom radius). Open ones (caps false) are
 ## lamp shades, drawn from both sides.
 func cyl(rt: float, rb: float, h: float, pos: Vector3, key: String, rot := Vector3.ZERO,
-		solid := true, caps := true) -> MeshInstance3D:
+		solid := true, caps := true, col = null) -> MeshInstance3D:
 	var xf := frame * xform(pos, rot)
 	var r := maxf(rt, rb)
 	_collide(Vector3(2 * r, h, 2 * r), xf, key, solid, 1, Vector2(rt, rb))
@@ -220,7 +223,7 @@ func cyl(rt: float, rb: float, h: float, pos: Vector3, key: String, rot := Vecto
 	c.rings = 1
 	c.cap_top = caps
 	c.cap_bottom = caps
-	return _inst(c, xf, mat(key, null, not caps))
+	return _inst(c, xf, mat(key, col, not caps))
 
 
 ## A triangular prism (gables, pediments): `size` x wide, y high (apex on top), z deep.
@@ -236,7 +239,7 @@ func prism(size: Vector3, pos: Vector3, key: String, rot := Vector3.ZERO, solid 
 
 ## A sphere stretched by `scl` (leaves, cushions, fruit).
 func ball(rad: float, pos: Vector3, key: String, scl := Vector3.ONE, rot := Vector3.ZERO,
-		solid := false) -> MeshInstance3D:
+		solid := false, col = null) -> MeshInstance3D:
 	var xf := frame * xform(pos, rot)
 	var s := Vector3(scl)
 	if s.x == s.y and s.y == s.z:
@@ -255,7 +258,32 @@ func ball(rad: float, pos: Vector3, key: String, scl := Vector3.ONE, rot := Vect
 	sm.height = rad * 2
 	sm.radial_segments = 20 if rad > 1.0 else (14 if rad > 0.05 else 10)
 	sm.rings = 10 if rad > 1.0 else (7 if rad > 0.05 else 5)
-	return _inst(sm, xf, mat(key))
+	return _inst(sm, xf, mat(key, col))
+
+
+## A convex hull round `pts` (relative to `pos`): scanned things that are no simple shape.
+## Its collision is the same hull.
+func hull(pts: PackedVector3Array, pos: Vector3, key: String, col = null, solid := true) -> MeshInstance3D:
+	var h := ScanHull.hull(pts, 64)
+	if h.is_empty():
+		return null
+	var xf := frame * Transform3D(Basis.IDENTITY, pos)
+	if solid:
+		var world := PackedVector3Array()
+		var lo := Vector3.INF
+		var hi := -Vector3.INF
+		for v in h.points:
+			var w: Vector3 = xf * v
+			world.append(w)
+			lo = lo.min(w)
+			hi = hi.max(w)
+		var c := (lo + hi) / 2.0
+		for j in world.size():
+			world[j] -= c
+		boxes.append([hi - lo, Transform3D(Basis(), c), key, true, 3, Vector2.ZERO, world])
+	if not parent:
+		return null
+	return _inst(ScanHull.mesh(h), xf, mat(key, col))
 
 
 ## Mesh with an explicit transform (chairs built in their own frame).

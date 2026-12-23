@@ -140,7 +140,8 @@ func _catalogue() -> void:
 		MapCatalogue.build(k, id, Vector3(1, 0, 2), 30.0, {}, 2.6, gates)
 		var o := MapCatalogue.outline(id, {})
 		_check(not o.is_empty(), "%s has an outline" % id)
-		_check(MapCatalogue.ITEMS[id].group in MapCatalogue.GROUPS, "%s is in a known group" % id)
+		_check(MapCatalogue.ITEMS[id].group in MapCatalogue.GROUPS or MapCatalogue.ITEMS[id].get("hidden", false),
+			"%s is in a known group" % id)
 		if id == "gate":
 			_check(gates.size() == 1, "gate item registers a timed gate")
 

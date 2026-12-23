@@ -165,6 +165,19 @@ file in it (game/scripts/fpv_map.gd describes the format). The sports hall ships
 game/maps/hall.json in the same format; game/tools/convert_builtin_map.gd converts the
 other box maps.
 
+### Scan a real room with an iPhone
+
+`ios/` holds FPV Scan, the iPhone companion app (LiDAR iPhone or iPad, iOS 17; install it
+from Xcode with a free Apple ID, see ios/README.md). It scans a room in two passes, the
+walls and furniture with Apple's RoomPlan, then the details close up, showing on a live
+plan what has been scanned, and exports a zip with the room, the coloured LiDAR mesh and
+the camera poses. Import the zip in the map editor: the importer builds the walls, doors
+and windows, then fits a model to every piece of furniture (tables on legs, pedestals or
+end panels, chairs with or without arms, sofas, beds, open shelves) and to the things
+lying around (boxes, cylinders, balls, or a convex hull), refining each until it matches
+the scan, coloured like the real thing (game/scripts/scan_refine.gd, scan_fit.gd). A
+plain RoomPlan JSON still imports, with catalogue furniture at the scanned sizes.
+
 ## Drones
 
 A drone is a folder under `drones/`: `drone.json` (frame, motor, prop, battery, weights)

@@ -408,14 +408,47 @@ func _on_file(path: String) -> void:
 		"underlay":
 			set_underlay_file(path)
 		"import":
-			var r := FpvMap.import_file(path)
-			if r.ok:
-				load_map(r.id)
-				_say("Imported %s" % data.title + (" (%s)" % "; ".join(r.warnings) if not r.warnings.is_empty() else ""))
+			if path.get_extension().to_lower() == "zip":
+				# A scan with its LiDAR mesh takes a while to fit: do it off the main thread.
+				_say("Fitting the furniture and the things lying around to the scan…")
+				WorkerThreadPool.add_task(func():
+					var res := FpvMap.import_file(path)
+					_after_import.call_deferred(res))
 			else:
-				_say("Import failed: %s" % r.error)
+				_after_import(FpvMap.import_file(path))
 		"export":
 			export_to(path, _export_underlay.button_pressed)
+
+
+func _after_import(r: Dictionary) -> void:
+	if not r.ok:
+		_say("Import failed: %s" % r.error)
+		return
+	load_map(r.id)
+	var text := "Imported %s" % data.title
+	var report: Array = r.get("report", [])
+	if not report.is_empty():
+		var pieces := 0
+		var things := 0
+		var kept := 0
+		var sum := 0.0
+		for e in report:
+			if e.fit_cm < 0.0:
+				kept += 1
+				continue
+			sum += e.fit_cm
+			if e.label == "object":
+				things += 1
+			else:
+				pieces += 1
+		text += ": %d pieces fitted to the scan, %d things lying around" % [pieces, things]
+		if pieces + things > 0:
+			text += " (on average %.1f cm off)" % (sum / (pieces + things))
+		if kept > 0:
+			text += ", %d left as catalogue pieces" % kept
+	if not r.warnings.is_empty():
+		text += " (%s)" % "; ".join(r.warnings)
+	_say(text)
 
 
 func _on_export() -> void:
@@ -551,6 +584,8 @@ func _fill_catalogue() -> void:
 		gi.set_custom_color(0, GROUP_COLORS.get(g, Color.WHITE))
 		groups[g] = gi
 	for id in MapCatalogue.ITEMS:
+		if MapCatalogue.ITEMS[id].get("hidden", false):
+			continue
 		var it := _catalogue.create_item(groups[MapCatalogue.ITEMS[id].group])
 		it.set_text(0, MapCatalogue.title(id))
 		it.set_metadata(0, id)
@@ -1230,7 +1265,10 @@ func _build_props() -> void:
 			_num_field("Top", o.top, 0.2, 20.0, 0.05, "m", func(v): o.top = clampf(v, o.bottom + 0.1, data.walls[sel.i].height))
 		"item":
 			var it: Dictionary = data.items[sel.i]
-			_info("Piece", MapCatalogue.title(it.id))
+			if it.id == "scanned":
+				_info("Scanned %s" % it.params.label, "%s, fits the scan to %.1f cm" % [it.params.model, it.params.fit_cm])
+			else:
+				_info("Piece", MapCatalogue.title(it.id))
 			if MapCatalogue.can_turn(it.id):
 				_num_field("Heading", it.yaw, -180.0, 180.0, 1.0, "°", func(v): it.yaw = v)
 			_num_field("Above the floor", it.pos[1], 0.0, 50.0, 0.05, "m", func(v): it.pos[1] = v)

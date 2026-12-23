@@ -41,8 +41,11 @@ static func looks_like_roomplan(v) -> bool:
 
 ## Reads a RoomPlan .json, or the first RoomPlan JSON in a .zip. Returns {ok, error, data,
 ## warnings} like FpvMap.read_file, data being a cleaned fpvmap.
-static func read_file(path: String, title := "") -> Dictionary:
-	var res := {"ok": false, "error": "", "data": {}, "warnings": []}
+## With `refine` and a LiDAR mesh in the zip (FPV Scan app), ScanRefine fits furniture
+## models and the things lying around to it; res.report then lists what it fitted.
+static func read_file(path: String, title := "", refine := true) -> Dictionary:
+	var res := {"ok": false, "error": "", "data": {}, "warnings": [], "report": []}
+	var mesh: ScanMesh = null
 	if not FileAccess.file_exists(path):
 		res.error = "File not found: %s" % path
 		return res
@@ -81,6 +84,18 @@ static func read_file(path: String, title := "") -> Dictionary:
 			if looks_like_roomplan(v):
 				parsed = v
 				break
+		# The LiDAR mesh of an FPV Scan capture (ios/), next to the room.
+		if refine:
+			for n in names.slice(0, MAX_ZIP_ENTRIES):
+				if n.get_file().to_lower() == "mesh.ply":
+					var bytes := zip.read_file(n)
+					if bytes.size() <= ScanMesh.MAX_VERTICES * 40:
+						mesh = ScanMesh.new()
+						var err := mesh.parse(bytes)
+						if err != "":
+							res.warnings.append(err)
+							mesh = null
+					break
 		zip.close()
 		if parsed == null:
 			res.error = "No RoomPlan room scan (JSON) found in the zip"
@@ -91,7 +106,12 @@ static func read_file(path: String, title := "") -> Dictionary:
 	if title == "":
 		title = path.get_file().get_basename().capitalize()
 	var r := from_scan(parsed, title)
-	res.warnings = r.warnings
+	res.warnings.append_array(r.warnings)
+	if mesh != null and mesh.size() > 0:
+		var rr := ScanRefine.refine(r.data, r.objects, r.xf, mesh)
+		res.report = rr.report
+		res.warnings.append_array(rr.warnings)
+		r.data.description = "Scanned with FPV Scan (iPhone LiDAR); furniture and objects fitted to the scan."
 	res.data = FpvMap.clean(r.data, res.warnings)
 	res.ok = true
 	return res
@@ -197,14 +217,21 @@ static func from_scan(src: Dictionary, title := "Scanned room") -> Dictionary:
 		if ob.cat == "table":
 			tables.append(to_map.call(ob.xf.origin))
 	var counts := {}
+	var objects := []
 	for ob in parts.objects:
 		var it := _item(ob, to_map, turn_deg, d.walls, tables, floor_y)
+		# Each piece's box in the map frame (upright, its own heading), for ScanRefine.
+		var yaw := _heading(ob.xf) + turn
+		objects.append({"cat": ob.cat, "dim": ob.dim, "item": d.items.size() if not it.is_empty() else -1,
+			"xf": Transform3D(Basis(Vector3.UP, yaw), to_map.call(ob.xf.origin))})
 		if it.is_empty():
 			continue
 		d.items.append(it)
 		counts[ob.cat] = counts.get(ob.cat, 0) + 1
 	d.spawn = _spawn(d, lo - mid, hi - mid)
-	return {"data": d, "warnings": warnings, "counts": counts}
+	# xf: ARKit's world frame (the scan's) into the map's.
+	return {"data": d, "warnings": warnings, "counts": counts, "objects": objects,
+		"xf": Transform3D(rot, shift)}
 
 
 # ---------------------------------------------------------------- reading RoomPlan

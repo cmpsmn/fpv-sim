@@ -464,7 +464,7 @@ static func import_file(src: String) -> Dictionary:
 	var err := write_file(user_path(id), r.data, r.images.get("thumbnail", null), r.images.get("underlay", null))
 	if err != OK:
 		return {"ok": false, "error": "Could not save the map (%s)" % error_string(err), "id": "", "warnings": r.warnings}
-	return {"ok": true, "error": "", "id": id, "warnings": r.warnings}
+	return {"ok": true, "error": "", "id": id, "warnings": r.warnings, "report": r.get("report", [])}
 
 
 ## Reads a built-in or user map by id; {} when it is missing or broken.
@@ -579,9 +579,9 @@ static func build(k: DetailKit, d: Dictionary, gates: Array = []) -> void:
 			"rbox":
 				k.rbox(v3(s.size), pos, s.material, 0.02, rot, s.solid, col)
 			"cylinder":
-				k.cyl(s.radius_top, s.radius, s.height, pos, s.material, rot, s.solid)
+				k.cyl(s.radius_top, s.radius, s.height, pos, s.material, rot, s.solid, true, col)
 			"sphere":
-				k.ball(s.radius, pos, s.material, Vector3.ONE, rot, s.solid)
+				k.ball(s.radius, pos, s.material, Vector3.ONE, rot, s.solid, col)
 	var ceiling := size.y
 	for it in d.items:
 		MapCatalogue.build(k, it.id, v3(it.pos), it.yaw, it.params, ceiling, gates)

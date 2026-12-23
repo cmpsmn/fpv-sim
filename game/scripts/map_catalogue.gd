@@ -4,7 +4,8 @@ extends RefCounted
 ## stands for one Furniture piece (or a simple prop) with a few size settings, so a saved
 ## map holds only ids, positions, headings and numbers, never code or meshes.
 ##
-## ITEMS: id -> {title, group, params: {name: [default, min, max]}, turn: can be turned}.
+## ITEMS: id -> {title, group, params: {name: [default, min, max]}, turn: can be turned,
+## hidden: not offered in the editor's list}.
 ## A param whose default is a String is a material choice from `choices`.
 ## Saved maps refer to these ids: rename or drop one only with a converter for old maps.
 
@@ -80,6 +81,8 @@ const ITEMS := {
 	"pillar": {"title": "Round pillar", "group": "Blocks",
 		"params": {"radius": [0.3, 0.02, 3.0], "height": [2.5, 0.1, 15.0], "material": ["concrete", "", ""]},
 		"turn": false},
+	# A piece fitted to a room scan: its own parts (ScanParts); never offered in the editor's list.
+	"scanned": {"title": "Scanned piece", "group": "", "hidden": true, "params": {}},
 	"platform": {"title": "Platform (raised floor)", "group": "Blocks",
 		"params": {"width": [2.0, 0.2, 30.0], "depth": [2.0, 0.2, 30.0], "height": [0.4, 0.05, 6.0],
 			"material": ["deck", "", ""]}},
@@ -109,6 +112,8 @@ static func can_turn(id: String) -> bool:
 ## The item's settings with defaults filled in and every number clamped to its range;
 ## unknown settings are dropped.
 static func clean_params(id: String, params) -> Dictionary:
+	if id == "scanned":
+		return ScanParts.clean(params)
 	var out := {}
 	var spec: Dictionary = ITEMS.get(id, {}).get("params", {})
 	var given: Dictionary = params if params is Dictionary else {}
@@ -131,6 +136,7 @@ static func build(k: DetailKit, id: String, pos: Vector3, yaw: float, params: Di
 		ceiling := 2.6, gates = null) -> void:
 	var p := clean_params(id, params)
 	match id:
+		"scanned": ScanParts.build(k, pos, yaw, p)
 		"sofa": Furniture.sofa(k, pos, yaw, p.width)
 		"armchair": Furniture.armchair(k, pos, yaw)
 		"coffee_table": Furniture.coffee_table(k, pos, yaw, p.width, p.depth)
