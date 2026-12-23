@@ -529,11 +529,15 @@ static func _coffee_tables(items: Array, added: Array, P: PackedVector3Array, C:
 		if it.get("id", "") == "fitted" and it.params.kind == "sofa":
 			sofas.append(it)
 	sofas.sort_custom(func(a, b): return a.params.w > b.params.w)
+	var pieces := []  # everything fitted that stands: its stray points are its own
+	for it in items + added:
+		if it.get("id", "") == "fitted" and not it.params.kind in ["box", "cylinder", "ball"]:
+			pieces.append(it)
 	var made := []
 	for so in sofas:
 		var bs := Basis(Vector3.UP, deg_to_rad(so.yaw))
 		var ps := FpvMap.v3(so.pos)
-		# The points in front, then the biggest connected group of them (6 cm cells): one
+		# The points in front (not on any other piece), grouped in 6 cm cells: one
 		# table, not a lamp or a dining table's leg at the edge of the area.
 		var cells := {}
 		for i in P.size():
@@ -541,13 +545,15 @@ static func _coffee_tables(items: Array, added: Array, P: PackedVector3Array, C:
 			if claimed[i] != 0 or P[i].y < 0.25 or P[i].y > 0.6:
 				continue
 			var l: Vector3 = bs.transposed() * (P[i] - ps)
-			if absf(l.x) > so.params.w / 2.0 or l.z < so.params.d / 2.0 + 0.2 or l.z > so.params.d / 2.0 + 1.4:
+			if absf(l.x) > so.params.w / 2.0 or l.z < so.params.d / 2.0 or l.z > so.params.d / 2.0 + 1.4:
 				continue
+			if _in_any(pieces, P[i], 0.1, so):
+				continue  # a sofa's own seat (a corner sofa's other side), a table's leg
 			var key := Vector3i((l / 0.06).floor())
 			if not cells.has(key):
 				cells[key] = []
 			cells[key].append([l, P[i].y, C[i]])
-		var best := []
+		var groups := []
 		var seen := {}
 		for k0 in cells:
 			if seen.has(k0):
@@ -565,8 +571,18 @@ static func _coffee_tables(items: Array, added: Array, P: PackedVector3Array, C:
 							if cells.has(nk) and not seen.has(nk):
 								seen[nk] = true
 								stack.append(nk)
-			if group.size() > best.size():
-				best = group
+			groups.append(group)
+		# A glass top leaves only legs: the biggest group and every group within 1.2 m of it
+		# that is as tall.
+		groups.sort_custom(func(x, y): return x.size() > y.size())
+		var best := []
+		if not groups.is_empty():
+			var c0 := _centroid(groups[0])
+			var t0 := _top_y(groups[0])
+			for g in groups:
+				# Another leg reaches as high as the first (a cushion or a toy doesn't).
+				if g.size() >= 8 and _centroid(g).distance_to(c0) < 1.2 and absf(_top_y(g) - t0) < 0.08:
+					best.append_array(g)
 		if best.size() < 30:
 			continue
 		var xs := PackedFloat32Array()
@@ -614,9 +630,36 @@ static func _coffee_tables(items: Array, added: Array, P: PackedVector3Array, C:
 				filled[Vector2i(int(floor(e[0].x / 0.1)), int(floor(e[0].z / 0.1)))] = true
 		var inner := maxf(1.0, (w - 0.16) * (dd - 0.16) / 0.01)
 		var style := "glass" if filled.size() < inner * 0.3 else "coffee"
+		if style == "glass":
+			c = Color(0.4, 0.22, 0.13)  # window light bleaches thin legs in the photos: wood
 		added.append(_fitted(["table", style], Vector3(mid.x, 0, mid.z), so.yaw, Vector3(w, h, dd), 0.0,
 			c if c != null else Color(0.45, 0.33, 0.22)))
 		made.append(rect)
+
+
+static func _top_y(g: Array) -> float:
+	var t := -INF
+	for e in g:
+		t = maxf(t, e[1])
+	return t
+
+
+static func _centroid(g: Array) -> Vector2:
+	var c := Vector2.ZERO
+	for e in g:
+		c += Vector2(e[0].x, e[0].z)
+	return c / maxf(1.0, g.size())
+
+
+## Is `p` inside any of these pieces' plan outlines grown by `grow`?
+static func _in_any(pieces: Array, p: Vector3, grow: float, skip = null) -> bool:
+	for it in pieces:
+		if it == skip:
+			continue
+		var l: Vector3 = Basis(Vector3.UP, deg_to_rad(it.yaw)).transposed() * (p - FpvMap.v3(it.pos))
+		if absf(l.x) <= it.params.w / 2.0 + grow and absf(l.z) <= it.params.d / 2.0 + grow:
+			return true
+	return false
 
 
 ## A chair pushed under a table only as far as its seat: its back stays outside the

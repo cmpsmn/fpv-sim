@@ -7,6 +7,7 @@ extends RefCounted
 ## {kind, style, w, h, d (metres: width along x, height, depth along z), y (bottom above the
 ## floor), tint [r, g, b]}. The piece faces +z, its back at -z, its foot point at the middle.
 
+const BRASS := Color(0.78, 0.6, 0.3)
 const KINDS := ["sofa", "chair", "table", "bed", "cabinet", "shelf", "tv", "fridge", "counter", "basin",
 	"washer", "toilet", "bathtub", "fireplace", "box", "cylinder", "ball", "plant"]
 const STYLES := ["", "armchair", "office", "glass", "dining", "round", "coffee", "coffee_round", "side", "desk", "drawers", "row",
@@ -127,10 +128,10 @@ static func _table(k: DetailKit, style: String, w: float, h: float, d: float, c:
 		# A glass top in a thin brass frame on four wooden legs in `c`.
 		k.box(Vector3(w - 0.03, 0.012, d - 0.03), Vector3(0, h - 0.015, 0), "glass", Vector3.ZERO, true)
 		for sz in [-1.0, 1.0]:
-			k.box(Vector3(w, 0.02, 0.015), Vector3(0, h - 0.01, sz * (d / 2.0 - 0.0075)), "gold", Vector3.ZERO, false)
-			k.box(Vector3(w - 0.06, 0.012, 0.012), Vector3(0, 0.12, sz * (d / 2.0 - 0.04)), "gold", Vector3.ZERO, false)
+			k.rbox(Vector3(w, 0.02, 0.015), Vector3(0, h - 0.01, sz * (d / 2.0 - 0.0075)), "lacquer", 0.003, Vector3.ZERO, false, BRASS)
+			k.rbox(Vector3(w - 0.06, 0.012, 0.012), Vector3(0, 0.12, sz * (d / 2.0 - 0.04)), "lacquer", 0.003, Vector3.ZERO, false, BRASS)
 		for sx in [-1.0, 1.0]:
-			k.box(Vector3(0.015, 0.02, d), Vector3(sx * (w / 2.0 - 0.0075), h - 0.01, 0), "gold", Vector3.ZERO, false)
+			k.rbox(Vector3(0.015, 0.02, d), Vector3(sx * (w / 2.0 - 0.0075), h - 0.01, 0), "lacquer", 0.003, Vector3.ZERO, false, BRASS)
 			for sz in [-1.0, 1.0]:
 				k.rbox(Vector3(0.05, h - 0.02, 0.05), Vector3(sx * (w / 2.0 - 0.04), (h - 0.02) / 2.0, sz * (d / 2.0 - 0.04)),
 					"oak", 0.01, Vector3.ZERO, true, c)
@@ -199,10 +200,10 @@ static func _doors(k: DetailKit, w: float, h: float, d: float, c: Color, plinth:
 static func _open_stand(k: DetailKit, w: float, h: float, d: float, c: Color) -> void:
 	k.solid_only(Vector3(w, h, d), Vector3(0, h / 2.0, 0))
 	for x in [-w / 2.0 + 0.01, w / 2.0 - 0.01]:
-		k.box(Vector3(0.02, h, d), Vector3(x, h / 2.0, 0), "lacquer", Vector3.ZERO, false)
+		k.rbox(Vector3(0.02, h, d), Vector3(x, h / 2.0, 0), "lacquer", 0.004, Vector3.ZERO, false, c)
 	for y in [0.04, h * 0.45, h - 0.01]:
-		k.box(Vector3(w, 0.02, d), Vector3(0, y, 0), "lacquer", Vector3.ZERO, false)
-	k.box(Vector3(w, h, 0.01), Vector3(0, h / 2.0, -d / 2.0 + 0.005), "lacquer", Vector3.ZERO, false)
+		k.rbox(Vector3(w, 0.02, d), Vector3(0, y, 0), "lacquer", 0.004, Vector3.ZERO, false, c)
+	k.rbox(Vector3(w, h, 0.01), Vector3(0, h / 2.0, -d / 2.0 + 0.005), "lacquer", 0.004, Vector3.ZERO, false, c)
 
 
 ## A bed: a frame, a white mattress and duvet, pillows, a plain upholstered headboard in `c`.

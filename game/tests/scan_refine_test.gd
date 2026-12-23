@@ -330,6 +330,30 @@ func _rules() -> void:
 	var small := ScanRefine._fitted(["cabinet", ""], Vector3(0.9, 0, 0.0), 0.0, Vector3(0.5, 0.9, 0.4), 0.0, beige)
 	ScanRefine._separate([big, small])
 	_near_v(small.pos[0], 1.0, 0.01, "overlapping cupboard moved beside the other")
+	# A glass coffee table in front of a corner sofa, the scan only having three of its legs
+	# (no rails, no top) and a strip of the short side's seat: built from the legs.
+	var lsofa := ScanRefine._fitted(["sofa", ""], Vector3(-1.53, 0, -1.64), 179.0, Vector3(1.84, 0.85, 1.21), 0.0, beige)
+	var ssofa := ScanRefine._fitted(["sofa", ""], Vector3(-2.8, 0, -1.92), 89.0, Vector3(1.71, 0.85, 0.69), 0.0, beige)
+	var cp := PackedVector3Array()
+	var cc := PackedColorArray()
+	for leg in [Vector2(-2.04, -2.80), Vector2(-1.45, -2.84), Vector2(-1.40, -2.27)]:
+		for i in 40:
+			cp.append(Vector3(leg.x + randf_range(-0.02, 0.02), randf_range(0.26, 0.56), leg.y + randf_range(-0.02, 0.02)))
+			cc.append(Color(0.9, 0.9, 0.9))
+	for i in 200:  # the short side's seat
+		cp.append(Vector3(randf_range(-2.6, -2.2), 0.45, randf_range(-2.6, -1.4)))
+		cc.append(beige)
+	var cadded := []
+	var cl := PackedByteArray()
+	cl.resize(cp.size())
+	cl.fill(0)
+	ScanRefine._coffee_tables([lsofa, ssofa], cadded, cp, cc, cl)
+	_check(cadded.size() == 1, "one coffee table in front of the corner sofa (%d)" % cadded.size())
+	if cadded.size() == 1:
+		var ctp := FpvMap.v3(cadded[0].pos)
+		_check(Vector2(ctp.x + 1.72, ctp.z + 2.55).length() < 0.12, "coffee table where its legs are (%s)" % ctp)
+		_near_v(cadded[0].params.h, 0.56, 0.03, "coffee table height from its legs")
+		_check(cadded[0].params.w < 0.8 and cadded[0].params.d < 0.8, "coffee table the size its legs give (%s)" % [cadded[0].params])
 	# A desk RoomPlan calls storage.
 	_check(ScanRefine._kind("storage", "", 2.35, 0.74, 0.76) == ["table", "desk"], "storage at desk height and depth is a desk")
 	# Bedside tables either side of a bed's head: an open pair, alike.
