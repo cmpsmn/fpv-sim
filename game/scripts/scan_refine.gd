@@ -60,6 +60,10 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 		return da.x * da.y * da.z < db.x * db.y * db.z)
 	var replace := {}
 	var added := []
+	var tables := []  # RoomPlan's tables' middles: chairs face them
+	for ob in objects:
+		if ob.cat == "table":
+			tables.append(ob.xf.origin)
 	var tops := []  # [plan Rect2, height] of fitted surfaces things can stand on
 	var fits := []  # [map to piece Transform3D, parts, plan Rect2] of every fitted piece
 	var fitted := 0
@@ -88,13 +92,13 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 			lc.append(C[i])
 		var name: String = ob.cat if ob.cat != "" else "piece"
 		if ids.size() < MIN_PIECE_POINTS:
-			_unfitted(d, ob, replace)
+			_unfitted(d, ob, replace, tables)
 			report.append({"label": name, "model": "catalogue piece (too few scanned points)", "fit_cm": -1.0, "points": ids.size()})
 			continue
 		var f := ScanFit.new(lp, ln, lc)
 		var r := f.fit_piece(ob.cat, dim)
 		if r.is_empty() or r.dist * 100.0 > MAX_FIT_CM:
-			_unfitted(d, ob, replace)
+			_unfitted(d, ob, replace, tables)
 			report.append({"label": name, "model": "catalogue piece (fit %.1f cm off)" % (r.get("dist", 0.0) * 100.0),
 				"fit_cm": -1.0, "points": ids.size()})
 			for i in ids:
@@ -114,7 +118,7 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 		for q in r.parts:
 			if q.role in ["top", "seat", "mattress", "cushion", "board", "body", "frame"]:
 				tops.append(_top_of(q, to_map))
-		var item := _clean_piece(ob.cat, r, to_map, d.walls)
+		var item := _clean_piece(ob, r, to_map, d.walls, tables)
 		if item.is_empty():
 			# No clean piece for this kind of thing: RoomPlan's own catalogue piece stays.
 			report.append({"label": name, "model": "catalogue piece (no clean model)", "fit_cm": -1.0, "points": ids.size()})
@@ -127,6 +131,7 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 		report.append({"label": r.label, "model": r.model, "fit_cm": snappedf(r.dist * 100.0, 0.1), "points": ids.size()})
 	for k in replace:
 		d.items[k] = replace[k]
+	_join_sofas(d.items + added)
 
 	# 3. The things lying around.
 	var loose := 0
@@ -165,10 +170,16 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 		var f := ScanFit.new(lp, ln, lc)
 		# What it stands on: the floor, a fitted top just below it, or nothing (hanging).
 		var support := 0.0 if lo.y < 0.06 else lo.y
+		var held := lo.y < 0.06
 		if lo.y >= 0.06:
 			for tp in tops:
 				if tp[0].has_point(Vector2(c.x, c.z)) and tp[1] <= lo.y + 0.01 and lo.y - tp[1] < 0.08:
 					support = tp[1]
+					held = true
+		# Nothing under it: a picture, a shelf's edge or a lamp the scan caught in part.
+		if not held:
+			dropped += 1
+			continue
 		# Thin as a sheet: a floor or wall patch the scan doubled, not a thing.
 		if _thickness(P, cl) < MIN_THICKNESS:
 			continue
@@ -190,7 +201,7 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 		loose += 1
 		report.append({"label": "object", "model": r.model, "fit_cm": snappedf(r.dist * 100.0, 0.1), "points": cl.size()})
 	if dropped > 0:
-		warnings.append("Left out %d loose things that are no clear box, cylinder or ball" % dropped)
+		warnings.append("Left out %d loose things that are no clear box, cylinder or ball, or stand on nothing" % dropped)
 	d.items.append_array(added)
 	print("ScanRefine: %d points, %d pieces fitted, %d loose things, %d ms" % [P.size(), fitted, loose,
 		Time.get_ticks_msec() - t0])
@@ -272,7 +283,7 @@ static func _kind(cat: String, model: String, w: float, h: float, d: float) -> A
 
 ## The clean piece for a fitted one: kind from the category and the fit, size from the
 ## fit's parts, colour from its main part. {} when there is none.
-static func _clean_piece(cat: String, r: Dictionary, to_map: Transform3D, walls: Array) -> Dictionary:
+static func _clean_piece(ob: Dictionary, r: Dictionary, to_map: Transform3D, walls: Array, tables: Array) -> Dictionary:
 	var lo := Vector3.INF
 	var hi := -Vector3.INF
 	for q in r.parts:
@@ -280,52 +291,99 @@ static func _clean_piece(cat: String, r: Dictionary, to_map: Transform3D, walls:
 		lo = lo.min(e[0])
 		hi = hi.max(e[1])
 	var size := hi - lo
-	var kd := _kind(cat, str(r.model), size.x, hi.y, size.z)
+	var kd := _kind(ob.cat, str(r.model), size.x, hi.y, size.z)
 	if kd.is_empty():
 		return {}
+	if kd[0] == "tv":
+		return _piece_from_box(ob, walls, tables)  # RoomPlan's box knows a screen best
 	var main: Dictionary = r.parts[0]
 	for q in r.parts:
 		if q.role in ["seat", "top", "body", "cushion", "mattress", "frame", "board"]:
 			main = q
 			break
+	var c = null if main.get("nocol", true) else main.c
+	if c == null:
+		for q in r.parts:
+			if not q.get("nocol", true):
+				c = q.c
+				break
 	var mid: Vector3 = to_map * Vector3((lo.x + hi.x) / 2.0, 0.0, (lo.z + hi.z) / 2.0)
 	var x := to_map.basis.x
 	var yaw := rad_to_deg(atan2(-x.z, x.x))
-	var h := hi.y
-	var bottom := 0.0
-	if kd[0] == "tv":
-		h = size.y
-		bottom = maxf(0.0, lo.y)
-	return _fitted(kd, Vector3(mid.x, 0.0, mid.z), yaw, Vector3(size.x, h, size.z), bottom, main.get("c", Color(0.6, 0.6, 0.6)))
+	return _finish(kd, Vector3(mid.x, 0.0, mid.z), yaw, size.x, size.z, maxf(0.0, lo.y), hi.y, c, walls, tables)
 
 
-## RoomPlan's box for a piece the scan can't fit: a clean piece of the box's size, its back
-## to the nearer wall. Kinds with no clean piece keep RoomPlan's catalogue piece.
-static func _unfitted(d: Dictionary, ob: Dictionary, replace: Dictionary) -> void:
+## RoomPlan's box for a piece the scan can't fit: a clean piece of the box's size.
+## Kinds with no clean piece keep RoomPlan's catalogue piece.
+static func _unfitted(d: Dictionary, ob: Dictionary, replace: Dictionary, tables: Array) -> void:
 	if ob.item < 0:
 		return
+	var it := _piece_from_box(ob, d.walls, tables)
+	if not it.is_empty():
+		replace[ob.item] = it
+
+
+static func _piece_from_box(ob: Dictionary, walls: Array, tables: Array) -> Dictionary:
 	var dim: Vector3 = ob.dim
 	var xf: Transform3D = ob.xf
 	var yaw := rad_to_deg(atan2(-xf.basis.x.z, xf.basis.x.x))
-	var w := dim.x
-	var dd := dim.z
-	if dim.z > dim.x and ob.cat != "bed":
-		yaw += 90.0
-		w = dim.z
-		dd = dim.x
-	var kd := _kind(ob.cat, "", w, dim.y, dd)
+	var kd := _kind(ob.cat, "", maxf(dim.x, dim.z), dim.y, minf(dim.x, dim.z))
 	if kd.is_empty() or kd[0] in ["bed", "toilet"]:
-		return  # RoomPlan's own piece already is the clean one
-	var foot := Vector3(xf.origin.x, 0.0, xf.origin.z)
-	if kd[0] in ["sofa", "cabinet", "shelf", "fridge", "counter", "washer", "fireplace", "tv"]:
-		yaw = RoomPlanImport._back_to_wall(foot, yaw, dd, d.walls)
+		return {}  # RoomPlan's own piece already is the clean one
 	var bottom := maxf(0.0, xf.origin.y - dim.y / 2.0)
-	var h := dim.y if kd[0] == "tv" else dim.y + bottom
-	var c := Color(0.6, 0.6, 0.6)
+	var c = null
 	var mat: String = RoomPlanImport.BOX_MATERIAL.get(ob.cat, "")
-	if mat != "":
+	if mat != "" and not kd[0] in ["cabinet", "shelf"]:
 		c = DetailKit.PALETTE[mat][0]
-	replace[ob.item] = _fitted(kd, foot, yaw, Vector3(w, h, dd), bottom if kd[0] == "tv" else 0.0, c)
+	return _finish(kd, Vector3(xf.origin.x, 0.0, xf.origin.z), yaw, dim.x, dim.z, bottom, bottom + dim.y, c, walls, tables)
+
+
+## Colours for pieces the phone's photos never saw.
+const DEFAULT_TINT := {"sofa": Color(0.55, 0.55, 0.53), "chair": Color(0.5, 0.48, 0.45), "table": Color(0.62, 0.45, 0.3),
+	"cabinet": Color(0.92, 0.92, 0.9), "shelf": Color(0.92, 0.92, 0.9), "counter": Color(0.95, 0.95, 0.93),
+	"fridge": Color(0.92, 0.92, 0.92), "washer": Color(0.95, 0.95, 0.95), "fireplace": Color(0.7, 0.68, 0.64),
+	"tv": Color(0.05, 0.05, 0.05)}
+
+## Kinds that stand with their back to a wall, long side across.
+const WALL_BACKED := ["sofa", "cabinet", "shelf", "counter", "fridge", "washer", "fireplace", "tv"]
+
+
+## The rules every clean piece goes through, fitted or not: `w` and `d` along the heading
+## `yaw`'s x and z; `bottom` and `top` above the floor; `c` its colour or null.
+static func _finish(kd: Array, foot: Vector3, yaw: float, w: float, d: float, bottom: float, top: float, c,
+		walls: Array, tables: Array) -> Dictionary:
+	var kind: String = kd[0]
+	var h := top
+	var y := 0.0
+	if kind in WALL_BACKED:
+		# Long side across, back to the nearer wall (a fit's own front can be a side).
+		if d > w * 1.15 or (kind == "tv" and d > w):
+			yaw += 90.0
+			var t := w
+			w = d
+			d = t
+		yaw = RoomPlanImport._back_to_wall(foot, yaw, d, walls)
+	match kind:
+		"tv":
+			# A screen where the scan saw it, on the wall or a stand; never down to the floor.
+			d = 0.06
+			h = clampf(top - bottom, 0.25, 1.4)
+			y = bottom if bottom > 0.2 else maxf(0.45, top - h)
+		"cabinet", "shelf":
+			if bottom > 0.3:
+				# A wall cupboard: hangs where it is, nothing below it.
+				y = bottom
+				h = top - bottom
+		"counter":
+			h = clampf(top, 0.82, 0.95)  # a hood or wall units above are not the counter
+		"chair":
+			# Chairs at a table face it; a squashed fit keeps a chair's size.
+			w = maxf(w, 0.42)
+			d = maxf(d, 0.45)
+			yaw = RoomPlanImport._face(foot, yaw, tables, walls)
+	if c == null:
+		c = DEFAULT_TINT.get(kind, Color(0.6, 0.6, 0.6))
+	return _fitted(kd, foot, yaw, Vector3(w, h, d), y, c)
 
 
 static func _fitted(kd: Array, foot: Vector3, yaw: float, size: Vector3, bottom: float, c: Color) -> Dictionary:
@@ -336,12 +394,36 @@ static func _fitted(kd: Array, foot: Vector3, yaw: float, size: Vector3, bottom:
 			"tint": [snappedf(c.r, 0.001), snappedf(c.g, 0.001), snappedf(c.b, 0.001)]}}
 
 
+## Sofas whose ends meet another sofa are one corner sofa: no arm at the meeting end, and
+## a short one is a side of it, not an armchair.
+static func _join_sofas(items: Array) -> void:
+	var sofas := []
+	for it in items:
+		if it.get("id", "") == "fitted" and it.params.kind == "sofa":
+			sofas.append(it)
+	for a in sofas:
+		var ba := Basis(Vector3.UP, deg_to_rad(a.yaw))
+		var pa := FpvMap.v3(a.pos)
+		for side in [-1.0, 1.0]:
+			var end: Vector3 = pa + ba * Vector3(side * a.params.w / 2.0, 0, 0)
+			for b in sofas:
+				if is_same(b, a):
+					continue
+				var l: Vector3 = Basis(Vector3.UP, deg_to_rad(b.yaw)).transposed() * (end - FpvMap.v3(b.pos))
+				if absf(l.x) <= b.params.w / 2.0 + 0.25 and absf(l.z) <= b.params.d / 2.0 + 0.25:
+					a.params["arm_l" if side < 0 else "arm_r"] = 0.0
+					a.params.style = ""
+
+
 ## A loose thing as a clean box, cylinder or ball; {} when its size is out of range.
 static func _loose_piece(q: Dictionary, origin: Vector3) -> Dictionary:
 	var e := _extent(q)
 	var size: Vector3 = e[1] - e[0]
 	var big := maxf(size.x, maxf(size.y, size.z))
 	if big < LOOSE_MIN or big > LOOSE_MAX:
+		return {}
+	# A bar (a table's rail, a radiator pipe) is a piece of something bigger.
+	if big > 8.0 * minf(size.x, minf(size.y, size.z)):
 		return {}
 	var c: Color = q.get("c", Color(0.6, 0.6, 0.6))
 	var at: Vector3 = origin + q.p

@@ -38,6 +38,7 @@ func _initialize() -> void:
 		_report(r.report)
 		_round_trip()
 	_floor_off()
+	_rules()
 	if checks < 40:
 		fails.append("only %d checks ran (script error?)" % checks)
 	if fails.is_empty():
@@ -209,6 +210,40 @@ func _floor_off() -> void:
 	var ch := _kind(Vector3(0.6, 0, 1.32), "chair", "floor off: chair")
 	if not ch.is_empty():
 		_near_v(ch.params.h, 0.9, 0.04, "floor off: chair height")
+
+
+## The clean pieces' own rules, on made-up input.
+func _rules() -> void:
+	# Points the phone never coloured (its grey) don't colour a piece; the main colour wins
+	# over a few red cushions.
+	var g := Color(150 / 255.0, 150 / 255.0, 150 / 255.0)
+	var beige := Color(0.82, 0.76, 0.66)
+	var cs := []
+	for i in 30:
+		cs.append(g)
+	for i in 12:
+		cs.append(beige)
+	for i in 5:
+		cs.append(Color(0.75, 0.15, 0.15))
+	var m = ScanFit.main_colour(cs)
+	_check(m != null and (m as Color).is_equal_approx(beige), "main colour skips uncoloured and cushions: %s" % [m])
+	_check(ScanFit.main_colour([g, g, g]) == null, "no colour when the phone coloured nothing")
+	var walls := [{"a": [-3.0, -2.0], "b": [3.0, -2.0]}]
+	# A TV RoomPlan boxed from the floor up is a screen, not a post: 0.06 deep, off the floor.
+	var tv := ScanRefine._finish(["tv", ""], Vector3(0, 0, -1.9), 0.0, 0.2, 1.1, 0.0, 1.4, null, walls, [])
+	_check(tv.params.w > 1.0 and tv.params.d < 0.1 and tv.params.y > 0.3, "TV across, thin, off the floor: %s" % [tv.params])
+	# A cupboard on the wall hangs; it doesn't reach the floor.
+	var wc := ScanRefine._finish(["cabinet", ""], Vector3(0, 0, -1.8), 0.0, 1.2, 0.35, 1.5, 2.2, null, walls, [])
+	_near_v(wc.params.y, 1.5, 0.001, "wall cupboard bottom")
+	_near_v(wc.params.h, 0.7, 0.001, "wall cupboard height")
+	# Two sofas meeting in a corner: no arm where they meet, the short one no armchair.
+	var a := ScanRefine._fitted(["sofa", ""], Vector3(0, 0, -1.5), 0.0, Vector3(2.2, 0.85, 0.9), 0.0, beige)
+	# The short side stands in front of the long one's right end, turned a quarter.
+	var b := ScanRefine._fitted(["sofa", "armchair"], Vector3(0.65, 0, -0.5), 90.0, Vector3(1.1, 0.85, 0.9), 0.0, beige)
+	ScanRefine._join_sofas([a, b])
+	_check(a.params.get("arm_l", 1.0) == 1.0, "corner sofa: the long side keeps its far arm")
+	_check(b.params.style == "" and (b.params.get("arm_l", 1.0) == 0.0 or b.params.get("arm_r", 1.0) == 0.0),
+		"corner sofa: short side joins it (%s)" % [b.params])
 
 
 func _near_v(got: float, want: float, tol: float, what: String) -> void:

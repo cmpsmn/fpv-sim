@@ -1263,8 +1263,9 @@ func hull_part(bottom: float) -> Dictionary:
 
 # ---------------------------------------------------------------- colours
 
-## Each part's colour: the median colour of the points nearest to it; parts no point is
-## near get the median of all. Sets q.c on every part.
+## Each part's colour: the main colour of the points nearest to it (see main_colour);
+## parts no coloured point is near get the main colour of all. Sets q.c on every part,
+## and q.nocol where the scan had no colour for it at all.
 func colour_parts(parts: Array) -> void:
 	var lists := []
 	for q in parts:
@@ -1282,9 +1283,41 @@ func colour_parts(parts: Array) -> void:
 	var all := []
 	for i in pts.size():
 		all.append(col[i])
-	var fallback := median_colour(all)
+	var fallback = main_colour(all)
 	for k in parts.size():
-		parts[k].c = median_colour(lists[k]) if lists[k].size() >= 4 else fallback
+		var c = main_colour(lists[k]) if lists[k].size() >= 4 else null
+		if c == null:
+			c = fallback
+		parts[k].c = c if c != null else Color(0.6, 0.6, 0.6)
+		parts[k].nocol = c == null
+
+
+## The phone writes this grey for points no photo saw (FPV Scan's BundleWriter).
+const NO_COLOUR := 150.0 / 255.0
+
+static func _uncoloured(c: Color) -> bool:
+	return absf(c.r - NO_COLOUR) < 0.003 and absf(c.g - NO_COLOUR) < 0.003 and absf(c.b - NO_COLOUR) < 0.003
+
+
+## The colour most of the points have: points without a colour left out, the fullest of
+## 6 x 6 x 6 colour bins, the median inside it. A beige sofa with red cushions is beige,
+## not the pink a plain median would give. null when no point has a colour.
+static func main_colour(cs: Array) -> Variant:
+	var bins := {}
+	for c in cs:
+		if _uncoloured(c):
+			continue
+		var key := Vector3i(int(clampf(c.r, 0, 0.999) * 6), int(clampf(c.g, 0, 0.999) * 6), int(clampf(c.b, 0, 0.999) * 6))
+		if not bins.has(key):
+			bins[key] = []
+		bins[key].append(c)
+	if bins.is_empty():
+		return null
+	var best: Array = []
+	for k in bins:
+		if bins[k].size() > best.size():
+			best = bins[k]
+	return median_colour(best)
 
 
 static func median_colour(cs: Array) -> Color:

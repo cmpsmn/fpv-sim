@@ -21,6 +21,9 @@ static func clean(params) -> Dictionary:
 	for k in ["w", "h", "d"]:
 		var v = g.get(k, 0.5)
 		out[k] = clampf(float(v), 0.02, 6.0) if (v is float or v is int) else 0.5
+	for k in ["arm_l", "arm_r"]:
+		var a = g.get(k, 1.0)
+		out[k] = 1.0 if not (a is float or a is int) or float(a) >= 0.5 else 0.0
 	var y = g.get("y", 0.0)
 	out.y = clampf(float(y), 0.0, 3.0) if (y is float or y is int) else 0.0
 	var t = g.get("tint", [])
@@ -40,13 +43,11 @@ static func build(k: DetailKit, pos: Vector3, yaw: float, p: Dictionary) -> void
 	var c := Color(p.tint[0], p.tint[1], p.tint[2])
 	match p.kind:
 		"sofa":
-			var m := "armchair_modern" if p.style == "armchair" else "sofa_modern"
-			if not k.model(m, Vector3.ZERO, 0.0, Vector3(w, h, d), false, c):
-				_soft_box(k, w, h, d, c)
+			if p.style != "armchair" or not k.model("armchair_modern", Vector3.ZERO, 0.0, Vector3(w, h, d), false, c):
+				_sofa(k, w, h, d, c, p.arm_l >= 0.5, p.arm_r >= 0.5)
 		"chair":
-			var m := "armchair_modern" if p.style == "armchair" else "chair_dining"
-			if not k.model(m, Vector3.ZERO, 0.0, Vector3(w, h, d), false, c if p.style == "armchair" else null):
-				_cabinet(k, w, h, d, c)
+			if p.style != "armchair" or not k.model("armchair_modern", Vector3.ZERO, 0.0, Vector3(w, h, d), false, c):
+				_chair(k, w, h, d, c)
 		"table":
 			_table(k, p.style, w, h, d, c)
 		"bed":
@@ -190,6 +191,47 @@ static func _counter(k: DetailKit, style: String, w: float, h: float, d: float, 
 			k.cyl(0.012, 0.012, 0.18, Vector3(0, h + 0.27, -d / 2.0 + 0.16), "steel", Vector3(90, 0, 0), false)
 
 
-static func _soft_box(k: DetailKit, w: float, h: float, d: float, c: Color) -> void:
-	k.rbox(Vector3(w, h * 0.55, d), Vector3(0, h * 0.275, 0), "sofa", 0.05, Vector3.ZERO, true, c)
-	k.rbox(Vector3(w, h * 0.45, 0.2), Vector3(0, h * 0.775, -d / 2.0 + 0.1), "sofa", 0.06, Vector3.ZERO, true, c)
+## A dining chair: an upholstered seat and back in the scanned colour on thin dark legs.
+static func _chair(k: DetailKit, w: float, h: float, d: float, c: Color) -> void:
+	w = clampf(w, 0.4, 0.6)
+	d = clampf(d, 0.42, 0.62)
+	h = clampf(h, 0.7, 1.1)
+	var seat := 0.46
+	var legs := Color(0.08, 0.08, 0.09)
+	for x in [-w / 2.0 + 0.03, w / 2.0 - 0.03]:
+		for z in [-d / 2.0 + 0.04, d / 2.0 - 0.03]:
+			k.cyl(0.012, 0.01, seat - 0.06, Vector3(x, (seat - 0.06) / 2.0, z), "metal", Vector3.ZERO, true, true, legs)
+	k.rbox(Vector3(w, 0.07, d), Vector3(0, seat - 0.035, 0.01), "sofa", 0.025, Vector3.ZERO, true, c)
+	k.rbox(Vector3(w - 0.02, h - seat, 0.06), Vector3(0, seat + (h - seat) / 2.0, -d / 2.0 + 0.04), "sofa", 0.025,
+		Vector3(-7, 0, 0), true, c)
+
+
+## A sofa (or one side of a corner sofa): base, seat and back cushions, arms where asked;
+## all in the scanned fabric colour, feet dark.
+static func _sofa(k: DetailKit, w: float, h: float, d: float, c: Color, arm_l: bool, arm_r: bool) -> void:
+	h = clampf(h, 0.6, 1.1)
+	var seat := clampf(h * 0.52, 0.38, 0.48)
+	var arm := 0.16
+	var back := clampf(d * 0.24, 0.16, 0.26)
+	var x0 := -w / 2.0 + (arm if arm_l else 0.0)
+	var x1 := w / 2.0 - (arm if arm_r else 0.0)
+	var feet := 0.06
+	for fx in [-w / 2.0 + 0.06, w / 2.0 - 0.06]:
+		for fz in [-d / 2.0 + 0.06, d / 2.0 - 0.06]:
+			k.cyl(0.02, 0.016, feet, Vector3(fx, feet / 2.0, fz), "black", Vector3.ZERO, false)
+	var base := seat - 0.14
+	k.rbox(Vector3(w, base - feet, d), Vector3(0, feet + (base - feet) / 2.0, 0), "sofa", 0.03, Vector3.ZERO, true, c)
+	# Seat cushions, about 0.65 m each.
+	var n := maxi(1, int(round((x1 - x0) / 0.65)))
+	var cw := (x1 - x0) / n
+	for i in n:
+		k.rbox(Vector3(cw - 0.01, 0.14, d - back - 0.02), Vector3(x0 + cw * (i + 0.5), base + 0.07, back / 2.0 + 0.01),
+			"sofa", 0.05, Vector3.ZERO, true, c)
+		k.rbox(Vector3(cw - 0.02, h - seat, back), Vector3(x0 + cw * (i + 0.5), seat + (h - seat) / 2.0, -d / 2.0 + back / 2.0 + 0.02),
+			"sofa", 0.07, Vector3(-6, 0, 0), true, c)
+	k.rbox(Vector3(w, h - base - 0.1, 0.1), Vector3(0, base + (h - base - 0.1) / 2.0, -d / 2.0 + 0.05), "sofa", 0.03,
+		Vector3.ZERO, true, c)
+	for side in [[arm_l, -1.0], [arm_r, 1.0]]:
+		if side[0]:
+			k.rbox(Vector3(arm, seat + 0.2 - feet, d), Vector3(side[1] * (w / 2.0 - arm / 2.0), feet + (seat + 0.2 - feet) / 2.0, 0),
+				"sofa", 0.05, Vector3.ZERO, true, c)
