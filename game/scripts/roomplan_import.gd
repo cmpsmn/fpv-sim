@@ -196,6 +196,11 @@ static func from_scan(src: Dictionary, title := "Scanned room", floor_hint := NA
 	var top := 0.0
 	for w in d.walls:
 		top = maxf(top, w.y0 + w.height)
+	# One flat ceiling at the tallest wall: walls a little lower (RoomPlan measures each on
+	# its own) go up to it, or sky shows between them and the ceiling.
+	for w in d.walls:
+		if top - (w.y0 + w.height) < 0.5:
+			w.height = _r(top - w.y0)
 	d.room = {"size": [_r(hi.x - lo.x + WALL_THICK), _r(top), _r(hi.y - lo.y + WALL_THICK)], "center": [0.0, 0.0, 0.0]}
 
 	# Doors, windows and openings cut their wall.

@@ -137,6 +137,7 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 	for k in replace:
 		d.items[k] = replace[k]
 	_join_sofas(d.items + added)
+	_match_chairs(d.items + added)
 
 	# 3. The things lying around.
 	var loose := 0
@@ -198,6 +199,10 @@ static func refine(d: Dictionary, objects: Array, xf: Transform3D, mesh: ScanMes
 			dropped += 1
 			continue
 		f.colour_parts(r.parts)
+		# No photo saw it: a scrap of something else, not a thing worth drawing grey.
+		if r.parts[0].get("nocol", false):
+			dropped += 1
+			continue
 		var it := _loose_piece(r.parts[0], origin)
 		if it.is_empty():
 			dropped += 1
@@ -248,7 +253,7 @@ static func _thickness(P: PackedVector3Array, cl: PackedInt32Array) -> float:
 
 
 ## The floor material nearest the scanned floor's colour (texture times palette colour).
-const FLOORS := {"oak": Color(0.64, 0.48, 0.32), "floor": Color(0.55, 0.38, 0.22), "tile_floor": Color(0.61, 0.61, 0.6),
+const FLOORS := {"floor_oak": Color(0.71, 0.54, 0.33), "floor": Color(0.55, 0.38, 0.22), "tile_floor": Color(0.61, 0.61, 0.6),
 	"marble": Color(0.92, 0.9, 0.89), "marble_dark": Color(0.21, 0.21, 0.22), "concrete": Color(0.64, 0.63, 0.6)}
 
 static func floor_surface(c: Color) -> String:
@@ -432,6 +437,44 @@ static func _out_of_tables(foot: Vector3, yaw: float, d: float) -> Vector3:
 	return foot
 
 
+## Chairs round one table are one set: the same size and colour (the scan sees each one
+## from a different side and measures each a little differently).
+static func _match_chairs(items: Array) -> void:
+	var sets := {}
+	for it in items:
+		if it.get("id", "") != "fitted" or it.params.kind != "chair" or it.params.style != "":
+			continue
+		var p := FpvMap.v3(it.pos)
+		var best := -1
+		var bd := 1.5
+		for i in _table_boxes.size():
+			var dd := Vector2(p.x - _table_boxes[i][0].origin.x, p.z - _table_boxes[i][0].origin.z).length()
+			if dd < bd:
+				bd = dd
+				best = i
+		if best >= 0:
+			if not sets.has(best):
+				sets[best] = []
+			sets[best].append(it)
+	for k in sets:
+		var group: Array = sets[k]
+		if group.size() < 2:
+			continue
+		for key in ["w", "h", "d"]:
+			var v := []
+			for it in group:
+				v.append(it.params[key])
+			v.sort()
+			for it in group:
+				it.params[key] = v[v.size() / 2]
+		var cs := []
+		for it in group:
+			cs.append(Color(it.params.tint[0], it.params.tint[1], it.params.tint[2]))
+		var c := ScanFit.median_colour(cs)
+		for it in group:
+			it.params.tint = [snappedf(c.r, 0.001), snappedf(c.g, 0.001), snappedf(c.b, 0.001)]
+
+
 ## Two sofas meeting are one corner sofa. RoomPlan boxes the two sides of an L sofa on
 ## their own, often overlapping and the short one turned along the long one: the short
 ## side is turned across the long one's end, its back to the outside, running from the
@@ -481,6 +524,7 @@ static func _join_sofas(items: Array) -> void:
 			a.params.w = snappedf(aw, 0.001)
 			a.params["arm_l" if s < 0 else "arm_r"] = 0.0
 			a.params.style = ""
+			b.params.tint = a.params.tint  # one sofa, one fabric (a blanket on one side isn't it)
 			used[ib] = true
 			break
 
@@ -494,6 +538,9 @@ static func _loose_piece(q: Dictionary, origin: Vector3) -> Dictionary:
 		return {}
 	# A bar (a table's rail, a radiator pipe) is a piece of something bigger.
 	if big > 8.0 * minf(size.x, minf(size.y, size.z)):
+		return {}
+	# A post on the floor, much taller than wide: the leg of a table the scan didn't box.
+	if e[0].y < 0.05 and size.y > 3.0 * maxf(size.x, size.z) and maxf(size.x, size.z) < 0.12:
 		return {}
 	var c: Color = q.get("c", Color(0.6, 0.6, 0.6))
 	var at: Vector3 = origin + q.p

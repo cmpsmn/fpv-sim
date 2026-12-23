@@ -36,6 +36,8 @@ const TEXTURE_DIR := "res://maps/textures/"
 ## made by the baker; without them a material is its plain colour.
 const PALETTE := {
 	"floor": [Color.WHITE, "planks", 1.28, 0.5, 0.0],
+	# Light oak boards (the planks texture is a mid brown; above-1 colour lightens it).
+	"floor_oak": [Color(1.3, 1.42, 1.45), "planks", 1.28, 0.5, 0.0],
 	"wall": [Color(0.88, 0.86, 0.82), "plaster", 2.5, 0.95, 0.0],
 	"wall_accent": [Color(0.45, 0.52, 0.5), "plaster", 2.5, 0.95, 0.0],
 	"ceiling": [Color(0.93, 0.93, 0.92), "", 1.0, 0.95, 0.0],

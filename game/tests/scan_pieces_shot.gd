@@ -38,6 +38,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var dir := OS.get_environment("FPV_SHOT_DIR") if OS.get_environment("FPV_SHOT_DIR") != "" else "/tmp"
 	var d := FpvMap.blank("Pieces")
+	d.surfaces.floor = "floor_oak"
 	var x := 0.0
 	var spots := []
 	for p in PIECES:
