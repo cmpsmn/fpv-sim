@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "fpv/drone.hpp"
+#include "fpv/sitl/net.hpp"
 #include "fpv/sitl/packets.hpp"
 
 namespace fpv::sitl {
@@ -33,7 +34,7 @@ public:
     long receive(void* data, std::size_t size, int timeout_ms);
 
 private:
-    int fd_ = -1;
+    net::Socket fd_ = net::kNoSocket;
 };
 
 /// Builds the FDM packet Betaflight expects from the drone's state and sensors.
@@ -68,7 +69,9 @@ private:
 };
 
 /// Runs a SITL binary as a child process with its own working directory (where it keeps
-/// eeprom.bin). POSIX only for now; Windows comes with the Steam build.
+/// eeprom.bin). POSIX fork/exec, or CreateProcess on Windows (where the SITL is a Cygwin
+/// build, betaflight_SITL.exe with cygwin1.dll beside it). On Windows the child is put in a
+/// job object, so it ends with the game even when the game crashes.
 class SitlProcess {
 public:
     SitlProcess() = default;
@@ -85,7 +88,12 @@ public:
     [[nodiscard]] int exitCode() const { return exit_code_; }
 
 private:
+#ifdef _WIN32
+    void* process_ = nullptr;  // HANDLE
+    void* job_ = nullptr;      // HANDLE
+#else
     int pid_ = -1;
+#endif
     int exit_code_ = -1;
 };
 
@@ -107,10 +115,12 @@ public:
 
 private:
     enum class State { Idle, Connecting, WaitPrompt, Done };
+    /// Non-blocking: starts or continues the connection; true once it is up.
     bool connect();
     void sendLine(const std::string& s);
 
-    int fd_ = -1;
+    net::Socket fd_ = net::kNoSocket;
+    bool connecting_ = false;
     uint16_t port_ = 0;
     State state_ = State::Idle;
     std::vector<std::string> commands_;
@@ -128,13 +138,17 @@ public:
     MspClient(const MspClient&) = delete;
     MspClient& operator=(const MspClient&) = delete;
 
+    /// Starts connecting without blocking; false when it failed at once. connected() turns
+    /// true once poll() sees the connection up.
     bool connect(uint16_t port);
     void close();
-    [[nodiscard]] bool connected() const { return fd_ >= 0; }
+    [[nodiscard]] bool connected() const { return fd_ != net::kNoSocket && !connecting_; }
+    /// A connection is being set up (see connect); poll() finishes it.
+    [[nodiscard]] bool connecting() const { return fd_ != net::kNoSocket && connecting_; }
     /// Called for every complete frame from the firmware (replies and pushed messages
     /// such as MSP_DISPLAYPORT), in order.
     std::function<void(uint8_t cmd, const uint8_t* payload, std::size_t size)> on_frame;
-    /// Sends a request without payload.
+    /// Sends a request without payload (queued while the connection is being set up).
     void request(uint8_t cmd);
     /// Reads what has arrived; complete replies are kept by command (latest wins).
     void poll();
@@ -147,7 +161,9 @@ public:
     static constexpr uint8_t kMotorTelemetry = 139;
 
 private:
-    int fd_ = -1;
+    net::Socket fd_ = net::kNoSocket;
+    bool connecting_ = false;
+    std::vector<uint8_t> pending_;  ///< requests made while connecting
     std::vector<uint8_t> buf_;
     std::map<uint8_t, std::vector<uint8_t>> replies_;
 };

@@ -19,9 +19,7 @@ var flight := 1  # 2 after the reset
 func _initialize() -> void:
 	sim = FpvSim.new()
 	root.add_child(sim)
-	var sitl := OS.get_environment("FPV_SITL")
-	if sitl.is_empty():
-		sitl = ProjectSettings.globalize_path("res://").path_join("../build/sitl/betaflight_SITL").simplify_path()
+	var sitl := SitlPath.find()
 	var workdir := OS.get_user_data_dir().path_join("sitl-smoke")
 	# FPV_SMOKE_DRONE=<drone folder>: fly that drone.json and betaflight.txt instead of the
 	# built-in preset, the way the builder hands a drone to the sim.

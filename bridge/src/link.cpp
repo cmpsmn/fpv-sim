@@ -2,16 +2,6 @@
 
 #include <cmath>
 
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <poll.h>
-#include <signal.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
-#include <unistd.h>
-
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -19,47 +9,30 @@
 
 namespace fpv::sitl {
 
-namespace {
-
-sockaddr_in localhost(uint16_t port) {
-    sockaddr_in a{};
-    a.sin_family = AF_INET;
-    a.sin_port = htons(port);
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    return a;
-}
-
-}  // namespace
-
 // ---------------------------------------------------------------- UdpSocket
 
-UdpSocket::UdpSocket() { fd_ = ::socket(AF_INET, SOCK_DGRAM, 0); }
+UdpSocket::UdpSocket() : fd_(net::udpSocket()) {}
 
-UdpSocket::~UdpSocket() {
-    if (fd_ >= 0) {
-        ::close(fd_);
-    }
-}
+UdpSocket::~UdpSocket() { net::close(fd_); }
 
 bool UdpSocket::bind(uint16_t port) {
-    const int one = 1;
-    ::setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
-    const sockaddr_in a = localhost(port);
-    return ::bind(fd_, reinterpret_cast<const sockaddr*>(&a), sizeof(a)) == 0;
+    if (fd_ == net::kNoSocket) {
+        return false;
+    }
+    net::setReuseAddr(fd_);
+    return net::bindLocal(fd_, port);
 }
 
 bool UdpSocket::sendTo(uint16_t port, const void* data, std::size_t size) {
-    const sockaddr_in a = localhost(port);
-    return ::sendto(fd_, data, size, 0, reinterpret_cast<const sockaddr*>(&a), sizeof(a)) ==
-           static_cast<ssize_t>(size);
+    return net::sendTo(fd_, port, data, size) == static_cast<long>(size);
 }
 
 long UdpSocket::receive(void* data, std::size_t size, int timeout_ms) {
-    pollfd p{fd_, POLLIN, 0};
-    if (::poll(&p, 1, timeout_ms) <= 0) {
+    net::PollEntry p{fd_, net::kPollIn, 0};
+    if (net::poll(&p, 1, timeout_ms) <= 0) {
         return -1;
     }
-    return ::recv(fd_, data, size, 0);
+    return net::recv(fd_, data, size);
 }
 
 // ---------------------------------------------------------------- packets
@@ -107,7 +80,7 @@ bool SitlLink::exchange(const FdmPacket& fdm, MotorOutputs& out, int timeout_ms)
     while (true) {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
             deadline - std::chrono::steady_clock::now());
-        const long n = raw_rx_.receive(&raw, sizeof(raw), static_cast<int>(std::max<long>(0, left.count())));
+        const long n = raw_rx_.receive(&raw, sizeof(raw), static_cast<int>(std::max<long long>(0, static_cast<long long>(left.count()))));
         if (n == static_cast<long>(sizeof(raw))) {
             break;
         }
@@ -139,77 +112,9 @@ void SitlLink::sendRc(double sim_time, const std::array<uint16_t, 16>& channels)
     tx_.sendTo(kPortRc, &p, sizeof(p));
 }
 
-// ---------------------------------------------------------------- SitlProcess
-
-SitlProcess::~SitlProcess() { stop(); }
-
-bool SitlProcess::start(const std::string& binary, const std::string& workdir, const std::string& log_path) {
-    const pid_t pid = ::fork();
-    if (pid < 0) {
-        return false;
-    }
-    if (pid == 0) {
-        if (::chdir(workdir.c_str()) != 0) {
-            ::_exit(126);
-        }
-        const int log = ::open(log_path.c_str(), O_WRONLY | O_CREAT | O_APPEND, 0644);
-        if (log >= 0) {
-            ::dup2(log, STDOUT_FILENO);
-            ::dup2(log, STDERR_FILENO);
-            ::close(log);
-        }
-        // Argument 1 is the IP SITL sends motor outputs to.
-        ::execl(binary.c_str(), binary.c_str(), "127.0.0.1", static_cast<char*>(nullptr));
-        ::_exit(127);
-    }
-    pid_ = pid;
-    exit_code_ = -1;
-    return true;
-}
-
-bool SitlProcess::running() {
-    if (pid_ <= 0) {
-        return false;
-    }
-    int status = 0;
-    if (::waitpid(pid_, &status, WNOHANG) == pid_) {
-        pid_ = -1;
-        exit_code_ = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-        return false;
-    }
-    return true;
-}
-
-bool SitlProcess::waitExit(int timeout_ms) {
-    for (int waited = 0; waited < timeout_ms; waited += 5) {
-        if (!running()) {
-            return true;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-    return !running();
-}
-
-void SitlProcess::stop() {
-    if (pid_ <= 0) {
-        return;
-    }
-    ::kill(pid_, SIGTERM);
-    if (!waitExit(500)) {
-        ::kill(pid_, SIGKILL);
-        int status = 0;
-        ::waitpid(pid_, &status, 0);
-    }
-    pid_ = -1;
-}
-
 // ---------------------------------------------------------------- CliSession
 
-CliSession::~CliSession() {
-    if (fd_ >= 0) {
-        ::close(fd_);
-    }
-}
+CliSession::~CliSession() { net::close(fd_); }
 
 void CliSession::begin(uint16_t port, std::vector<std::string> commands) {
     port_ = port;
@@ -219,23 +124,51 @@ void CliSession::begin(uint16_t port, std::vector<std::string> commands) {
     state_ = State::Connecting;
 }
 
-bool CliSession::connect() {
-    fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
-    const sockaddr_in a = localhost(port_);
-    if (::connect(fd_, reinterpret_cast<const sockaddr*>(&a), sizeof(a)) != 0) {
-        ::close(fd_);
-        fd_ = -1;
-        return false;
+namespace {
+
+/// Starts a non-blocking TCP connection to 127.0.0.1:`port`. Returns the socket (or
+/// kNoSocket on failure) and whether it is still connecting.
+net::Socket startTcp(uint16_t port, bool& connecting) {
+    connecting = false;
+    const net::Socket s = net::tcpSocket();
+    if (s == net::kNoSocket) {
+        return s;
     }
-    const int one = 1;
-    ::setsockopt(fd_, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-    ::fcntl(fd_, F_SETFL, ::fcntl(fd_, F_GETFL) | O_NONBLOCK);
-    return true;
+    const int r = net::connectStart(s, port);
+    if (r < 0) {
+        net::close(s);
+        return net::kNoSocket;
+    }
+    net::setNoDelay(s);
+    connecting = r == 0;
+    return s;
+}
+
+}  // namespace
+
+bool CliSession::connect() {
+    if (fd_ == net::kNoSocket) {
+        fd_ = startTcp(port_, connecting_);
+        if (fd_ == net::kNoSocket) {
+            return false;
+        }
+    }
+    if (connecting_) {
+        const int r = net::connectCheck(fd_);
+        if (r < 0) {
+            net::close(fd_);
+            fd_ = net::kNoSocket;
+            connecting_ = false;
+            return false;
+        }
+        connecting_ = r == 0;
+    }
+    return !connecting_;
 }
 
 void CliSession::sendLine(const std::string& s) {
     const std::string line = s + "\r\n";
-    ::send(fd_, line.data(), line.size(), 0);
+    net::send(fd_, line.data(), line.size());
 }
 
 bool CliSession::poll() {
@@ -244,17 +177,17 @@ bool CliSession::poll() {
         case State::Done:
             return state_ == State::Done;
         case State::Connecting:
-            if (++connect_attempts_ % 200 != 1) {
+            if (fd_ == net::kNoSocket && ++connect_attempts_ % 200 != 1) {
                 return false;  // retry occasionally while SITL boots
             }
             if (connect()) {
-                ::send(fd_, "#", 1, 0);  // enter CLI mode
+                net::send(fd_, "#", 1);  // enter CLI mode
                 state_ = State::WaitPrompt;
             }
             return false;
         case State::WaitPrompt: {
             char tmp[1024];
-            const ssize_t n = ::recv(fd_, tmp, sizeof(tmp), 0);
+            const long n = net::recv(fd_, tmp, sizeof(tmp));
             if (n > 0) {
                 buffer_.append(tmp, static_cast<std::size_t>(n));
                 transcript_.append(tmp, static_cast<std::size_t>(n));
@@ -262,6 +195,23 @@ bool CliSession::poll() {
                 // Connection closed: after "save" the firmware stores and exits.
                 state_ = State::Done;
                 return true;
+            } else if (!net::wouldBlock()) {
+                // Windows may report the firmware's exit as a reset (an error) rather than
+                // an orderly close. Only after "save" is that the end.
+                const int err = net::lastError();
+                transcript_ += "\n[connection error " + std::to_string(err) + "]\n";
+                if (next_ >= commands_.size()) {
+                    state_ = State::Done;
+                    return true;
+                }
+                // Lost mid-way: connect again and send everything from the start.
+                net::close(fd_);
+                fd_ = net::kNoSocket;
+                connecting_ = false;
+                next_ = 0;
+                buffer_.clear();
+                state_ = State::Connecting;
+                return false;
             }
             if (buffer_.size() >= 2 && buffer_.compare(buffer_.size() - 2, 2, "# ") == 0) {
                 buffer_.clear();
@@ -283,43 +233,55 @@ bool CliSession::poll() {
 MspClient::~MspClient() { close(); }
 
 void MspClient::close() {
-    if (fd_ >= 0) {
-        ::close(fd_);
-        fd_ = -1;
-    }
+    net::close(fd_);
+    fd_ = net::kNoSocket;
+    connecting_ = false;
+    pending_.clear();
     buf_.clear();
 }
 
 bool MspClient::connect(uint16_t port) {
-    fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
-    const sockaddr_in a = localhost(port);
-    if (::connect(fd_, reinterpret_cast<const sockaddr*>(&a), sizeof(a)) != 0) {
-        ::close(fd_);
-        fd_ = -1;
-        return false;
-    }
-    const int one = 1;
-    ::setsockopt(fd_, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-    ::fcntl(fd_, F_SETFL, ::fcntl(fd_, F_GETFL) | O_NONBLOCK);
-    return true;
+    close();
+    fd_ = startTcp(port, connecting_);
+    return fd_ != net::kNoSocket;
 }
 
 void MspClient::request(uint8_t cmd) {
-    if (fd_ < 0) {
+    if (connecting()) {
+        pending_.push_back(cmd);
+        return;
+    }
+    if (!connected()) {
         return;
     }
     const uint8_t frame[6] = {'$', 'M', '<', 0, cmd, cmd};  // size 0; checksum = size ^ cmd
-    ::send(fd_, frame, sizeof(frame), 0);
+    net::send(fd_, frame, sizeof(frame));
 }
 
 void MspClient::poll() {
-    if (fd_ < 0) {
+    if (fd_ == net::kNoSocket) {
         return;
+    }
+    if (connecting_) {
+        const int r = net::connectCheck(fd_);
+        if (r < 0) {
+            close();  // nobody listening yet: the caller tries again later
+            return;
+        }
+        if (r == 0) {
+            return;
+        }
+        connecting_ = false;
+        const std::vector<uint8_t> queued = std::move(pending_);
+        pending_.clear();
+        for (const uint8_t cmd : queued) {
+            request(cmd);
+        }
     }
     uint8_t tmp[1024];
     while (true) {
-        const ssize_t n = ::recv(fd_, tmp, sizeof(tmp), 0);
-        if (n == 0) {
+        const long n = net::recv(fd_, tmp, sizeof(tmp));
+        if (n == 0 || (n < 0 && !net::wouldBlock())) {
             close();  // SITL went away
             break;
         }

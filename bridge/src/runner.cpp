@@ -4,11 +4,40 @@
 #include <cmath>
 #include <chrono>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <timeapi.h>
+#endif
+
 namespace fpv::sitl {
 
 namespace {
 
 using Clock = std::chrono::steady_clock;
+
+/// Windows sleeps in steps of the system timer (15.6 ms by default), which would make the
+/// sim publish its state only about 64 times a second and the picture judder. Ask for
+/// 1 ms while the sim thread runs.
+struct FineTimer {
+    FineTimer() {
+#ifdef _WIN32
+        ::timeBeginPeriod(1);
+#endif
+    }
+    ~FineTimer() {
+#ifdef _WIN32
+        ::timeEndPeriod(1);
+#endif
+    }
+    FineTimer(const FineTimer&) = delete;
+    FineTimer& operator=(const FineTimer&) = delete;
+};
 
 constexpr double kMaxLag = 0.1;  // s behind the wall clock before sim time is dropped
 
@@ -119,6 +148,7 @@ void SimRunner::waitForBattery(const RcChannels& neutral) {
 }
 
 void SimRunner::run() {
+    const FineTimer fine_timer;
     std::string error;
     if (!session_.linkOk()) {
         publish(RunnerPhase::Failed, "cannot bind UDP ports 9001/9002 (another sim running?)");

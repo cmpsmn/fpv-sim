@@ -16,6 +16,24 @@ Build the Betaflight SITL binary (output: `build/sitl/betaflight_SITL`):
 scripts/build_sitl.sh
 ```
 
+### Windows
+
+Betaflight SITL is a POSIX program, so on Windows it is built with Cygwin (Betaflight's
+makefiles and linker script support it) and runs as a normal `betaflight_SITL.exe` with
+`cygwin1.dll` beside it; players need no Cygwin. Everything else is built with Visual
+Studio 2022 (C++ workload) and CMake.
+
+1. Install [Cygwin](https://cygwin.com) with the packages `gcc-core make git python3 which`,
+   then in a Cygwin terminal, in the repository: `scripts/build_sitl.sh`
+   (output: `build/sitl/betaflight_SITL.exe` and its DLLs).
+2. In Git Bash: `GODOT=/c/path/to/Godot_v4.7.2-stable_win64_console.exe scripts/run_game.sh`
+   (builds the extension `game/bin/libfpvsim.dll` with MSVC and starts the game).
+
+Clone with `git config --global core.autocrlf false` (or keep `.gitattributes`' LF rule),
+since bash and `git apply` reject CRLF line endings. CI builds, tests and exports the
+Windows game on every pull request; the exported game is the `fpv-sim-windows` artifact
+(`fpv-sim.exe`, `libfpvsim.dll`, and `sitl/` with the firmware).
+
 ## Fly the Phase 0 headless test
 
 Runs Betaflight SITL in lockstep with the physics core, arms it, and holds a 1 m hover

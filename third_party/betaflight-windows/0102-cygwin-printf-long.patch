@@ -1,0 +1,20 @@
+diff --git a/src/main/common/printf.c b/src/main/common/printf.c
+index ce40994..10e2947 100644
+--- a/src/main/common/printf.c
++++ b/src/main/common/printf.c
+@@ -95,7 +95,15 @@ int tfp_format(void *putp, putcf putf, const char *fmt, va_list va)
+ #ifdef  REQUIRE_PRINTF_LONG_SUPPORT
+             if (ch == 'l') {
+                 ch = *(fmt++);
++#if defined(__CYGWIN__)
++                // Betaflight passes 32-bit values for %ld/%lu (long is 32 bits on flight
++                // controllers). On 64-bit Windows the upper half of such a variadic
++                // argument is garbage, and printing it divides by zero (SIGFPE): read
++                // 32 bits, as on the flight controller.
++                lng = 0;
++#else
+                 lng = 1;
++#endif
+             }
+ #endif
+             switch (ch) {

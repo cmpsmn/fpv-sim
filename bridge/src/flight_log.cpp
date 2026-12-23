@@ -27,7 +27,11 @@ bool FlightLog::open(const std::filesystem::path& dir) {
     char name[64];
     const std::time_t now = std::time(nullptr);
     std::tm tm{};
+#ifdef _WIN32
+    localtime_s(&tm, &now);
+#else
     localtime_r(&now, &tm);
+#endif
     std::strftime(name, sizeof(name), "flight-%Y%m%d-%H%M%S", &tm);
     path_ = dir / (std::string(name) + ".csv");
     for (int n = 2; std::filesystem::exists(path_); ++n) {

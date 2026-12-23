@@ -159,9 +159,7 @@ func _ready() -> void:
 	sim = FpvSim.new()
 	add_child(sim)
 	sim.set_auto_upright(settings.get_value("game", "auto_upright", true))
-	sitl = OS.get_environment("FPV_SITL")
-	if sitl.is_empty():
-		sitl = ProjectSettings.globalize_path("res://").path_join("../build/sitl/betaflight_SITL").simplify_path()
+	sitl = SitlPath.find()
 	# Each drone gets its own folder (and Betaflight EEPROM) under this one.
 	workdir = OS.get_user_data_dir().path_join("sitl")
 	var key: String = settings.get_value("game", "drone", "")
