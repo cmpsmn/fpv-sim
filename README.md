@@ -119,7 +119,7 @@ left and pitch up; the sticks move through it.
 Keys: R reset the drone with a fresh pack (Betaflight starts again, as when you plug in a
 pack, so its timer and mAh start at 0; about a second), C FPV or chase camera, M next map (sports
 hall, living room, warehouse, park, race track), U auto flip-over on or off, H debug overlay, Up/Down camera uptilt, Left/Right camera FOV, L
-video latency (0 to 60 ms), B drone builder, T quick tune, F2 or A Betaflight App (F2 closes it again), F1 radio sticks, F3 radio switches, F11 window or full screen (the game starts full
+video latency (0 to 60 ms), B drone builder, T quick tune, E map editor, F2 or A Betaflight App (F2 closes it again), F1 radio sticks, F3 radio switches, F11 window or full screen (the game starts full
 screen), Esc menu (pause). Camera settings, the
 map and the drone are saved.
 
@@ -153,6 +153,28 @@ down and disarmed for 2 s turns itself over (U switches that off).
 The drone collides with everything solid in the hall: floor, ceiling, walls, gates and
 blocks. The HUD counts hits faster than 1 m/s and shows CONTACT while touching. There is
 no video latency yet.
+
+## Make your own maps
+
+E opens the floor plan map editor. Load a floor plan picture (PNG or JPEG: an estate
+agent's plan, a scan, a photo of a sketch), set its scale by clicking both ends of
+something you know the length of (a door is often 0.9 to 1 m) and typing that length,
+then trace the walls corner by corner (W; Shift for 15° steps, Alt turns snapping off).
+Click a wall to cut a door (D) or a window (N) into it, pick furniture on the right and
+click to place it (Q/E turn it, R by 90°), and click where the drone starts (S). Select
+(V) moves things, drags wall corners and shows each piece's settings (sizes, heading,
+wall height and surface). Ctrl+Z and Ctrl+Y undo and redo. "Fly it" saves and loads the
+map; M cycles through the built-in maps and your own.
+
+Maps are `.fpvmap` files (a zip with `map.json` and a thumbnail), saved in `maps/` in the
+game's user folder (on macOS `~/Library/Application Support/Godot/app_userdata/fpv-sim/maps/`).
+Export writes one to share; it leaves your floor plan picture out unless you tick the box.
+Import, or drop a `.fpvmap` file on the game window, adds someone else's map. A map file
+holds data only (walls, catalogue furniture by name, shapes, lights, start point); the
+game never loads scenes or scripts from it, clamps every number and ignores any other
+file in it (game/scripts/fpv_map.gd describes the format). The sports hall ships as
+game/maps/hall.json in the same format; game/tools/convert_builtin_map.gd converts the
+other box maps.
 
 ## Drones
 

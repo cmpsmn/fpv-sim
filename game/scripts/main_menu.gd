@@ -16,6 +16,7 @@ signal tune_requested
 signal app_requested
 signal quit_requested
 signal map_chosen(map_name: String)
+signal editor_requested
 signal setting_changed(key: String, value: Variant)
 
 const NAV_HIGH := 1800
@@ -39,6 +40,7 @@ var _content: PanelContainer
 var _status_cards := {}  ## name -> [title Label, body Label, dot ColorRect]
 var _pages := {}
 var _map_buttons := {}
+var _maps_listed: Array = []
 var _settings := {}      ## key -> control
 var _footer: Label
 var _version: Label
@@ -149,6 +151,16 @@ func _entry(text: String, cb: Callable, page: String) -> Button:
 
 
 func show_page(page: String) -> void:
+	if page == "maps" and _pages.has("maps") and _maps_listed != World.all_maps():
+		# The player's maps changed (saved in the editor, imported): list them again.
+		var old: Control = _pages.maps
+		_map_buttons.clear()
+		_pages.maps = _build_maps()
+		_content.add_child(_pages.maps)
+		_content.move_child(_pages.maps, old.get_index())
+		old.queue_free()
+		_pages.maps.visible = page == _page
+		refresh(info)
 	if page == _page:
 		return
 	_page = page
@@ -194,7 +206,7 @@ func _build_home() -> Control:
 		_status_cards[c] = [t, body, dot]
 	var keys := UiTheme.label(
 		"In flight:  Esc menu   R fresh pack   C camera   M next map   U auto flip-over   H flight data\n" +
-		"Shortcuts:  B drones   T tune   F2 Betaflight App   F1 sticks   F3 switches   F11 full screen", 14, UiTheme.MUTED)
+		"Shortcuts:  B drones   T tune   E map editor   F2 Betaflight App   F1 sticks   F3 switches   F11 full screen", 14, UiTheme.MUTED)
 	v.add_child(keys)
 	return v
 
@@ -240,7 +252,8 @@ func _build_maps() -> Control:
 	grid.add_theme_constant_override("v_separation", 16)
 	v.add_child(grid)
 	var group := ButtonGroup.new()
-	for m in World.MAPS:
+	_maps_listed = World.all_maps()
+	for m in _maps_listed:
 		var b := Button.new()
 		b.toggle_mode = true
 		b.button_group = group
@@ -254,7 +267,13 @@ func _build_maps() -> Control:
 		b.mouse_entered.connect(func(): b.grab_focus())
 		grid.add_child(b)
 		_map_buttons[m] = b
-	v.add_child(UiTheme.label("Picking a map puts the drone on its pad there. M changes the map in flight.", 14, UiTheme.MUTED))
+	var make := Button.new()
+	make.text = "MAKE YOUR OWN MAP (E)"
+	make.add_theme_font_size_override("font_size", 17)
+	make.custom_minimum_size = Vector2(300, 56)
+	make.pressed.connect(func(): editor_requested.emit())
+	v.add_child(make)
+	v.add_child(UiTheme.label("Picking a map puts the drone on its pad there. M changes the map in flight. Your own maps (and ones you import, or drop on the window) are listed too.", 14, UiTheme.MUTED))
 	return v
 
 

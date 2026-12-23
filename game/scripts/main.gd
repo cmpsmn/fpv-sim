@@ -6,7 +6,7 @@ extends Node3D
 ## App, settings. Esc in flight pauses (the flight freezes) and brings the menu back.
 ## Keys in flight: R reset (fresh battery), C FPV or chase camera, M next map, H debug overlay,
 ## Up/Down camera uptilt, Left/Right camera FOV, L video latency, B drone builder,
-## T quick tune, F2 or A Betaflight App, F1 radio sticks, F3 radio switches, F11 window/full screen.
+## T quick tune, E map editor, F2 or A Betaflight App, F1 radio sticks, F3 radio switches, F11 window/full screen.
 ## Without an arm switch the drone arms by itself once the throttle is down.
 ## Only letters, arrows and function keys, so it works the same on German and US layouts.
 
@@ -34,6 +34,7 @@ var radio: RadioScreen
 var builder: DroneBuilder
 var tune: QuickTune
 var app: BetaflightAppPanel
+var editor: MapEditor
 var _seen_reboots := 0
 var _has_flown := false  # the menu was left for a flight at least once: Fly reads Resume
 var _closing := false  # closing screens on the way to somewhere else
@@ -62,14 +63,14 @@ var _bad_pose_logged := false
 func _ready() -> void:
 	settings.load(SETTINGS_PATH)
 	map_name = settings.get_value("game", "map", "hall")
-	if not map_name in World.MAPS:
+	if not map_name in World.all_maps():
 		map_name = "hall"
 	uptilt_deg = settings.get_value("camera", "uptilt_deg", uptilt_deg)
 	fov_deg = settings.get_value("camera", "fov_deg", fov_deg)
 	latency_ms = settings.get_value("camera", "latency_ms", latency_ms)
 	show_debug = settings.get_value("game", "debug_overlay", show_debug)
 	var env_map := OS.get_environment("FPV_MAP")
-	if env_map in World.MAPS:
+	if env_map in World.all_maps():
 		map_name = env_map
 
 	drone = World.build_drone()
@@ -145,6 +146,17 @@ func _ready() -> void:
 	app.closed.connect(func():
 		if not _closing:
 			_back_to_menu())
+	editor = MapEditor.new()
+	editor.visible = false
+	layer.add_child(editor)  # unscaled, like the App: the plan uses the window's own pixels
+	editor.fly_requested.connect(func(id: String):
+		_load_map(id)
+		_close_screens()
+		_toast("Flying %s" % current_map.get("title", id)))
+	editor.closed.connect(func(): _back_to_menu())
+	menu.editor_requested.connect(func(): _open_editor())
+	# A map file dropped on the window: check it, add it to the player's maps and fly it.
+	get_window().files_dropped.connect(_on_files_dropped)
 	tune.apply_requested.connect(func():
 		_fly(drone_entry)
 		_toast("Restarting Betaflight with the new tune"))
@@ -173,6 +185,8 @@ func _ready() -> void:
 	_open_menu()
 	if OS.get_environment("FPV_BUILDER") != "":
 		_show_screen(builder)
+	elif OS.get_environment("FPV_EDITOR") != "":
+		_open_editor(OS.get_environment("FPV_EDITOR") if OS.get_environment("FPV_EDITOR").begins_with("user/") else "")
 	elif OS.get_environment("FPV_TUNE") != "":
 		_show_screen(tune)
 	elif OS.get_environment("FPV_RADIO") != "":
@@ -232,13 +246,13 @@ func _on_reset_fc(entry: Dictionary) -> void:
 
 ## A menu or screen covers the flight (the Betaflight App included).
 func _menu_open() -> bool:
-	return menu.visible or radio.visible or builder.visible or tune.visible or app.visible
+	return menu.visible or radio.visible or builder.visible or tune.visible or app.visible or editor.visible
 
 
 ## The flight is frozen: every screen but the Betaflight App, which needs Betaflight
 ## running (its Receiver tab shows the radio live).
 func _paused() -> bool:
-	return (menu.visible or radio.visible or builder.visible or tune.visible) and not app.visible
+	return (menu.visible or radio.visible or builder.visible or tune.visible or editor.visible) and not app.visible
 
 
 func _open_menu(page := "home") -> void:
@@ -252,7 +266,7 @@ func _open_menu(page := "home") -> void:
 
 ## Hides every screen; with `fly` the flight goes on (once the sticks are centred).
 func _close_screens(fly := true) -> void:
-	for c in [menu, radio, builder, tune]:
+	for c in [menu, radio, builder, tune, editor]:
 		c.visible = false
 	if app.visible:
 		_closing = true
@@ -275,8 +289,35 @@ func _show_screen(screen: Control) -> void:
 
 ## A screen opened from the menu closed: back to the menu.
 func _back_to_menu() -> void:
-	if not (menu.visible or radio.visible or builder.visible or tune.visible):
+	if not (menu.visible or radio.visible or builder.visible or tune.visible or editor.visible):
 		_open_menu()
+
+
+## The map editor, on the map flying now when it is one of the player's own (else a new
+## map), or on `id`.
+func _open_editor(id := "") -> void:
+	_close_screens(false)
+	if id == "" and map_name.begins_with("user/"):
+		id = map_name
+	editor.open(id)
+
+
+func _on_files_dropped(files: PackedStringArray) -> void:
+	for f in files:
+		if f.get_extension().to_lower() != FpvMap.EXT:
+			_toast("Only .fpvmap map files can be dropped here")
+			continue
+		var r := FpvMap.import_file(f)
+		if not r.ok:
+			_toast("Map not imported: %s" % r.error)
+			continue
+		if editor.visible:
+			editor.load_map(r.id)
+		else:
+			_load_map(r.id)
+			if menu.visible:
+				_open_menu("maps")
+		_toast("Imported %s" % FpvMap.title_of(r.id))
 
 
 func _open_radio(wizard := "") -> void:
@@ -290,7 +331,7 @@ func _open_radio(wizard := "") -> void:
 
 func _open_app() -> void:
 	if app.open():
-		for c in [menu, radio, builder, tune]:
+		for c in [menu, radio, builder, tune, editor]:
 			c.visible = false
 	else:
 		_toast("Betaflight App opened in your browser; it connects to the sim by itself")
@@ -450,7 +491,7 @@ func _load_map(new_map: String) -> void:
 	history.clear()
 	settings.set_value("game", "map", map_name)
 	settings.save(SETTINGS_PATH)
-	_toast(World.title(map_name))
+	_toast(current_map.get("title", World.title(map_name)))
 
 
 ## Sets the air for the zone the drone is in: still room air inside a house on an outdoor
@@ -537,6 +578,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 		return
+	if editor.visible:
+		return  # the editor takes its own keys
 	if app.visible:
 		if key in [KEY_ESCAPE, KEY_F2, KEY_A]:
 			app.close()  # back to the menu (closed signal)
@@ -565,6 +608,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_show_screen(builder)
 		KEY_T:
 			_show_screen(tune)
+		KEY_E:
+			_open_editor()
 		KEY_F2, KEY_A:
 			_open_app()
 		KEY_F1, KEY_F3:
@@ -578,8 +623,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			chase_cam.current = fpv_cam.current
 			fpv_cam.current = not chase_cam.current
 		KEY_M:
-			var i := World.MAPS.find(map_name)
-			_load_map(World.MAPS[(i + 1) % World.MAPS.size()])
+			var maps := World.all_maps()
+			var i := maps.find(map_name)
+			_load_map(maps[(i + 1) % maps.size()])
 		KEY_U:
 			# Turn over by itself after resting upside down, disarmed (crash flip still works).
 			var on: bool = not settings.get_value("game", "auto_upright", true)
@@ -734,7 +780,7 @@ func _update_hud(s: Dictionary) -> void:
 		"ARMED" if s.armed else "disarmed", arm_hint,
 		" ".join(aux),
 		s.get("drone", ""),
-		World.title(map_name),
+		current_map.get("title", World.title(map_name)),
 		rc.device_name,
 		app_state,
 		pos.y,
