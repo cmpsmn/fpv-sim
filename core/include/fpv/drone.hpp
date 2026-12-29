@@ -150,6 +150,9 @@ public:
 
     [[nodiscard]] const RigidState& state() const { return s_; }
     [[nodiscard]] RigidState& mutableState() { return s_; }
+    /// Puts rotor `i` at speed `w` (rad/s) with shaft torque `tau` (Nm) for the next step, for
+    /// log replays that take the rpm from the log.
+    void setMotorState(int i, double w, double tau) { motors_[static_cast<std::size_t>(i)].setState(w, tau); }
     [[nodiscard]] const SensorReadings& sensors() const { return sensors_; }
     [[nodiscard]] const DroneParams& params() const { return p_; }
     [[nodiscard]] const Battery& battery() const { return battery_; }
@@ -158,6 +161,8 @@ public:
     /// Sets temperature, elevation (air density), room or outdoor turbulence; motors and
     /// battery take the air temperature.
     void setAtmosphere(const Atmosphere& a);
+    /// Temperature the pack starts with at the next reset (a pack kept warm in winter).
+    void setPackTemperature(double c) { p_.battery.start_temp_c = c; }
     /// Gust velocity of the air around the quad (room recirculation or outdoor turbulence), world.
     [[nodiscard]] const Vec3& gust() const { return gust_world_; }
     /// Wake-puff air velocity at rotor `i`, world.

@@ -6,12 +6,24 @@ namespace fpv {
 
 namespace {
 
+/// Winding current at speed `w` with `volts` applied: resistance plus the reactance that
+/// timing advance leaves, as in MotorEsc::step.
+double phaseCurrent(const MotorParams& m, double volts, double w) {
+    const double xl = m.reactance_share * m.pole_pairs * w * m.inductance_h;
+    return (volts - w / rpmToRadS(m.kv_rpm_per_v)) / std::sqrt(m.resistance_ohm * m.resistance_ohm + xl * xl);
+}
+
+/// No-load current at speed `w`, as in MotorEsc::noLoadCurrent.
+double noLoadCurrent(const MotorParams& m, double w) {
+    const double s = clamp(m.no_load_speed_share, 0.0, 1.0);
+    return m.no_load_current_a * (1.0 - s + s * w / rpmToRadS(m.kv_rpm_per_v * 10.0));
+}
+
 /// Motor speed where motor torque equals prop torque at duty `d` and bus voltage `v`.
 double balanceOmega(const DroneParams& p, double d, double v, double rho) {
     const double kv = rpmToRadS(p.motor.kv_rpm_per_v);
     auto net = [&](double w) {
-        const double i = (d * v - w / kv) / p.motor.resistance_ohm;
-        const double tau = i / kv - p.motor.no_load_current_a / kv;
+        const double tau = (phaseCurrent(p.motor, d * v, w) - noLoadCurrent(p.motor, w)) / kv;
         return tau - propForces(p.prop, w, 0.0, rho).torque_nm;
     };
     double lo = 0.0;
@@ -30,7 +42,6 @@ double balanceOmega(const DroneParams& p, double d, double v, double rho) {
 
 OperatingPoint steadyState(const DroneParams& p, double duty, double soc, bool settled) {
     const Battery bat(p.battery, soc);
-    const double kv = rpmToRadS(p.motor.kv_rpm_per_v);
     double current_total = p.avionics_current_a;
     OperatingPoint op;
     op.duty = duty;
@@ -39,7 +50,7 @@ OperatingPoint steadyState(const DroneParams& p, double duty, double soc, bool s
     for (int it = 0; it < 12; ++it) {
         op.bus_v = settled ? bat.steadyVoltage(current_total) : bat.terminalVoltage(current_total);
         const double w = balanceOmega(p, d_eff, op.bus_v, kAirDensitySeaLevel);
-        const double i_phase = (d_eff * op.bus_v - w / kv) / p.motor.resistance_ohm;
+        const double i_phase = phaseCurrent(p.motor, d_eff * op.bus_v, w);
         op.rpm = radSToRpm(w);
         op.thrust_n = propForces(p.prop, w, 0.0, kAirDensitySeaLevel).thrust_n;
         op.current_a = d_eff * i_phase;

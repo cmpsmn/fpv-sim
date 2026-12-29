@@ -8,6 +8,7 @@
 // Options: --current-scale K  multiplies the logged current (a miscalibrated sensor).
 //          --temp-c C, --elevation-m M  the air the logs were flown in (default 21 C, 0 m,
 //          the same as the game's default, so a fit carries over to the game unchanged).
+//          --pack-temp-c C  the battery's temperature at take-off, if not the air's.
 
 #include <cmath>
 #include <cstdio>
@@ -44,6 +45,7 @@ int main(int argc, char** argv) {
     double current_scale = 1.0;
     double temp_c = 21.0;
     double elevation_m = 0.0;
+    double pack_temp_c = -1000.0;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--current-scale" && i + 1 < argc) {
@@ -52,16 +54,19 @@ int main(int argc, char** argv) {
             temp_c = std::atof(argv[++i]);
         } else if (a == "--elevation-m" && i + 1 < argc) {
             elevation_m = std::atof(argv[++i]);
+        } else if (a == "--pack-temp-c" && i + 1 < argc) {
+            pack_temp_c = std::atof(argv[++i]);
         } else {
             paths.push_back(a);
         }
     }
     if (paths.size() < 2) {
-        std::fprintf(stderr, "usage: %s <drone.json> <log.csv>... [--current-scale K] [--temp-c C] [--elevation-m M]\n",
+        std::fprintf(stderr, "usage: %s <drone.json> <log.csv>... [--current-scale K] [--temp-c C] [--elevation-m M] "
+                     "[--pack-temp-c C]\n",
                      argv[0]);
         return 2;
     }
-    setReplayAtmosphere(temp_c, elevation_m);
+    setReplayAtmosphere(temp_c, elevation_m, pack_temp_c > -300.0 ? pack_temp_c : temp_c);
     std::printf("air: %.1f C, %.0f m (density %.3f kg/m^3)\n", temp_c, elevation_m, airDensity(temp_c, elevation_m));
     std::ifstream f(paths[0]);
     if (!f) {

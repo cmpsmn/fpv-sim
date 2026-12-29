@@ -138,6 +138,10 @@ public:
 
     /// Sets the rotor speed (rad/s), e.g. to start a log replay at the logged rpm.
     void setOmega(double w) { w_ = w; }
+    void setState(double w, double tau) {
+        w_ = w;
+        tau_ = tau;
+    }
 
     void reset() {
         w_ = 0.0;

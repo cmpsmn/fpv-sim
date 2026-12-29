@@ -356,6 +356,8 @@ void Drone::step(const std::array<double, kMotorCount>& motor_cmd_now, double dt
     const Vec3 up_world = q.rotate({0.0, 0.0, -1.0});  // nominal rotor thrust axis
     const double radius = 0.5 * p_.prop.diameter_m;
     const double disc_area = kPi * radius * radius;
+    const double mdot_hover =
+        rho * disc_area * inducedVelocity(p_.prop, aero.ducted, mass_ * kGravity / kMotorCount, rho);
 
     for (int i = 0; i < kMotorCount; ++i) {
         rotor_world_[static_cast<std::size_t>(i)] = s_.position + q.rotate(p_.rotors[static_cast<std::size_t>(i)].position_body);
@@ -417,8 +419,9 @@ void Drone::step(const std::array<double, kMotorCount>& motor_cmd_now, double dt
         double v_induced = 0.0;
         if (aero.translational_lift) {
             const EdgewiseResult ew = edgewiseFlow(p_.prop, aero.ducted, w_abs, reversed ? -v_axial : v_axial, v_edge);
-            thrust *= ew.thrust_ratio;
-            load_torque *= ew.torque_ratio;
+            const double share = aero.translational_lift_share;
+            thrust *= 1.0 + share * (ew.thrust_ratio - 1.0);
+            load_torque *= 1.0 + share * (ew.torque_ratio - 1.0);
             v_induced = ew.v_induced > 0.0 ? ew.v_induced : inducedVelocity(p_.prop, aero.ducted, thrust, rho);
         } else {
             v_induced = inducedVelocity(p_.prop, aero.ducted, thrust, rho);
@@ -488,8 +491,15 @@ void Drone::step(const std::array<double, kMotorCount>& motor_cmd_now, double dt
         // from the airflow.
         if (v_edge > 1e-3 && aero.lip_moment_coeff > 0.0) {
             const Vec3 windward = v_inplane / v_edge;
-            const double lift = aero.lip_moment_coeff * mdot * v_edge;
-            torque_body += (windward * radius).cross(axis_body * lift);
+            double flow = mdot * v_edge;
+            if (aero.lip_moment_speed_ms > 0.0) {
+                flow = std::sqrt(mdot * mdot_hover) * v_edge /
+                       (1.0 + std::hypot(v_edge, v_axial) / aero.lip_moment_speed_ms);
+            }
+            const double lift = aero.lip_moment_coeff * flow;
+            Vec3 m_lip = (windward * radius).cross(axis_body * lift);
+            m_lip.x *= aero.lip_moment_side_share;
+            torque_body += m_lip;
         }
 
         // Wall pull.

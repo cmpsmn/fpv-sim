@@ -196,7 +196,8 @@ TEST_CASE("forward flight: ram drag slows it and the duct lips pitch it up", "[a
     const double v45 = cruise(45.0);
     const double v75 = cruise(75.0);
     CHECK(v45 > 5.0);
-    CHECK(v45 < 15.0);
-    CHECK(v75 > v45 + 5.0);
+    // The outdoor logs of 2026-12-29 show far less drag than the first estimates did.
+    CHECK(v45 < 22.0);
+    CHECK(v75 > v45 + 3.0);
     CHECK(v75 < 35.0);
 }
