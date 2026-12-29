@@ -34,5 +34,7 @@ Fitted on log 2 only, except the battery (log 2 and the indoor flights of 2026-1
 
 Not better: rpm is slightly worse, and the sim's full-throttle rpm stays about 5 % low. Roll rate error on log 3 grew from 3.5 to 5.2 deg/s rms (log 2: 7.2 to 7.5), pitch and yaw stayed about the same.
 
+Hover time in the builder's stats reads 8.9 min; the real drone took 7:30 to 3.5 V per cell. It read 7.5 min until the stats were changed to use the full motor model. Look at it again with the charger mAh.
+
 ## Still open
 - Current scale (charger mAh), horizontal speed (GPS in the log), propwash and vibration were not fitted.
