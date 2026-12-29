@@ -305,14 +305,17 @@ def summarize(log, idx):
 
 
 CSV_COLUMNS = ("t_s,armed,throttle_us,setpoint_r,setpoint_p,setpoint_y,gyro_r,gyro_p,gyro_y,"
-               "acc_x,acc_y,acc_z,duty0,duty1,duty2,duty3,rpm0,rpm1,rpm2,rpm3,vbat_v,current_a")
+               "acc_x,acc_y,acc_z,duty0,duty1,duty2,duty3,rpm0,rpm1,rpm2,rpm3,vbat_v,current_a,"
+               "rc_r,rc_p,rc_y,quat_x,quat_y,quat_z,baro_m,acro")
 
 
 def write_csv(log, path):
     """One row per frame. Units: s, deg/s (gyro and setpoints, body roll/pitch/yaw as
     Betaflight logs them), g (accelerometer), DShot duty 0..1 = (motor - 48) / 1999 in
     Betaflight motor order, rpm (from eRPM and motor_poles), V, A (as the FC's current
-    sensor reads it)."""
+    sensor reads it). rc_* are the sticks (rcCommand, -500..500), quat_* the vector part of
+    Betaflight's attitude estimate (body forward-left-up to world, scalar part >= 0),
+    baro_m the barometric altitude and acro 1 when no levelling mode is on."""
     hdr, ix, clean, _, _ = log
     acc_1g = float(hdr.get("acc_1G", "2048"))
     poles = int(hdr.get("motor_poles", "14"))
@@ -338,6 +341,12 @@ def write_csv(log, path):
             else:
                 row += ["0"] * 4
             row += [f"{v[ix['vbatLatest']] / 100.0:.2f}", f"{v[ix['amperageLatest']] / 100.0:.2f}"]
+            row += [str(v[ix[f"rcCommand[{a}]"]]) for a in range(3)]
+            row += [f"{v[ix[f'imuQuaternion[{a}]']] / 32767.0:.5f}" if "imuQuaternion[0]" in ix else "0"
+                    for a in range(3)]
+            row += [f"{v[ix['baroAlt']] / 100.0:.2f}" if "baroAlt" in ix else "0"]
+            # flightModeFlags bits 1 and 2: ANGLE and HORIZON
+            row += ["0" if slow.get("flightModeFlags", 0) & 6 else "1"]
             f.write(",".join(row) + "\n")
             n += 1
     return n

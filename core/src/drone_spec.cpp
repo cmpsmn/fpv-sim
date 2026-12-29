@@ -617,6 +617,7 @@ DroneParams buildDrone(const DroneSpec& s, std::vector<std::string>* notes) {
     p.motor.no_load_current_a = kRefI0PerKkv * s.motor.kv / 1000.0 * std::pow(vol_ratio, 0.8);
     const double r_bell = d_mm / 2000.0 + 0.0015;
     p.motor.rotor_inertia = 0.8 * 0.45 * p.motor.mass_kg * r_bell * r_bell;
+    if (const auto* v = advanced(s, "motor_kv_scale", 1)) p.motor.kv_rpm_per_v *= (*v)[0];
     if (const auto* v = advanced(s, "motor_resistance_ohm", 1)) p.motor.resistance_ohm = (*v)[0];
     if (const auto* v = advanced(s, "motor_no_load_current_a", 1)) p.motor.no_load_current_a = (*v)[0];
     if (const auto* v = advanced(s, "motor_rotor_inertia", 1)) p.motor.rotor_inertia = (*v)[0];
@@ -721,7 +722,10 @@ DroneParams buildDrone(const DroneSpec& s, std::vector<std::string>* notes) {
     if (const auto* v = advanced(s, "drag_quadratic", 3)) p.aero.drag_quadratic = {(*v)[0], (*v)[1], (*v)[2]};
     if (const auto* v = advanced(s, "rotor_drag_coeff", 1)) p.aero.rotor_drag_coeff = (*v)[0];
     if (const auto* v = advanced(s, "ram_drag_factor", 1)) p.aero.ram_drag_factor = (*v)[0];
+    if (const auto* v = advanced(s, "translational_lift_share", 1)) p.aero.translational_lift_share = (*v)[0];
     if (const auto* v = advanced(s, "lip_moment_coeff", 1)) p.aero.lip_moment_coeff = (*v)[0];
+    if (const auto* v = advanced(s, "lip_moment_speed_ms", 1)) p.aero.lip_moment_speed_ms = (*v)[0];
+    if (const auto* v = advanced(s, "lip_moment_side_share", 1)) p.aero.lip_moment_side_share = (*v)[0];
     if (const auto* v = advanced(s, "vrs_thrust_loss", 1)) p.aero.vrs_thrust_loss = (*v)[0];
     if (const auto* v = advanced(s, "vrs_thrust_noise", 1)) p.aero.vrs_thrust_noise = (*v)[0];
     if (const auto* v = advanced(s, "ceiling_effect_coeff", 1)) p.aero.ceiling_effect_coeff = (*v)[0];

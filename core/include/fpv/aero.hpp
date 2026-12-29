@@ -61,9 +61,19 @@ struct AeroParams {
     /// Lip (or flapping) moment: M = k * mdot * V_inplane * R, pitching the rotor away
     /// from the airflow. Estimate: 0.3 ducted, 0.1 open.
     double lip_moment_coeff = 0.1;
+    /// Speed (m/s) at which that moment levels off, 0 = never (linear, the theory above).
+    /// The Pavo20 logs of 2026-12-29 show the moment growing fast up to 5 m/s, flattening
+    /// after, and depending little on rpm; with a speed set it is
+    /// k * sqrt(mdot * mdot_hover) * V / (1 + V_total / V0) * R, V the speed across the disc.
+    double lip_moment_speed_ms = 0.0;
+    /// The rolling moment in sideways flight as a share of the pitching one in forward flight.
+    double lip_moment_side_share = 1.0;
 
     /// Edgewise thrust gain and torque relief from blade element momentum theory.
     bool translational_lift = true;
+    /// Share of that gain (and torque relief) the rotor really gets. A duct shields the disc
+    /// from the crossflow, so a whoop gains less than the open-rotor theory says.
+    double translational_lift_share = 1.0;
 
     bool ground_effect = true;
     double ground_effect_max_gain = 1.5;

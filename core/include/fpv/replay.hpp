@@ -32,16 +32,24 @@ struct LogSample {
     std::array<double, kMotorCount> rpm{};
     double vbat = 0.0;               ///< V, as the flight controller measured it
     double current = 0.0;            ///< A, as its current sensor read it
+    // From here on only in CSVs of the newer decoder (FlightLog::has_attitude).
+    Vec3 rc;                         ///< roll, pitch, yaw rcCommand, -500..500
+    Quat attitude;                   ///< Betaflight's estimate, converted to body FRD -> world NED
+    double baro_m = 0.0;             ///< barometric altitude, m
+    bool acro = true;                ///< no levelling mode (ANGLE, HORIZON) on
 };
 
 struct FlightLog {
     std::string name;
     std::vector<LogSample> samples;
+    bool has_attitude = false;  ///< sticks, attitude and baro columns present
 };
 
 /// Air the logs were flown in (default 21 C at sea level, the game's default too): sets the
-/// air density of the replays and the starting temperature of motors and battery.
+/// air density of the replays and the starting temperature of motors and battery. In winter a
+/// pack usually comes out of a warm bag: `pack_temp_c` is its temperature at take-off.
 void setReplayAtmosphere(double temperature_c, double elevation_m);
+void setReplayAtmosphere(double temperature_c, double elevation_m, double pack_temp_c);
 
 /// Reads one CSV written by bbl_decode.py --csv. Returns false with `error` set.
 bool loadLogCsv(const std::string& path, FlightLog& log, std::string& error);
@@ -81,6 +89,9 @@ struct BatteryCheck {
 /// Discharges the battery model with the logged current (times `current_scale`) from
 /// the state of charge the first frame's voltage implies; compares terminal voltage.
 BatteryCheck checkBattery(const DroneParams& p, const std::vector<FlightLog>& logs, double current_scale = 1.0);
+
+/// State of charge at which the pack shows the log's first voltage under its first current.
+double initialSoc(const BatteryParams& battery, const LogSample& first, double current_scale = 1.0);
 
 struct AttitudeFit {
     /// Inertia that best explains the logged angular acceleration from the model's

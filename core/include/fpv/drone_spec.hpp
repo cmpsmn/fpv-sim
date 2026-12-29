@@ -78,6 +78,7 @@ struct DroneSpec {
 
 /// Names accepted under "advanced" (scalars unless noted).
 inline const std::vector<std::string> kAdvancedKeys = {
+    "motor_kv_scale",         // real Kv / the Kv on the label
     "motor_resistance_ohm", "motor_no_load_current_a", "motor_rotor_inertia",
     "prop_ct_scale", "prop_cp_scale", "prop_inertia",
     "battery_r_cell_ohm", "battery_r_wiring_ohm", "battery_rc_r_ohm_per_cell", "battery_rc_tau_s",
@@ -90,6 +91,9 @@ inline const std::vector<std::string> kAdvancedKeys = {
     "duct_gain",              // static thrust added by each duct, fraction of prop thrust
     "ram_drag_factor",        // share of the disc flow's in-plane momentum removed (1 ducted)
     "lip_moment_coeff",       // duct lip / flapping moment in edgewise flow
+    "lip_moment_speed_ms",    // speed where that moment levels off (0 = never)
+    "lip_moment_side_share",  // sideways flight relative to forward flight
+    "translational_lift_share",  // 0..1, how much of the open-rotor gain in forward flight
     "vrs_thrust_loss", "vrs_thrust_noise",  // vortex ring state / propwash
     "ceiling_effect_coeff", "wall_effect_coeff",
     "vibration_scale",        // multiplies all gyro and accel vibration amplitudes

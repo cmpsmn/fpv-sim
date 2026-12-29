@@ -31,6 +31,11 @@ Optional bench test: quad strapped upside down on a kitchen scale, props on, in 
 Betaflight Motors tab at 20, 40, 60 and 80 % with rpm shown; note grams and rpm. Gives
 static thrust over rpm directly. Keep fingers clear.
 
+## Done so far
+
+2026-12-29 (`2026-12-29/NOTES.md`): punches, rolls, flips and fast flight outdoors. They fitted thrust, drag, the
+forward-flight moment, motors and inertia. Flights 5 to 7 and 9 (indoor surfaces and gusts) are still to record.
+
 ## Then
 
 Today `fpv-fit` fits thrust, prop power, motor losses, ESC, battery and inertia. Fit steps for

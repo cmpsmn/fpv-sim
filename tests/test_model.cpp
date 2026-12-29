@@ -98,6 +98,7 @@ TEST_CASE("mass properties add up and look like a quad", "[spec]") {
 
 TEST_CASE("bigger stator means lower resistance at the same KV", "[spec]") {
     DroneSpec s = pavo20ProII4SSpec();
+    s.advanced.erase("motor_resistance_ohm");  // the preset's is fitted, not derived
     const double r1104 = buildDrone(s).motor.resistance_ohm;
     s.motor.stator = "1303";
     const double r1303 = buildDrone(s).motor.resistance_ohm;

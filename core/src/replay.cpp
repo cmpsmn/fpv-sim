@@ -16,6 +16,7 @@ namespace {
 
 double kRho = airDensity(21.0, 0.0);
 double kReplayTempC = 21.0;
+double kReplayPackTempC = 21.0;
 
 std::vector<std::string> splitCsv(const std::string& line) {
     std::vector<std::string> out;
@@ -69,9 +70,14 @@ std::vector<double> zeroPhase(const std::vector<double>& x, const std::vector<do
 
 }  // namespace
 
-void setReplayAtmosphere(double temperature_c, double elevation_m) {
+void setReplayAtmosphere(double temperature_c, double elevation_m, double pack_temp_c) {
     kRho = airDensity(temperature_c, elevation_m);
     kReplayTempC = temperature_c;
+    kReplayPackTempC = pack_temp_c;
+}
+
+void setReplayAtmosphere(double temperature_c, double elevation_m) {
+    setReplayAtmosphere(temperature_c, elevation_m, temperature_c);
 }
 
 bool loadLogCsv(const std::string& path, FlightLog& log, std::string& error) {
@@ -100,6 +106,7 @@ bool loadLogCsv(const std::string& path, FlightLog& log, std::string& error) {
     }
     log.name = path.substr(path.find_last_of('/') + 1);
     log.samples.clear();
+    log.has_attitude = col.count("quat_x") && col.count("rc_r") && col.count("baro_m") && col.count("acro");
     while (std::getline(f, line)) {
         const auto c = splitCsv(line);
         if (c.size() < names.size()) {
@@ -119,6 +126,14 @@ bool loadLogCsv(const std::string& path, FlightLog& log, std::string& error) {
         }
         s.vbat = num("vbat_v");
         s.current = num("current_a");
+        if (log.has_attitude) {
+            s.rc = {num("rc_r"), num("rc_p"), num("rc_y")};
+            const Vec3 q{num("quat_x"), num("quat_y"), num("quat_z")};
+            // Forward-left-up body and north-west-up world to FRD and NED: y and z flip.
+            s.attitude = Quat{std::sqrt(std::max(0.0, 1.0 - q.norm2())), q.x, -q.y, -q.z}.normalized();
+            s.baro_m = num("baro_m");
+            s.acro = num("acro") > 0.5;
+        }
         log.samples.push_back(s);
     }
     if (log.samples.empty()) {
@@ -233,6 +248,19 @@ PowertrainCheck checkPowertrain(const DroneParams& p, const std::vector<FlightLo
     return c;
 }
 
+double initialSoc(const BatteryParams& battery, const LogSample& first, double current_scale) {
+    const double i0 = current_scale * first.current;
+    double v_cell = first.vbat / battery.cells;
+    double soc = socForCellVoltage(battery.chemistry, v_cell);
+    for (int it = 0; it < 5; ++it) {  // add back the sag the first frame already shows
+        const Battery b(battery, soc);
+        const double sag = b.openCircuitVoltage() - b.terminalVoltage(i0);
+        v_cell = (first.vbat + sag) / battery.cells;
+        soc = socForCellVoltage(battery.chemistry, v_cell);
+    }
+    return soc;
+}
+
 BatteryCheck checkBattery(const DroneParams& p, const std::vector<FlightLog>& logs, double current_scale) {
     BatteryCheck c;
     double sq = 0.0;
@@ -242,20 +270,10 @@ BatteryCheck checkBattery(const DroneParams& p, const std::vector<FlightLog>& lo
         if (ss.size() < 2) {
             continue;
         }
-        // Start from the first frame: its voltage under its (small) current.
         BatteryParams bp = p.battery;
-        bp.start_temp_c = kReplayTempC;
+        bp.start_temp_c = kReplayPackTempC;
         bp.ambient_c = kReplayTempC;
-        const double i0 = current_scale * ss[0].current;
-        double v_cell = ss[0].vbat / bp.cells;
-        double soc = socForCellVoltage(bp.chemistry, v_cell);
-        for (int it = 0; it < 5; ++it) {  // add back the sag the first frame already shows
-            const Battery b(bp, soc);
-            const double sag = b.openCircuitVoltage() - b.terminalVoltage(i0);
-            v_cell = (ss[0].vbat + sag) / bp.cells;
-            soc = socForCellVoltage(bp.chemistry, v_cell);
-        }
-        Battery b(bp, soc);
+        Battery b(bp, initialSoc(bp, ss[0], current_scale));
         for (std::size_t k = 0; k + 1 < ss.size(); ++k) {
             const double amps = std::max(current_scale * ss[k].current, 0.0);
             if (isFlying(ss[k])) {

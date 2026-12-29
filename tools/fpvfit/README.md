@@ -26,3 +26,25 @@
 Which flights to record for the rest of the model: `validation/pavo20/LOGS_TO_RECORD.md`.
 
 Slow cruising pins down thrust, power and the battery. Inertia, drag and the top end need a log with hover, full-throttle punches and sharp flips. If the current sensor is miscalibrated, `--current-scale` corrects it: use the charger's mAh divided by the OSD's mAh.
+
+## Whole flights with punch-outs and fast flying
+
+`fpv-fit` assumes still air at the props, so it needs slow flights. For outdoor flights use the flight replay, which works out the airspeed from the logged attitude and rpm:
+
+    build/apps/fpv-fit-flight drones/<drone>/drone.json --train logs/log02.csv --test logs/log03.csv \
+        --temp-c 4 --elevation-m 1350 [--current-scale K] [--steps air,balance,motors]
+
+It prints the match before and after on the fitted (`train`) and on the untouched (`test`) flights. Things to know:
+
+- The accelerometer is only used below 40,000 rpm. Above that the Pavo20's reads near 0 g in a steady climb (vibration). The barometer covers the punch-outs, with a fitted airspeed error.
+- Top drag (`drag_quadratic` z) trades off against that barometer error. Check it against the height gained from the start of a punch to the top, where the quad is slow and the barometer right.
+- Horizontal speed is not measured by anything in the log. Drag comes from the accelerometer alone until a log has GPS.
+- Battery: fit with `fpv-fit`, `--pack-temp-c` for a pack that was warmer than the air. Inertia: from rolls and flips, torque against gyro.
+
+To fly a log again through Betaflight, sticks and all, and compare:
+
+    build/apps/fpv-replay build/sitl/betaflight_SITL drones/<drone>/drone.json logs/log03.csv /tmp/sim.csv \
+        --temp-c 4 --elevation-m 1350 --pack-temp-c 4 --cli "rateprofile 1"
+    python3 tools/fpvfit/compare.py logs/log03.csv /tmp/sim.csv      # needs numpy and scipy
+
+Set rates and PIDs with `--cli` to those in the log's header.

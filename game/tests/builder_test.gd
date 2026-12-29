@@ -50,8 +50,14 @@ func _process(_d: float) -> bool:
 	else:
 		if absf(built.mass_g - preset.mass_g) > 0.01:
 			fails.append("mass %.2f g, preset %.2f g" % [built.mass_g, preset.mass_g])
-		if not built.inertia.is_equal_approx(preset.inertia):
-			fails.append("inertia %s, preset %s" % [built.inertia, preset.inertia])
+		# The preset's own inertia is fitted to flight logs: compare the estimates from the parts.
+		var first: Dictionary = DroneStore.list()[0]
+		var doc: Dictionary = JSON.parse_string(first.json)
+		if not doc.advanced.erase("inertia_kgm2"):
+			fails.append("the preset has no fitted inertia")
+		var parts: Dictionary = FpvDroneLab.analyze(JSON.stringify(doc), first.cli)
+		if not parts.ok or not built.inertia.is_equal_approx(parts.inertia):
+			fails.append("inertia %s, preset from parts %s" % [built.inertia, parts.get("inertia")])
 		if built.fitted != 0 or preset.fitted == 0:
 			fails.append("only the preset should carry fitted values")
 		if built.cli_used.size() != preset.cli_used.size():
