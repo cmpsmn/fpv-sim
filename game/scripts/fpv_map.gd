@@ -6,6 +6,8 @@ extends RefCounted
 ##   map.json       the map (below)
 ##   thumbnail.png  optional preview (under 1 MB)
 ##   underlay.png   optional floor plan image the editor traced (or .jpg); never required
+##   ground.jpg     optional picture draped over the terrain from above (or .png): maps of
+##                  real places carry their aerial photo here
 ## A plain map.json works too (built-in maps ship that way, so their diffs stay readable).
 ##
 ## Nothing in a map file is ever handed to Godot's resource loader: no scenes, scripts or
@@ -29,6 +31,13 @@ extends RefCounted
 ##   items: [{id (MapCatalogue), pos [x, y, z], yaw, params {}}]
 ##   shapes: [{type "box"|"rbox"|"cylinder"|"sphere", size [x, y, z] (box), radius, radius_top,
 ##             height (cylinder), pos, rot [x, y, z], material, color [r, g, b], solid}]
+##       type "column": an upright prism over a convex plan polygon, points [[x, z], ...]
+##       (3 to 16), from bottom (y) up to tops [y per point] (a planar top that may slope),
+##       material, color, top_material, top_color, solid. Buildings of real places are made
+##       of these: a roof face is a column's top. Collides as its exact convex hull.
+##   terrain: {origin [x, z], cell, nx, nz, heights [(nx + 1) * (nz + 1) numbers, row by row
+##       from origin's z], material}: ground that follows a height grid (hills, dips), drawn
+##       with ground.jpg when the file has one; collides as two prisms per cell.
 ##   indoor: [{min [x, y, z], max [x, y, z]}]: still air inside these (houses on outdoor maps)
 ##   editor: {wall_height, underlay: {metres_per_px, origin [x, z], opacity}} (the editor's
 ##       own state; origin is where the image's top left corner lies)
@@ -54,9 +63,13 @@ const MAX_SHAPES := 20000
 const MAX_LIGHTS := 64
 const MAX_INDOOR := 32
 const MAX_COORD := 2000.0
+const MAX_COLUMN_POINTS := 16
+## Terrain corners (257 x 257: 256 cells a side).
+const MAX_TERRAIN_SIDE := 256
 const MAX_TEXT := 200
 ## Files a .fpvmap may hold; anything else in the zip is ignored.
-const ENTRIES := ["map.json", "thumbnail.png", "thumbnail.jpg", "underlay.png", "underlay.jpg"]
+const ENTRIES := ["map.json", "thumbnail.png", "thumbnail.jpg", "underlay.png", "underlay.jpg", "ground.jpg",
+	"ground.png"]
 
 
 # ---------------------------------------------------------------- new and default
@@ -110,7 +123,7 @@ static func read_file(path: String) -> Dictionary:
 			if not n in ENTRIES:
 				res.warnings.append("Ignored %s (maps hold data only)" % n.left(80))
 		json_text = _zip_text(zip, "map.json", MAX_JSON_BYTES)
-		for img_name in ["thumbnail", "underlay"]:
+		for img_name in ["thumbnail", "underlay", "ground"]:
 			for ext in ["png", "jpg"]:
 				var entry: String = img_name + "." + ext
 				if entry in names:
@@ -134,6 +147,8 @@ static func read_file(path: String) -> Dictionary:
 		res.error = "This map needs a newer version of the sim (map format %d)" % int(parsed.version)
 		return res
 	res.data = clean(parsed, res.warnings)
+	if res.images.has("ground"):
+		res.data.ground_image = res.images.ground  # drawn on the terrain; never written to map.json
 	res.ok = true
 	return res
 
@@ -240,7 +255,12 @@ static func clean(src: Dictionary, warnings: Array = []) -> Dictionary:
 		if not s is Dictionary:
 			continue
 		var t = s.get("type", "box")
-		if not t in ["box", "rbox", "cylinder", "sphere"]:
+		if not t in ["box", "rbox", "cylinder", "sphere", "column"]:
+			continue
+		if t == "column":
+			var col_shape := _column(s)
+			if not col_shape.is_empty():
+				d.shapes.append(col_shape)
 			continue
 		var shape := {"type": t, "pos": _arr3(_vec3(s.get("pos", null), Vector3.ZERO)),
 			"rot": _arr3(_vec3(s.get("rot", null), Vector3.ZERO)), "material": _mat(s.get("material", "concrete"), "concrete"),
@@ -258,6 +278,9 @@ static func clean(src: Dictionary, warnings: Array = []) -> Dictionary:
 		if col is Array and col.size() >= 3:
 			shape.color = [_num(col[0], 0, 1, 1), _num(col[1], 0, 1, 1), _num(col[2], 0, 1, 1)]
 		d.shapes.append(shape)
+	var ter := _terrain(src.get("terrain", null), warnings)
+	if not ter.is_empty():
+		d.terrain = ter
 	for z in _list(src, "indoor", MAX_INDOOR, warnings):
 		if z is Dictionary:
 			var lo := _vec3(z.get("min", null), Vector3.ZERO)
@@ -271,6 +294,71 @@ static func clean(src: Dictionary, warnings: Array = []) -> Dictionary:
 			d.editor.underlay = {"metres_per_px": _num(u.get("metres_per_px", 0.01), 0.0001, 10, 0.01),
 				"origin": _arr2(_vec2(u.get("origin", null), Vector2.ZERO)), "opacity": _num(u.get("opacity", 0.6), 0, 1, 0.6)}
 	return d
+
+
+## A clean column shape, or {} when it is not a convex polygon of 3 to 16 points.
+static func _column(s: Dictionary) -> Dictionary:
+	var pts = s.get("points", null)
+	var tops = s.get("tops", null)
+	if not (pts is Array and pts.size() >= 3 and pts.size() <= MAX_COLUMN_POINTS):
+		return {}
+	var bottom := _num(s.get("bottom", 0), -MAX_COORD, MAX_COORD, 0)
+	var flat := _num(s.get("top", bottom + 1.0), -MAX_COORD, MAX_COORD, bottom + 1.0)
+	var out_pts := []
+	var out_tops := []
+	for i in pts.size():
+		out_pts.append(_arr2(_vec2(pts[i], Vector2.ZERO)))
+		var h = tops[i] if tops is Array and tops.size() == pts.size() else flat
+		out_tops.append(_r(_num(h, bottom + 0.01, MAX_COORD, flat)))
+	if not _convex(out_pts):
+		return {}
+	var c := {"type": "column", "points": out_pts, "bottom": _r(bottom), "tops": out_tops,
+		"material": _mat(s.get("material", "concrete"), "concrete"), "solid": s.get("solid", true) != false}
+	for key in ["color", "top_color"]:
+		var col = s.get(key, null)
+		if col is Array and col.size() >= 3:
+			c[key] = [_num(col[0], 0, 1, 1), _num(col[1], 0, 1, 1), _num(col[2], 0, 1, 1)]
+	if s.has("top_material"):
+		c.top_material = _mat(s.top_material, c.material)
+	return c
+
+
+## Whether a plan polygon ([[x, z], ...]) is convex and not degenerate (either winding).
+static func _convex(pts: Array) -> bool:
+	var sign := 0.0
+	var area := 0.0
+	var n := pts.size()
+	for i in n:
+		var a := v2(pts[i])
+		var b := v2(pts[(i + 1) % n])
+		var c := v2(pts[(i + 2) % n])
+		var cr := (b - a).cross(c - b)
+		area += a.cross(b)
+		if absf(cr) < 1e-9:
+			continue
+		if sign == 0.0:
+			sign = signf(cr)
+		elif signf(cr) != sign:
+			return false
+	return absf(area) > 1e-6
+
+
+## A clean terrain grid, or {} when there is none or it is broken.
+static func _terrain(t, warnings: Array) -> Dictionary:
+	if not t is Dictionary:
+		return {}
+	var nx := int(_num(t.get("nx", 0), 0, MAX_TERRAIN_SIDE, 0))
+	var nz := int(_num(t.get("nz", 0), 0, MAX_TERRAIN_SIDE, 0))
+	var hs = t.get("heights", null)
+	if nx < 1 or nz < 1 or not hs is Array or hs.size() != (nx + 1) * (nz + 1):
+		warnings.append("The terrain was left out (its height grid does not match nx and nz)")
+		return {}
+	var heights := []
+	heights.resize(hs.size())
+	for i in hs.size():
+		heights[i] = _r(_num(hs[i], -MAX_COORD, MAX_COORD, 0))
+	return {"origin": _arr2(_vec2(t.get("origin", null), Vector2.ZERO)), "cell": _num(t.get("cell", 1), 0.1, 50, 1),
+		"nx": nx, "nz": nz, "heights": heights, "material": _mat(t.get("material", "grass"), "grass")}
 
 
 ## Openings sorted along the wall, overlaps trimmed (the wall builder needs them apart).
@@ -351,7 +439,8 @@ static func v2(a) -> Vector2:
 
 ## Writes a map. A path ending in .json gets map.json alone; otherwise a .fpvmap zip with
 ## the thumbnail and, only when `underlay` is given, the floor plan image.
-static func write_file(path: String, data: Dictionary, thumbnail: Image = null, underlay: Image = null) -> Error:
+static func write_file(path: String, data: Dictionary, thumbnail: Image = null, underlay: Image = null,
+		ground: Image = null) -> Error:
 	var d := clean(data)
 	d.collision_hash = collision_hash(to_world_map(d))
 	var text := to_json(d)
@@ -380,6 +469,12 @@ static func write_file(path: String, data: Dictionary, thumbnail: Image = null, 
 	if underlay:
 		zip.start_file("underlay.png")
 		zip.write_file(underlay.save_png_to_buffer())
+		zip.close_file()
+	if ground == null:
+		ground = data.get("ground_image", null)
+	if ground:
+		zip.start_file("ground.jpg")
+		zip.write_file(ground.save_jpg_to_buffer(0.9))
 		zip.close_file()
 	zip.close()
 	DirAccess.remove_absolute(path)
@@ -454,7 +549,8 @@ static func import_file(src: String) -> Dictionary:
 	if not r.ok:
 		return {"ok": false, "error": r.error, "id": "", "warnings": r.warnings}
 	var id := new_user_id(r.data.title)
-	var err := write_file(user_path(id), r.data, r.images.get("thumbnail", null), r.images.get("underlay", null))
+	var err := write_file(user_path(id), r.data, r.images.get("thumbnail", null), r.images.get("underlay", null),
+		r.images.get("ground", null))
 	if err != OK:
 		return {"ok": false, "error": "Could not save the map (%s)" % error_string(err), "id": "", "warnings": r.warnings}
 	return {"ok": true, "error": "", "id": id, "warnings": r.warnings}
@@ -503,6 +599,16 @@ static func room_of(d: Dictionary) -> Array:
 	var sp := v3(d.spawn.pos)
 	lo = lo.min(Vector2(sp.x, sp.z) - Vector2.ONE)
 	hi = hi.max(Vector2(sp.x, sp.z) + Vector2.ONE)
+	if d.has("terrain"):
+		var t: Dictionary = d.terrain
+		lo = lo.min(v2(t.origin))
+		hi = hi.max(v2(t.origin) + Vector2(t.nx, t.nz) * t.cell)
+		for h in t.heights:
+			top = maxf(top, h)
+	for s in d.shapes:
+		if s.type == "column":
+			for h in s.tops:
+				top = maxf(top, h)
 	if d.outdoor:
 		lo -= Vector2.ONE * 5.0
 		hi += Vector2.ONE * 5.0
@@ -561,8 +667,8 @@ static func build(k: DetailKit, d: Dictionary, gates: Array = []) -> void:
 		k.wall(v2(w.a), v2(w.b), w.height, w.material, ops, true, w.thick, w.y0)
 	for s in d.shapes:
 		var col = Color(s.color[0], s.color[1], s.color[2]) if s.has("color") else null
-		var pos := v3(s.pos)
-		var rot := v3(s.rot)
+		var pos := v3(s.pos) if s.has("pos") else Vector3.ZERO
+		var rot := v3(s.rot) if s.has("rot") else Vector3.ZERO
 		match s.type:
 			"box":
 				if col == null:
@@ -575,6 +681,17 @@ static func build(k: DetailKit, d: Dictionary, gates: Array = []) -> void:
 				k.cyl(s.radius_top, s.radius, s.height, pos, s.material, rot, s.solid)
 			"sphere":
 				k.ball(s.radius, pos, s.material, Vector3.ONE, rot, s.solid)
+			"column":
+				var pts := PackedVector2Array()
+				for p in s.points:
+					pts.append(v2(p))
+				var tc = Color(s.top_color[0], s.top_color[1], s.top_color[2]) if s.has("top_color") else null
+				k.column(pts, s.bottom, PackedFloat32Array(s.tops), s.material, col, s.get("top_material", ""),
+					tc, s.solid)
+	if d.has("terrain"):
+		var t: Dictionary = d.terrain
+		k.terrain(v2(t.origin), t.cell, t.nx, t.nz, PackedFloat32Array(t.heights), t.material,
+			d.get("ground_image", null))
 	var ceiling := size.y
 	for it in d.items:
 		MapCatalogue.build(k, it.id, v3(it.pos), it.yaw, it.params, ceiling, gates)

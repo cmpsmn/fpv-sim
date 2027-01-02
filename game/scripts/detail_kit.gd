@@ -261,6 +261,128 @@ func ball(rad: float, pos: Vector3, key: String, scl := Vector3.ONE, rot := Vect
 	return _inst(sm, xf, mat(key))
 
 
+## An upright prism over a convex floor plan polygon (`pts`, x and z), from `bottom` up to
+## `tops` (one height per corner, so the top can slope: a roof face, a ramp). Real map
+## buildings are made of these. Collision is the exact convex hull of its corners.
+## `top_key`: the top face's material ("" for the sides' one).
+func column(pts: PackedVector2Array, bottom: float, tops: PackedFloat32Array, key: String, col = null,
+		top_key := "", top_col = null, solid := true) -> void:
+	var n := pts.size()
+	if n < 3 or tops.size() != n:
+		return
+	var corners := PackedVector3Array()
+	for i in n:
+		corners.append(frame * Vector3(pts[i].x, bottom, pts[i].y))
+	for i in n:
+		corners.append(frame * Vector3(pts[i].x, maxf(tops[i], bottom + 0.01), pts[i].y))
+	if solid:
+		_hull(corners, key)
+	if not parent:
+		return
+	var inside := Vector3.ZERO
+	for c in corners:
+		inside += c / corners.size()
+	var sides := SurfaceTool.new()
+	sides.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var caps := SurfaceTool.new() if top_key != "" else sides
+	if caps != sides:
+		caps.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in n:
+		var j := (i + 1) % n
+		_tri(sides, corners[i], corners[j], corners[n + j], inside)
+		_tri(sides, corners[i], corners[n + j], corners[n + i], inside)
+	for i in range(1, n - 1):
+		_tri(caps, corners[n], corners[n + i], corners[n + i + 1], inside)
+		_tri(sides, corners[0], corners[i], corners[i + 1], inside)
+	_inst(sides.commit(), Transform3D.IDENTITY, mat(key, col))
+	if caps != sides:
+		_inst(caps.commit(), Transform3D.IDENTITY, mat(top_key, top_col))
+
+
+## Ground that follows the real terrain: a height grid of (nx + 1) x (nz + 1) corners,
+## `cell` metres apart from `origin` (x, z: the north-west corner), row by row from north.
+## Drawn as one mesh (with `image` draped over it from above, when given) and collided as
+## two triangular prisms per cell, so the drone meets the same slope it sees.
+func terrain(origin: Vector2, cell: float, nx: int, nz: int, heights: PackedFloat32Array, key: String,
+		image: Image = null) -> void:
+	if heights.size() != (nx + 1) * (nz + 1):
+		return
+	var at := func(i: int, j: int) -> Vector3:
+		return frame * Vector3(origin.x + i * cell, heights[j * (nx + 1) + i], origin.y + j * cell)
+	for j in nz:
+		for i in nx:
+			var a: Vector3 = at.call(i, j)
+			var b: Vector3 = at.call(i + 1, j)
+			var c: Vector3 = at.call(i + 1, j + 1)
+			var d: Vector3 = at.call(i, j + 1)
+			for t in [[a, b, c], [a, c, d]]:
+				var low := minf(t[0].y, minf(t[1].y, t[2].y)) - 1.0
+				var pts := PackedVector3Array(t)
+				for p in t:
+					pts.append(Vector3(p.x, low, p.z))
+				_hull(pts, key)
+	if not parent:
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for j in nz + 1:
+		for i in nx + 1:
+			st.set_uv(Vector2(float(i) / nx, float(j) / nz))
+			st.add_vertex(at.call(i, j))
+	for j in nz:
+		for i in nx:
+			var a := j * (nx + 1) + i
+			# Clockwise seen from above (Godot's front faces).
+			st.add_index(a)
+			st.add_index(a + 1)
+			st.add_index(a + nx + 2)
+			st.add_index(a)
+			st.add_index(a + nx + 2)
+			st.add_index(a + nx + 1)
+	st.generate_normals()
+	var m: Material = mat(key)
+	if image:
+		var s := StandardMaterial3D.new()
+		var img := image.duplicate() as Image
+		img.generate_mipmaps()
+		s.albedo_texture = ImageTexture.create_from_image(img)
+		s.roughness = 1.0
+		s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		m = s
+	var mi := _inst(st.commit(), Transform3D.IDENTITY, m)
+	mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+
+
+## One triangle of a closed solid, wound so it faces away from `inside`.
+static func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, inside: Vector3) -> void:
+	var nrm := (b - a).cross(c - a)
+	if nrm.length_squared() < 1e-12:
+		return
+	if nrm.dot((a + b + c) / 3.0 - inside) > 0.0:
+		var t := b  # Godot draws clockwise faces: the cross product points away from the viewer
+		b = c
+		c = t
+		nrm = -nrm
+	st.set_normal(-nrm.normalized())
+	st.add_vertex(a)
+	st.add_vertex(b)
+	st.add_vertex(c)
+
+
+## A convex hull collision shape through world points.
+func _hull(world_pts: PackedVector3Array, key: String) -> void:
+	var lo := Vector3.INF
+	var hi := -Vector3.INF
+	for p in world_pts:
+		lo = lo.min(p)
+		hi = hi.max(p)
+	var c := (lo + hi) / 2.0
+	var rel := PackedVector3Array()
+	for p in world_pts:
+		rel.append(p - c)
+	boxes.append([hi - lo, Transform3D(Basis(), c), key, true, 3, Vector2.ZERO, rel])
+
+
 ## Mesh with an explicit transform (chairs built in their own frame).
 func shape_at(size: Vector3, xf: Transform3D, key: String, r := 0.02, solid := true) -> void:
 	xf = frame * xf

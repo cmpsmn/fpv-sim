@@ -1,0 +1,16 @@
+{
+  "title": "Vienna, Modenapark",
+  "slug": "vienna-modenapark",
+  "description": "About 220 m round the Modenapark (Vienna, 3rd district), from open data.",
+  "crs": "EPSG:31256",
+  "center": [3739.5, 340166.8],
+  "size": 220.0,
+  "cell": 2.0,
+  "dtm": {"kind": "bev_cog", "product": "DTM", "epoch": "20230915", "tile": "N2800000E4750000"},
+  "dsm": {"kind": "bev_cog", "product": "DSM", "epoch": "20230915", "tile": "N2800000E4750000"},
+  "ortho": {"kind": "basemap_at", "zoom": 19},
+  "buildings": "wien_bkm",
+  "trees": "wien_register",
+  "wien_layers": ["BAUMKATOGD", "FMZKBKMOGD", "FMZKMAUOGD", "FMZKVERKEHR1OGD", "HUNDEZONEFLOGD", "TRINKBRUNNENOGD"],
+  "attribution": "Buildings, trees, walls: Stadt Wien - data.wien.gv.at (CC BY 4.0). Laser scan 2023: BEV (CC BY 4.0). Aerial photo: basemap.at (CC BY 4.0). Benches, lamps, paths: © OpenStreetMap contributors (ODbL)."
+}
