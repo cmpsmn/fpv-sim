@@ -1,0 +1,15 @@
+{
+  "title": "La Valle, Strada Pares 5",
+  "slug": "la-valle-pares-5",
+  "description": "About 200 m round Strada Pares 5 in La Valle / Wengen (South Tyrol), from open data.",
+  "crs": "EPSG:25832",
+  "center": [723643.0, 5171206.0],
+  "size": 200.0,
+  "cell": 2.0,
+  "dtm": {"kind": "wcs_bz", "coverage": "p_bz-Elevation__DigitalTerrainModel-0.5m"},
+  "dsm": {"kind": "wcs_bz", "coverage": "p_bz-Elevation__DigitalElevationModel-0.5m"},
+  "ortho": {"kind": "wms_bz", "layer": "Aerial-2023-RGB", "px": 2000},
+  "buildings": "osm",
+  "trees": "chm",
+  "attribution": "Terrain, surface model: Autonome Provinz Bozen - Südtirol (CC0). Aerial photo 2023: Autonome Provinz Bozen - Südtirol (CC BY 4.0). Buildings, paths, objects: © OpenStreetMap contributors (ODbL)."
+}

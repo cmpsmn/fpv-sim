@@ -17,6 +17,7 @@ func _initialize() -> void:
 	_hostile()
 	_catalogue()
 	_import()
+	_real_place()
 	if fails.is_empty():
 		print("PASS fpvmap")
 		quit(0)
@@ -156,6 +157,99 @@ func _import() -> void:
 	_check(r2.ok and r2.id != r.id, "importing twice keeps both (%s, %s)" % [r.id, r2.id])
 	for id in [r.id, r2.id]:
 		DirAccess.remove_absolute(FpvMap.user_path(id))
+
+
+## Maps of real places: sloped terrain from a height grid, buildings as columns with
+## sloping tops, the aerial photo kept through save, load and import.
+func _real_place() -> void:
+	var d := FpvMap.blank("Hillside", true)
+	var hs := []
+	for j in 4:
+		for i in 5:
+			hs.append(10.0 - 2.0 * j)  # 2 m cells, 1 in 1 down towards the south (+z)
+	d.terrain = {"origin": [-4, -3], "cell": 2.0, "nx": 4, "nz": 3, "heights": hs, "material": "grass"}
+	d.shapes = [
+		# A house with a shed roof: 3 m walls at the front (north), 5 m at the back.
+		{"type": "column", "points": [[0, -2], [2, -2], [2, 0], [0, 0]], "bottom": 7.5, "tops": [13, 13, 11, 11],
+			"material": "facade_cream", "top_material": "roof_tile"},
+		{"type": "column", "points": [[0, 0], [2, 0], [1, 1], [2, 2]], "bottom": 0, "top": 1},  # not convex
+		{"type": "column", "points": [[0, 0], [1, 0]], "bottom": 0, "top": 1},
+	]
+	d.spawn = {"pos": [-3, 10, -2.5], "yaw": 0}
+	var c := FpvMap.clean(d)
+	_check(c.has("terrain") and c.terrain.heights.size() == 20, "terrain kept")
+	_check(c.shapes.size() == 1 and c.shapes[0].tops == [13.0, 13.0, 11.0, 11.0], "a convex column kept, broken ones dropped")
+	var bad := d.duplicate(true)
+	bad.terrain.nx = 9
+	var warn := []
+	_check(not FpvMap.clean(bad, warn).has("terrain") and not warn.is_empty(), "a terrain grid of the wrong size is dropped")
+	var photo := Image.create(32, 24, false, Image.FORMAT_RGB8)
+	photo.fill(Color.DARK_GREEN)
+	var path := TMP + "/hill.fpvmap"
+	_check(FpvMap.write_file(path, d, null, null, photo) == OK, "real place map writes")
+	var r := FpvMap.read_file(path)
+	_check(r.ok and r.images.has("ground") and r.data.has("ground_image"), "aerial photo stored and read back")
+	if not r.ok:
+		return
+	var m := FpvMap.to_world_map(r.data)
+	_check(FpvMap.collision_hash(m) == FpvMap.collision_hash(FpvMap.to_world_map(c)), "same physics after the round trip")
+	_check((m.room as Vector3).y >= 13.0, "the outdoor room reaches over the highest roof: %s" % m.room)
+	var hulls := 0
+	for b in m.boxes:
+		hulls += 1 if b.size() > 6 and b[4] == 3 else 0
+	_check(hulls == 4 * 3 * 2 + 1, "two prisms per terrain cell and one hull per column (%d)" % hulls)
+	# The ground follows the slope: at z = -2 it is 9 m high, at z = 2 it is 5 m.
+	_check(_solid(m, Vector3(-3, 8.9, -2)) and not _solid(m, Vector3(-3, 9.1, -2)), "terrain is solid up to its slope (north)")
+	_check(_solid(m, Vector3(-3, 4.9, 2)) and not _solid(m, Vector3(-3, 5.1, 2)), "terrain is solid up to its slope (south)")
+	# The roof slopes: 13 m at the north wall, 11 m at the south one.
+	_check(_solid(m, Vector3(1, 12.8, -1.9)) and not _solid(m, Vector3(1, 13.2, -1.9)), "roof top at the north wall")
+	_check(_solid(m, Vector3(1, 11.3, -0.5)) and not _solid(m, Vector3(1, 11.7, -0.5)), "roof slopes down to the south (11.5 m)")
+	_check(not _solid(m, Vector3(2.3, 11, -1)), "beside the house is open air")
+	var imp := FpvMap.import_file(path)
+	_check(imp.ok and FpvMap.load_id(imp.id).has("ground_image"), "import keeps the aerial photo")
+	if imp.ok:
+		DirAccess.remove_absolute(FpvMap.user_path(imp.id))
+
+
+## Whether a point is inside any collision shape; convex hulls are tested exactly.
+func _solid(m: Dictionary, p: Vector3) -> bool:
+	var cb := World.collision_boxes(m)
+	for i in cb[0].size():
+		var local: Vector3 = (cb[2][i] as Quaternion).inverse() * (p - cb[0][i])
+		var h: Vector3 = cb[1][i]
+		if absf(local.x) > h.x or absf(local.y) > h.y or absf(local.z) > h.z:
+			continue
+		if cb[3][i] != 3:
+			return true
+		if _in_hull(cb[5][i], local):
+			return true
+	return false
+
+
+## Point in the convex hull of `pts`: on the inner side of every face plane (any three
+## points with all the rest on one side).
+func _in_hull(pts: PackedVector3Array, q: Vector3) -> bool:
+	var n := pts.size()
+	for a in n:
+		for b in range(a + 1, n):
+			for c in range(b + 1, n):
+				var nrm := (pts[b] - pts[a]).cross(pts[c] - pts[a])
+				if nrm.length_squared() < 1e-10:
+					continue
+				var side := 0.0
+				var ok := true
+				for e in n:
+					var dd := nrm.dot(pts[e] - pts[a])
+					if absf(dd) < 1e-6:
+						continue
+					if side == 0.0:
+						side = signf(dd)
+					elif signf(dd) != side:
+						ok = false
+						break
+				if ok and side != 0.0 and nrm.dot(q - pts[a]) * side < -1e-6:
+					return false
+	return true
 
 
 func _hits(m: Dictionary, p: Vector3) -> bool:

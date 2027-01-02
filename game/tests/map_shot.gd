@@ -4,6 +4,8 @@ extends SceneTree
 ##   FPV_MAP=apartment FPV_SHOT_DIR=/tmp/shots godot --path game -s res://tests/map_shot.gd
 ## Needs a renderer (not --headless). A view: [position, look-at, roll in degrees]; a plan:
 ## ["plan", centre, width in metres, cut height].
+## A map file: FPV_MAP_FILE=/path/x.fpvmap, with views as JSON in FPV_VIEWS:
+##   [[[x, y, z], [x, y, z], roll], ["plan", [x, y, z], width, cut], ...]
 
 const VIEWS := {
 	"apartment": [
@@ -57,6 +59,22 @@ func _run() -> void:
 	var root3d := Node3D.new()
 	root.add_child(root3d)
 	var map := World.get_map(map_name)
+	var views: Array = VIEWS.get(map_name, [[Vector3(0, 1, 0), Vector3(0, 0.8, -3), 0.0]])
+	var file := OS.get_environment("FPV_MAP_FILE")
+	if file != "":
+		var r := FpvMap.read_file(file)
+		if not r.ok:
+			push_error(r.error)
+			quit(1)
+			return
+		map = FpvMap.to_world_map(r.data)
+		map_name = FpvMap.slug(r.data.title)
+		views = []
+		for v in JSON.parse_string(OS.get_environment("FPV_VIEWS")):
+			if v[0] is String:
+				views.append(["plan", FpvMap.v3(v[1]), float(v[2]), float(v[3])])
+			else:
+				views.append([FpvMap.v3(v[0]), FpvMap.v3(v[1]), float(v[2])])
 	var how := "plain"
 	if map.has("detail"):
 		how = World.build_detail(root3d, map)
@@ -65,7 +83,6 @@ func _run() -> void:
 	var cam := Camera3D.new()
 	root3d.add_child(cam)
 	cam.current = true
-	var views: Array = VIEWS.get(map_name, [[Vector3(0, 1, 0), Vector3(0, 0.8, -3), 0.0]])
 	var only := OS.get_environment("FPV_SHOT_ONLY")
 	for i in views.size():
 		if only != "" and not str(i) in only.split(","):
